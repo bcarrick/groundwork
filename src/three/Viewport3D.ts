@@ -687,6 +687,10 @@ export class Viewport3D {
     const t = this.clock.elapsedTime;
     this.pointLights.forEach((pl, i) => {
       const src: LightSource | undefined = points[i];
+      // Unused pool lights are hidden, not just dimmed: every visible light costs shading time
+      // for every pixel. Changing the count recompiles shaders, which only happens when the
+      // number of active lights changes (day/night, lights added or removed).
+      pl.visible = !!src;
       if (!src) {
         pl.intensity = 0;
         return;
@@ -699,6 +703,7 @@ export class Viewport3D {
     });
     this.spotLights.forEach((sl, i) => {
       const src = spots[i];
+      sl.visible = !!src;
       if (!src) {
         sl.intensity = 0;
         return;
