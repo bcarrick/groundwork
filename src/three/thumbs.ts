@@ -17,6 +17,10 @@ interface Job {
   size: number;
 }
 
+// A timer (not requestAnimationFrame) so thumbnails keep rendering in background or hidden tabs,
+// for example while Claude drives the app.
+const nextTick = (fn: () => void) => setTimeout(fn, 4);
+
 class Thumbnailer {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -25,6 +29,15 @@ class Thumbnailer {
   private running = false;
   private listeners = new Set<() => void>();
   private failed = false;
+
+  /** Resolves when no thumbnails are queued (or after maxMs). */
+  idle(maxMs = 3000): Promise<void> {
+    const start = performance.now();
+    return new Promise((res) => {
+      const check = () => (this.queue.length === 0 && !this.running) || performance.now() - start > maxMs ? res() : setTimeout(check, 60);
+      check();
+    });
+  }
 
   onReady(fn: () => void) {
     this.listeners.add(fn);
@@ -79,10 +92,10 @@ class Thumbnailer {
         did = true;
       }
       if (did) for (const l of this.listeners) l();
-      if (this.queue.length) requestAnimationFrame(step);
+      if (this.queue.length) nextTick(step);
       else this.running = false;
     };
-    requestAnimationFrame(step);
+    nextTick(step);
   }
 
   private render(job: Job): HTMLCanvasElement | null {

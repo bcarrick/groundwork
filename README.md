@@ -38,6 +38,10 @@ npm run build
 
 Projects are saved in the browser (IndexedDB), with autosave revisions. They can be exported or imported as `.groundwork.json` files.
 
+## Design with Claude
+
+The `mcp/` folder contains a connector that lets Claude Desktop or Claude Code design in Groundwork. Claude adds houses, patios, plants and more in the live app, and renders views to check its work. See [mcp/README.md](mcp/README.md) for setup.
+
 ## Differences from VizTerra
 
 - It runs in the browser instead of as a Windows desktop app.

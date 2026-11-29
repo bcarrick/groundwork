@@ -4,7 +4,10 @@ import { App } from './ui/App';
 import { installShortcuts } from './app/commands';
 import { startAutosave } from './app/persistence';
 
+import { startBridgeIfEnabled } from './agent/bridge';
+
 installShortcuts();
+startBridgeIfEnabled();
 startAutosave();
 createRoot(document.getElementById('root')!).render(<App />);
 

@@ -45,6 +45,7 @@ import { Panel } from './Panel';
 import { ContextMenu, type CtxState } from './ContextMenu';
 import { PageEditor } from '../construction/PageEditor';
 import { PresentationOverlay } from '../presentation/PresentationOverlay';
+import { ClaudeButton } from '../agent/ClaudeButton';
 
 export const STAGES: { id: StageId; label: string; icon: React.ReactNode; group: string }[] = [
   { id: 'project', label: 'Property', icon: <MapPin size={19} />, group: 'Site' },
@@ -220,6 +221,7 @@ function AppBar() {
       <IconButton label="Keyboard shortcuts" onClick={() => store.set({ dialog: { kind: 'help' } })}>
         <HelpCircle size={17} />
       </IconButton>
+      <ClaudeButton dark />
       <button className="btn btn-primary btn-sm" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
         <Play size={14} /> Present
       </button>

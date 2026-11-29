@@ -25,6 +25,19 @@ class MaterialManager {
   onTextureReady: (() => void) | null = null;
   private canvasCache = new Map<string, HTMLCanvasElement>();
 
+  /** Resolves once queued texture generation has finished (or after maxMs). */
+  idle(maxMs = 4000): Promise<void> {
+    const start = performance.now();
+    return new Promise((res) => {
+      const check = () => {
+        const pending = this.queue.length > 0 || [...this.texCache.values()].some((v) => v === 'pending');
+        if (!pending || performance.now() - start > maxMs) res();
+        else setTimeout(check, 50);
+      };
+      check();
+    });
+  }
+
   setCustomMaterials(list: CustomMaterial[]) {
     for (const c of list) {
       const prev = this.custom.get(c.id);

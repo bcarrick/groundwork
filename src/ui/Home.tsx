@@ -5,6 +5,7 @@ import { listProjects, loadProject, deleteProject, latestAutosave, type ProjectM
 import { importFlow, newProjectFlow } from '../app/commands';
 import { buildDemoProject } from '../demo/demo';
 import { IconButton } from './kit';
+import { ClaudeButton } from '../agent/ClaudeButton';
 
 export function Home() {
   const [list, setList] = useState<ProjectMeta[]>([]);
@@ -30,6 +31,7 @@ export function Home() {
             <h1>Groundwork</h1>
             <p>3D landscape and outdoor living design: draw in 2D, design in 3D, present, and produce build-ready plans.</p>
           </div>
+          <ClaudeButton />
           <IconButton label="Configuration" onClick={() => store.set({ dialog: { kind: 'config' } })}>
             <Settings size={18} />
           </IconButton>

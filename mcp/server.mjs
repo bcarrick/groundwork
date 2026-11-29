@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+// Groundwork MCP server: lets Claude design landscapes in the Groundwork app.
+//
+// Claude Desktop / Claude Code launch this over stdio. It also listens on ws://127.0.0.1:<port>
+// (default 7520) for the Groundwork app, which connects when you turn on "Connect to Claude".
+// Every tool call is forwarded to the app and runs in the live editor.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { WebSocketServer } from 'ws';
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+
+const PORT = Number(process.env.GROUNDWORK_PORT || 7520);
+const ALLOWED_ORIGINS = new Set([
+  'http://localhost:5178',
+  'http://127.0.0.1:5178',
+  'https://groundwork-3d.web.app',
+  'https://groundwork-3d.firebaseapp.com',
+  ...(process.env.GROUNDWORK_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+]);
+
+const log = (...a) => console.error('[groundwork-mcp]', ...a); // stdout is reserved for MCP
+
+// ------------------------------------------------------------------ app connection
+let app = null; // the connected browser tab
+const pending = new Map();
+
+const wss = new WebSocketServer({
+  host: '127.0.0.1',
+  port: PORT,
+  verifyClient: (info, cb) => {
+    const origin = info.origin || info.req.headers.origin;
+    if (ALLOWED_ORIGINS.has(origin)) cb(true);
+    else {
+      log(`rejected connection from origin ${origin}`);
+      cb(false, 403, 'Origin not allowed');
+    }
+  },
+});
+wss.on('listening', () => log(`waiting for the Groundwork app on ws://127.0.0.1:${PORT}`));
+wss.on('error', (e) => log(`WebSocket server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (port ${PORT} is in use; set GROUNDWORK_PORT)` : ''}`));
+wss.on('connection', (sock) => {
+  if (app) app.close(4000, 'replaced by a newer Groundwork tab');
+  app = sock;
+  log('Groundwork app connected');
+  sock.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    if (msg.type === 'hello') log(`app hello: project=${msg.project ?? 'none'}`);
+    if (msg.type === 'result' && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(p.timer);
+      msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || 'Tool failed in the app'));
+    }
+  });
+  sock.on('close', () => {
+    if (app === sock) app = null;
+    log('Groundwork app disconnected');
+  });
+});
+
+function callApp(tool, args, timeoutMs = 60000) {
+  return new Promise((resolve, reject) => {
+    if (!app || app.readyState !== 1) {
+      reject(
+        new Error(
+          'The Groundwork app is not connected. Ask the user to open Groundwork (https://groundwork-3d.web.app or the local dev server) in Chrome and click "Connect to Claude" in the top bar.',
+        ),
+      );
+      return;
+    }
+    const id = randomUUID();
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`The app did not answer ${tool} within ${Math.round(timeoutMs / 1000)} s.`));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject, timer });
+    app.send(JSON.stringify({ type: 'call', id, tool, args }));
+  });
+}
+
+// ------------------------------------------------------------------ MCP server
+const INSTRUCTIONS = `Groundwork is a 3D landscape design app open in the user's browser. These tools edit the live design.
+
+Coordinates and units
+- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.
+- Any length or coordinate may be a number (project units) or a string with units, e.g. "12'6\\"", "18in", "3.5m".
+- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 ≈ quarter circle, positive bows to the right of travel).
+- Shapes: {"rect": {"x", "y", "width", "depth"}} centered on x,y (width along x, depth along y), {"circle": {"x", "y", "radius"}}, or {"points": [[x,y], ...]}.
+- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.
+- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.
+
+Recommended workflow
+1. get_design to see the site and existing objects (or new_project).
+2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.
+3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.
+4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.
+5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy.
+
+Every change is one undo step in the app; the user can see and adjust everything you do.`;
+
+const server = new McpServer({ name: 'groundwork', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+
+const len = z.union([z.number(), z.string()]).describe('number in project units, or a string with units like "12\'6\\"" or "3.5m"');
+const point = z.array(z.union([z.number(), z.string()])).min(2).max(4).describe('[x, y] or [x, y, bulge]');
+const shape = z
+  .object({
+    rect: z.object({ x: len, y: len, width: len, depth: len }).optional().describe('rectangle centered on x,y'),
+    circle: z.object({ x: len, y: len, radius: len }).optional(),
+    points: z.array(point).optional().describe('polygon or polyline points'),
+  })
+  .describe('exactly one of rect, circle, points');
+
+const common = {
+  name: z.string().optional(),
+  kind: z.string().optional().describe('hardscape: patio|walkway|driveway|step|lawn|bed|gravel|kitchen|other. wall: wall|retaining|fence|railing|hedge'),
+  height: len.optional().describe('height (house: wall height; steps: total top height)'),
+  thickness: len.optional().describe('wall width, planter wall width, or slab thickness'),
+  elevation: len.optional().describe('base elevation offset (custom shapes, pergolas, kitchens, objects) or house floor height above grade'),
+  material: z.string().optional().describe('main material id (search_catalog catalog "materials"); e.g. hardscape surface, deck boards, wall face, house siding'),
+  secondary_material: z.string().optional().describe('secondary material id: hardscape coping, planter fill, house roof, wall cap, kitchen countertop, custom shape sides, pergola cover'),
+  follow_terrain: z.boolean().optional().describe('hardscape/planter follows the slope (true) or sits level (false)'),
+  coping: z.boolean().optional().describe('hardscape border/coping on or off'),
+  railing: z.boolean().optional().describe('deck, hardscape, or steps railing'),
+  roof_style: z.enum(['hip', 'gable', 'shed', 'flat', 'none']).optional(),
+  roof_pitch: z.union([z.string(), z.number()]).optional().describe('e.g. "6/12"'),
+  fence_style: z
+    .enum(['privacy', 'board-on-board', 'picket', 'horizontal', 'split-rail', 'wrought-iron', 'chain-link', 'vinyl', 'lattice-top', 'glass', 'cable', 'baluster', 'ranch'])
+    .optional(),
+  preset: z.string().optional().describe('wall/fence preset id, e.g. cedar-privacy-6, white-picket-4, black-iron-5, stone-seat-wall, block-retaining, boxwood-hedge'),
+  closed: z.boolean().optional().describe('close a wall/fence/terrain line into a loop'),
+  text: z.string().optional(),
+  steps: z.number().optional().describe('number of steps (steps type)'),
+  rotation_deg: z.number().optional(),
+  properties: z.record(z.string(), z.any()).optional().describe('advanced: raw object fields (meters) merged into the object, e.g. {"coping": {"width": 0.4}}'),
+};
+
+function toContent(result) {
+  const content = [{ type: 'text', text: result?.text ?? JSON.stringify(result) }];
+  if (result?.image?.data) content.push({ type: 'image', data: result.image.data, mimeType: result.image.mimeType || 'image/jpeg' });
+  return { content };
+}
+
+function tool(name, description, inputSchema, opts = {}) {
+  server.registerTool(name, { title: opts.title, description, inputSchema, annotations: opts.annotations }, async (args) => {
+    try {
+      return toContent(await callApp(name, args, opts.timeout));
+    } catch (e) {
+      return { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true };
+    }
+  });
+}
+
+const RO = { readOnlyHint: true };
+
+tool('get_design', 'Summary of the open design: units, site size and extents, environment, saved views, and every object with id, type, center, size, area and key properties.', {}, { annotations: RO });
+
+tool(
+  'search_catalog',
+  'Search the plant (403 species), object (220 items: furniture, kitchen appliances, fire features, lights, decor, play, vehicles...) or material (270) catalogs. Returns ids to pass to other tools.',
+  {
+    catalog: z.enum(['plants', 'items', 'materials']),
+    query: z.string().optional().describe('words to match, e.g. "japanese maple", "fire pit", "flagstone"'),
+    category: z.string().optional().describe('plants: shade-tree, ornamental-tree, conifer, palm, shrub, flowering-shrub, hedge, perennial, grass, groundcover, succulent... items: lounge, dining, kitchen, fire, lighting, shade, pots, decor, structures, play, utility, rocks... materials: pavers, brick, concrete, natural-stone, tile, wood-decking, composite-decking, wall-stone, block, stucco, siding, roofing, grass, mulch, gravel, countertop...'),
+    zone: z.number().optional().describe('USDA hardiness zone filter for plants'),
+    limit: z.number().optional(),
+  },
+  { annotations: RO },
+);
+
+tool(
+  'new_project',
+  'Start a new design (replaces what is open in the app; the user keeps their saved projects). template "sample" opens a complete example backyard.',
+  { name: z.string().optional(), template: z.enum(['empty', 'sample']).optional(), width: len.optional().describe('lot width (east-west)'), depth: len.optional().describe('lot depth (north-south)'), units: z.enum(['imperial', 'metric']).optional() },
+);
+
+tool('set_site', 'Change lot size, north rotation, USDA zone, address, client, or project name.', {
+  width: len.optional(),
+  depth: len.optional(),
+  north_deg: z.number().optional(),
+  usda_zone: z.number().optional(),
+  address: z.string().optional(),
+  client: z.string().optional(),
+  project_name: z.string().optional(),
+});
+
+tool(
+  'load_lot_from_address',
+  "Load a real property: geocodes the address with OpenStreetMap (the address is sent to that service), then places aerial imagery to scale, terrain elevation, and building footprints (as houses). Ask the user before sending their home address.",
+  { address: z.string(), imagery: z.boolean().optional(), terrain: z.boolean().optional(), buildings: z.boolean().optional() },
+  { timeout: 120000 },
+);
+
+tool(
+  'add_object',
+  'Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text).',
+  {
+    type: z.enum(['house', 'hardscape', 'deck', 'wall', 'fence', 'planter', 'custom', 'pergola', 'kitchen', 'steps', 'string_lights', 'terrain_line', 'property_line', 'label']),
+    shape: shape.optional(),
+    position: point.optional().describe('steps: top edge center; label: location'),
+    direction_deg: z.number().optional().describe('steps: direction they go down (0 east, 90 north, 180 west, 270 south)'),
+    width: len.optional().describe('steps width'),
+    elevation_value: len.optional().describe('terrain_line elevation'),
+    ...common,
+  },
+);
+
+tool(
+  'add_opening',
+  'Add a door, window, or garage door to a house wall. Pick the wall by compass side (north/south/east/west) or edge index (edge i runs from corner i to corner i+1; see get_design corners).',
+  {
+    house_id: z.string(),
+    wall: z.enum(['north', 'south', 'east', 'west']).optional(),
+    edge: z.number().optional(),
+    kind: z.enum(['window', 'picture', 'door', 'french', 'slider', 'garage', 'opening']).optional(),
+    offset: len.optional().describe('distance from the wall start corner to the opening center (default: middle of the wall)'),
+    width: len.optional(),
+    height: len.optional(),
+    sill: len.optional().describe('bottom of the opening above the floor'),
+    color: z.string().optional(),
+  },
+);
+
+tool(
+  'place_plants',
+  'Place plants by species id (or common name). Give explicit positions or a straight row with a count. scale 1 = mature size; smaller values show newly planted size.',
+  {
+    species: z.string(),
+    positions: z.array(point).optional(),
+    row: z.object({ from: point, to: point, count: z.number() }).optional(),
+    scale: z.number().optional(),
+    container: z.string().optional().describe('1gal, 3gal, 5gal, 15gal, 24box, 36box, bb, flat...'),
+  },
+);
+
+tool(
+  'place_items',
+  'Place objects (furniture, grills, fire pits, lights, pots, play equipment, vehicles, people...). Positions are [x, y, rotation_deg]; rotation 0 faces south. Objects sit on patios, decks, and counters automatically.',
+  { item: z.string(), positions: z.array(point), colors: z.record(z.string(), z.string()).optional().describe('color slot -> hex, see search_catalog colors'), scale: z.number().optional() },
+);
+
+tool(
+  'update_object',
+  'Change an existing object: any add_object option, a new shape, a new position (plants/objects/labels), move by [dx, dy], or rotate_deg about its center.',
+  { id: z.string(), shape: shape.optional(), position: point.optional(), move: point.optional().describe('[dx, dy]'), rotate_deg: z.number().optional(), ...common },
+);
+
+tool('delete_objects', 'Delete objects by id.', { ids: z.array(z.string()) }, { annotations: { destructiveHint: true } });
+
+tool(
+  'set_terrain',
+  'Shape the ground: an overall slope (which side is low and the total drop across the lot), elevation points [x, y, elevation, blend_radius?] for mounds and dips, or clear them. ground_material changes the lawn.',
+  {
+    slope: z.object({ downhill: z.enum(['north', 'south', 'east', 'west']), drop: len }).nullable().optional().describe('null turns the slope off'),
+    elevation_points: z.array(point).optional(),
+    clear_points: z.boolean().optional(),
+    ground_material: z.string().optional(),
+  },
+);
+
+tool('set_environment', 'Time of day (0-24, e.g. 13 day, 19.6 dusk, 22 night), season, sky, surroundings, landscape lights, fire features.', {
+  time: z.number().optional(),
+  season: z.enum(['spring', 'summer', 'fall', 'winter']).optional(),
+  sky: z.enum(['clear', 'partly-cloudy', 'overcast']).optional(),
+  surroundings: z.enum(['suburban', 'forest', 'meadow', 'mountains', 'desert', 'ocean', 'none']).optional(),
+  lights: z.enum(['auto', 'on', 'off']).optional(),
+  fire: z.boolean().optional(),
+});
+
+tool(
+  'render_3d',
+  'Render a 3D image of the design to check your work. view: overview (default), north/south/east/west/southeast/... (looking from that side), a saved view name, or a custom eye [x, y, height] and target [x, y, height]. Optional time of day just for this render.',
+  {
+    view: z.string().optional(),
+    eye: point.optional(),
+    target: point.optional(),
+    time: z.number().optional(),
+    width: z.number().optional(),
+    height: z.number().optional(),
+  },
+  { annotations: RO, timeout: 90000 },
+);
+
+tool('render_plan', 'Render the 2D site plan (north up, with grid and dimensions) to check positions and layout.', { width: z.number().optional(), height: z.number().optional(), dimensions: z.boolean().optional(), style: z.enum(['color', 'bw']).optional() }, { annotations: RO });
+
+tool('get_quantities', 'Quantities for the design (areas, volumes, wall faces and blocks, deck boards, fence posts, plant schedule, lighting count, cut/fill) plus a rough installed-cost estimate.', {}, { annotations: RO });
+
+tool('save_project', "Save the design in the app's browser storage (it appears under Recent projects).", {});
+
+tool('undo', 'Undo the last change(s) in the app.', { steps: z.number().optional() });
+
+// ------------------------------------------------------------------ start
+const transport = new StdioServerTransport();
+await server.connect(transport);
+log('MCP server ready (stdio)');
+
+const shutdown = () => {
+  wss.close();
+  process.exit(0);
+};
+process.stdin.on('close', shutdown);
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
