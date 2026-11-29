@@ -9,9 +9,16 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.GROUNDWORK_PORT || 7520);
+const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 const ALLOWED_ORIGINS = new Set([
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
   'http://localhost:5178',
   'http://127.0.0.1:5178',
   'https://groundwork-3d.web.app',
@@ -25,9 +32,38 @@ const log = (...a) => console.error('[groundwork-mcp]', ...a); // stdout is rese
 let app = null; // the connected browser tab
 const pending = new Map();
 
+// The connector also serves the built Groundwork app at http://localhost:<port>, so the page and
+// the WebSocket share one local origin (no browser local-network permission needed).
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
+const http = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || '/', 'http://localhost');
+    let file = normalize(join(DIST, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(DIST)) {
+      res.writeHead(403).end();
+      return;
+    }
+    let st = await stat(file).catch(() => null);
+    if (!st || st.isDirectory()) {
+      file = join(DIST, 'index.html');
+      st = await stat(file).catch(() => null);
+    }
+    if (!st) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<p style="font-family:sans-serif">The Groundwork app is not built yet. In the groundwork folder run <code>npm install</code> then <code>npm run build</code>, and reload this page.</p>');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=86400' });
+    res.end(await readFile(file));
+  } catch (e) {
+    res.writeHead(500).end(String(e));
+  }
+});
+http.on('error', (e) => log(`HTTP server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (port ${PORT} is in use; set GROUNDWORK_PORT)` : ''}`));
+http.listen(PORT, '127.0.0.1', () => log(`Groundwork app: http://localhost:${PORT}`));
+
 const wss = new WebSocketServer({
-  host: '127.0.0.1',
-  port: PORT,
+  server: http,
   verifyClient: (info, cb) => {
     const origin = info.origin || info.req.headers.origin;
     if (ALLOWED_ORIGINS.has(origin)) cb(true);
@@ -37,8 +73,7 @@ const wss = new WebSocketServer({
     }
   },
 });
-wss.on('listening', () => log(`waiting for the Groundwork app on ws://127.0.0.1:${PORT}`));
-wss.on('error', (e) => log(`WebSocket server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (port ${PORT} is in use; set GROUNDWORK_PORT)` : ''}`));
+wss.on('error', (e) => log(`WebSocket server error: ${e.message}`));
 wss.on('connection', (sock) => {
   if (app) app.close(4000, 'replaced by a newer Groundwork tab');
   app = sock;
@@ -69,7 +104,7 @@ function callApp(tool, args, timeoutMs = 60000) {
     if (!app || app.readyState !== 1) {
       reject(
         new Error(
-          'The Groundwork app is not connected. Ask the user to open Groundwork (https://groundwork-3d.web.app or the local dev server) in Chrome and click "Connect to Claude" in the top bar.',
+          `The Groundwork app is not connected. Ask the user to open http://localhost:${PORT} in their browser and click "Connect to Claude" in the top bar.`,
         ),
       );
       return;
@@ -301,6 +336,7 @@ log('MCP server ready (stdio)');
 
 const shutdown = () => {
   wss.close();
+  http.close();
   process.exit(0);
 };
 process.stdin.on('close', shutdown);

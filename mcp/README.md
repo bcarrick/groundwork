@@ -5,19 +5,25 @@ This connector lets Claude design in Groundwork. It works with Claude Desktop, C
 ## How it works
 
 1. Claude starts this MCP server (`server.mjs`) on your computer.
-2. The server waits for the Groundwork app on `ws://127.0.0.1:7520`.
+2. The server serves the Groundwork app at http://localhost:7520 and waits there for it to connect.
 3. In Groundwork, you click **Connect to Claude** (top bar or home screen). The app connects and runs each tool call in the editor.
 
-The server listens only on your own computer (127.0.0.1). It accepts connections only from the Groundwork web addresses (`http://localhost:5178`, `https://groundwork-3d.web.app` and `https://groundwork-3d.firebaseapp.com`). Use Chrome; other browsers may block a secure page from connecting to a local address.
+The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: `http://localhost:7520`, the dev server at `http://localhost:5178`, and the hosted site `https://groundwork-3d.web.app`.
+
+Use http://localhost:7520. The hosted site also works in Chrome if you allow its request to access apps on your device, but browsers increasingly block secure public sites from reaching local addresses. That hosted path hasn't been tested.
 
 ## Install
 
-Requires Node.js 18 or later.
+Requires Node.js 18 or later. Build the app once, then install the connector:
 
 ```bash
+npm install
+npm run build
 cd mcp
 npm install
 ```
+
+Rebuild with `npm run build` after changing the app.
 
 ### Claude Desktop
 
@@ -44,9 +50,10 @@ claude mcp add groundwork -- node /absolute/path/to/groundwork/mcp/server.mjs
 
 ## Use it
 
-1. Open Groundwork at https://groundwork-3d.web.app (or run `npm run dev` and open http://localhost:5178).
-2. Click **Connect to Claude**. The dot turns yellow while waiting, then green once a Claude chat with the connector is open.
-3. Ask Claude, for example:
+1. Open a chat in Claude Desktop or start Claude Code (this starts the connector).
+2. Open http://localhost:7520 in your browser.
+3. Click **Connect to Claude**. The dot turns green when connected.
+4. Ask Claude, for example:
    - "Start a new 80 by 120 foot lot and design a backyard with a paver patio, a pergola, a fire pit area and privacy plantings along the back fence."
    - "Here are photos of my backyard. Recreate it: the house is 52 feet wide, the patio is about 20 by 14 feet off the back door..."
    - "Load the lot at [address], trace the existing driveway, then add a curved walkway to the front door." (This sends the address to OpenStreetMap.)
