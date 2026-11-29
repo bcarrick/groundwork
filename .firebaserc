@@ -1,0 +1,4 @@
+{
+  "projects": { "default": "prime-prototypes-2026" },
+  "targets": { "prime-prototypes-2026": { "hosting": { "groundwork": ["groundwork-3d"] } } }
+}
