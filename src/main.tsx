@@ -11,4 +11,4 @@ createRoot(document.getElementById('root')!).render(<App />);
 // Debug handle for the browser console.
 import { store } from './app/store';
 import * as VP from './three/Viewport3D';
-(window as any).__gw = { store, get viewport() { return VP.viewport; } };
+if (import.meta.env.DEV) (window as any).__gw = { store, get viewport() { return VP.viewport; } };
