@@ -74,6 +74,18 @@ final class PlanCanvas: NSView {
         if !fitted { fit() }
     }
 
+    /// Fits a plan rectangle in the view with a small margin (used by offscreen renders).
+    func fit(to r: Rect2) {
+        guard bounds.width > 10, bounds.height > 10, r.width > 0, r.height > 0 else { return }
+        scale = min(bounds.width * 0.92 / CGFloat(r.width), bounds.height * 0.92 / CGFloat(r.height))
+        center = r.center
+        fitted = true
+        needsDisplay = true
+    }
+
+    /// Plan point to view coordinates (y up).
+    func viewPoint(_ p: Vec2) -> CGPoint { toView(p) }
+
     private func fit() {
         guard bounds.width > 10, bounds.height > 10 else { return }
         let s = project.site

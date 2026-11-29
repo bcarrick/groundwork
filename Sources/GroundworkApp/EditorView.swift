@@ -8,6 +8,7 @@ struct EditorView: View {
     @Environment(\.undoManager) private var undoManager
     @State private var model = EditorModel()
     @State private var showInspector = true
+    @State private var handle = EditorHandle()
 
     var project: Project { document.project }
 
@@ -34,6 +35,9 @@ struct EditorView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 220)
             }
+            ToolbarItem(placement: .navigation) {
+                ClaudeButton()
+            }
             ToolbarItem {
                 Button { model.fitRequest += 1 } label: { Label("Fit Site", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
                     .help("Fit the site in the plan view")
@@ -49,6 +53,31 @@ struct EditorView: View {
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { model.tool = .select }
         .task { await DebugSnapshots.write(project) }
+        .background(WindowReader { window in
+            handle.window = window
+            EditorRegistry.shared.register(handle)
+        })
+        .onAppear(perform: connectHandle)
+        .onChange(of: undoManager) { connectHandle() }
+    }
+
+    /// Lets Claude's tools read and edit this window's project.
+    private func connectHandle() {
+        let doc = $document
+        let um = undoManager
+        let box = model.undoBox
+        let m = model
+        handle.project = { doc.wrappedValue.project }
+        handle.apply = { name, change in
+            let before = doc.wrappedValue.project
+            var after = before
+            change(&after)
+            guard after != before else { return }
+            Self.set(doc, after, undo: before, name: name, undoManager: um, box: box)
+        }
+        handle.select = { m.selection = $0 }
+        handle.undoManager = um
+        EditorRegistry.shared.register(handle)
     }
 
     @ViewBuilder private var content: some View {

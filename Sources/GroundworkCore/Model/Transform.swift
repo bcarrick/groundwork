@@ -1,0 +1,101 @@
+// Object bounds, centers and rotation (ports of the web app's src/model/transform.ts helpers).
+
+import Foundation
+
+extension PathPoint {
+    func rotated(_ angle: Double, about c: Vec2) -> PathPoint {
+        let s = sin(angle), co = cos(angle)
+        let dx = x - c.x, dy = y - c.y
+        return PathPoint(x: c.x + dx * co - dy * s, y: c.y + dx * s + dy * co, b: b)
+    }
+}
+
+public enum PathOps {
+    /// A rectangle path from two corners, counter-clockwise from the lower-left corner.
+    public static func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> [PathPoint] {
+        let ax = min(x0, x1), bx = max(x0, x1), ay = min(y0, y1), by = max(y0, y1)
+        return [PathPoint(x: ax, y: ay), PathPoint(x: bx, y: ay), PathPoint(x: bx, y: by), PathPoint(x: ax, y: by)]
+    }
+
+    /// A circle as four quarter arcs.
+    public static func circle(_ cx: Double, _ cy: Double, _ r: Double) -> [PathPoint] {
+        let b = tan(Double.pi / 8)
+        return [PathPoint(x: cx + r, y: cy, b: b), PathPoint(x: cx, y: cy + r, b: b), PathPoint(x: cx - r, y: cy, b: b), PathPoint(x: cx, y: cy - r, b: b)]
+    }
+
+    /// The same closed path traversed counter-clockwise (bulges are flipped when reversing).
+    public static func ensureCCW(_ pts: [PathPoint]) -> [PathPoint] {
+        guard Polygon.signedArea(PathMath.tessellate(pts, closed: true)) < 0 else { return pts }
+        let n = pts.count
+        return (0..<n).map { j in
+            let p = pts[n - 1 - j]
+            let b = pts[((n - 2 - j) % n + n) % n].b
+            return PathPoint(x: p.x, y: p.y, b: b.map { -$0 })
+        }
+    }
+
+    /// Area of a closed path minus its holes.
+    public static func area(_ pts: [PathPoint], holes: [[PathPoint]] = []) -> Double {
+        let outer = Polygon.area(PathMath.tessellate(pts, closed: true))
+        return max(0, outer - holes.reduce(0) { $0 + Polygon.area(PathMath.tessellate($1, closed: true)) })
+    }
+}
+
+extension DesignObject {
+    /// Plan-space bounding box.
+    public var bounds: Rect2? {
+        if let pts = points { return Rect2(PathMath.tessellate(pts, closed: isClosed)) }
+        switch self {
+        case .plant(let p):
+            let r = (Catalog.shared.plant(p.species)?.spread ?? 1) * p.scale / 2
+            return Rect2(minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r)
+        case .item(let i):
+            let s = Catalog.shared.item(i.item)?.size ?? [0.6, 0.6, 0.6]
+            let r = max(s[0], s[1]) * i.scale / 2
+            return Rect2(minX: i.x - r, minY: i.y - r, maxX: i.x + r, maxY: i.y + r)
+        case .stairs(let s):
+            let d = Vec2(cos(s.rotation), sin(s.rotation)), n = Vec2(-d.y, d.x)
+            let run = Double(s.steps) * s.tread, hw = s.width / 2
+            return Rect2([Vec2(s.x + n.x * hw, s.y + n.y * hw), Vec2(s.x - n.x * hw, s.y - n.y * hw),
+                          Vec2(s.x + d.x * run + n.x * hw, s.y + d.y * run + n.y * hw), Vec2(s.x + d.x * run - n.x * hw, s.y + d.y * run - n.y * hw)])
+        case .terrainPoint(let t): return Rect2(minX: t.x, minY: t.y, maxX: t.x, maxY: t.y)
+        case .label(let l): return Rect2(minX: l.x, minY: l.y, maxX: l.x, maxY: l.y)
+        default: return nil
+        }
+    }
+
+    public var center: Vec2? {
+        switch self {
+        case .plant(let p): Vec2(p.x, p.y)
+        case .item(let i): Vec2(i.x, i.y)
+        case .stairs(let s): Vec2(s.x, s.y)
+        case .terrainPoint(let t): Vec2(t.x, t.y)
+        case .label(let l): Vec2(l.x, l.y)
+        default: bounds?.center
+        }
+    }
+
+    /// Rotated counter-clockwise by `angle` radians about `c`.
+    public func rotated(by angle: Double, about c: Vec2) -> DesignObject {
+        func rp(_ pts: [PathPoint]) -> [PathPoint] { pts.map { $0.rotated(angle, about: c) } }
+        func rv(_ x: Double, _ y: Double) -> (Double, Double) { let p = PathPoint(x: x, y: y).rotated(angle, about: c); return (p.x, p.y) }
+        switch self {
+        case .house(var o): o.points = rp(o.points); return .house(o)
+        case .wall(var o): o.points = rp(o.points); return .wall(o)
+        case .hardscape(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .hardscape(o)
+        case .deck(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); o.boards.angle += angle * 180 / .pi; return .deck(o)
+        case .planter(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .planter(o)
+        case .custom(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .custom(o)
+        case .pergola(var o): o.points = rp(o.points); o.angle += angle * 180 / .pi; return .pergola(o)
+        case .kitchen(var o): o.points = rp(o.points); return .kitchen(o)
+        case .terrainLine(var o): o.points = rp(o.points); return .terrainLine(o)
+        case .propertyLine(var o): o.points = rp(o.points); return .propertyLine(o)
+        case .plant(var o): (o.x, o.y) = rv(o.x, o.y); o.rotation += angle; return .plant(o)
+        case .item(var o): (o.x, o.y) = rv(o.x, o.y); o.rotation += angle; return .item(o)
+        case .stairs(var o): (o.x, o.y) = rv(o.x, o.y); o.rotation += angle; return .stairs(o)
+        case .label(var o): (o.x, o.y) = rv(o.x, o.y); o.rotation += angle; return .label(o)
+        case .terrainPoint(var o): (o.x, o.y) = rv(o.x, o.y); return .terrainPoint(o)
+        case .other: return self
+        }
+    }
+}

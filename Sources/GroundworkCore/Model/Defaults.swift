@@ -135,6 +135,60 @@ public enum Factory {
         ItemObj(id: uid("i"), item: item, x: x, y: y, rotation: rotation, elevation: 0, autoElevate: true, scale: 1, colors: [:])
     }
 
+    public static func kitchen(_ points: [PathPoint]) -> KitchenObj {
+        KitchenObj(id: uid("k"), points: points, depth: 30 * IN, height: 36 * IN, counterThickness: 1.5 * IN, overhang: 1.5 * IN, side: "right",
+                   bar: KitchenBar(enabled: false, height: 42 * IN, depth: 12 * IN), elevationMode: .relative, baseElevation: 0,
+                   base: MatRef("stacked-stone-tan"), counter: MatRef("granite-black"))
+    }
+
+    public static func stairs(x: Double, y: Double, rotation: Double) -> StairsObj {
+        StairsObj(id: uid("st"), x: x, y: y, rotation: rotation, width: 4 * FT, steps: 3, riser: 6.5 * IN, tread: 13 * IN, elevationMode: .relative,
+                  topElevation: 3 * 6.5 * IN, sweep: 0, radius: 3 * FT, material: MatRef("bluestone-pattern"),
+                  sides: StairSides(kind: "none", thickness: 8 * IN, material: MatRef("stacked-stone-gray")),
+                  railing: StairRailing(enabled: false, style: "wrought-iron", color: "#222222", sides: "both"))
+    }
+
+    /// String lights aren't modeled natively yet; they're created in the web format and kept as raw JSON.
+    public static func stringLights(_ points: [PathPoint]) -> DesignObject {
+        let pts: [JSONValue] = points.map { p in
+            var o: [String: JSONValue] = ["x": .number(p.x), "y": .number(p.y)]
+            if let b = p.b { o["b"] = .number(b) }
+            return .object(o)
+        }
+        return .other(type: "stringLights", raw: .object([
+            "id": .string(uid("sl")), "type": .string("stringLights"), "points": .array(pts),
+            "heights": .array(points.map { _ in .number(8 * FT) }), "sag": .number(1 * FT), "spacing": .number(2 * FT),
+            "color": .string("#ffd59a"), "bulb": .string("globe"),
+        ]))
+    }
+
+    public static func terrainLine(_ points: [PathPoint], elevation: Double, closed: Bool = false) -> TerrainLineObj {
+        TerrainLineObj(id: uid("tl"), points: points, closed: closed, elevation: elevation, radius: 6)
+    }
+
+    public static func terrainPoint(x: Double, y: Double, elevation: Double) -> TerrainPointObj {
+        TerrainPointObj(id: uid("tp"), x: x, y: y, elevation: elevation, radius: 6)
+    }
+
+    public static func propertyLine(_ points: [PathPoint], closed: Bool = true) -> PropertyLineObj {
+        PropertyLineObj(id: uid("pl"), points: points, closed: closed, setback: 0, showBearings: true)
+    }
+
+    public static func label(x: Double, y: Double, text: String) -> LabelObj {
+        LabelObj(id: uid("lb"), x: x, y: y, text: text, size: 0.35, color: "#1f2a1f", rotation: 0, show3d: false)
+    }
+
+    public static func opening(kind: String, edge: Int, offset: Double) -> Opening {
+        let presets: [String: (Double, Double, Double)] = [
+            "window": (3 * FT, 4.5 * FT, 3 * FT), "picture": (6 * FT, 5 * FT, 2 * FT), "door": (3 * FT, 6.8 * FT, 0),
+            "french": (6 * FT, 6.8 * FT, 0), "slider": (8 * FT, 6.8 * FT, 0), "garage": (16 * FT, 7 * FT, 0), "opening": (4 * FT, 7 * FT, 0),
+        ]
+        let k = presets[kind] == nil ? "window" : kind
+        let (w, h, s) = presets[k]!
+        return Opening(id: uid("o"), edge: edge, offset: offset, width: w, height: h, sill: s, kind: k, color: k == "door" ? "#7a2e22" : "#ffffff",
+                       grid: k == "window" ? [2, 3] : k == "french" ? [2, 5] : nil, shutters: false)
+    }
+
     /// A rectangle path centered on (cx, cy), counter-clockwise.
     public static func rect(cx: Double, cy: Double, width: Double, depth: Double) -> [PathPoint] {
         let hw = width / 2, hd = depth / 2

@@ -2,7 +2,7 @@
 
 A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It opens and saves the same `.groundwork.json` project files as the web version.
 
-This is an early build (phase 1). See [ROADMAP.md](ROADMAP.md) for decisions, architecture and what's done.
+This is an early build (phases 1 and 1b). See [ROADMAP.md](ROADMAP.md) for decisions, architecture and what's done.
 
 ## Build and run
 
@@ -33,12 +33,25 @@ You can also open `Package.swift` in Xcode.
 - 3D view with orbit controls, sun shadows and sky lighting
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 
+## Design with Claude
+
+Groundwork Native includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version.
+
+1. Choose **Groundwork Native > Add Connector to Claude Desktop**, then restart Claude Desktop. (For Claude Code: `claude mcp add groundwork-native -- "/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp"`.)
+2. Open or create a project and click **Connect to Claude** in the toolbar. The dot turns green once Claude's connector is running. Groundwork remembers this, so it reconnects next time.
+3. Ask Claude to design. If Groundwork is closed, the connector opens it.
+
+Claude works on the frontmost project window. Each change is one undo step named after the tool (for example "Claude: Add Object").
+
+The connector listens only on your Mac (127.0.0.1, port 7521) and refuses connections from web pages. Set `GROUNDWORK_NATIVE_PORT` for both the app and the connector to use another port.
+
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `Sources/GroundworkCore` | Model, geometry, catalogs, units. No UI; unit tested |
-| `Sources/GroundworkApp` | SwiftUI app: documents, plan canvas (AppKit), RealityKit scene, inspector, renderers |
+| `Sources/GroundworkCore` | Model, geometry, catalogs, units, Claude tool logic. No UI; unit tested |
+| `Sources/GroundworkApp` | SwiftUI app: documents, plan canvas (AppKit), RealityKit scene, inspector, renderers, Claude bridge |
+| `Sources/GroundworkConnector` | `groundwork-mcp`, the MCP server Claude starts; bundled in the app's Helpers folder |
 | `Tests/GroundworkCoreTests` | Tests, including a lossless round trip of a web project |
 | `App/Info.plist` | App bundle settings |
 | `scripts/` | Build script and icon generator |

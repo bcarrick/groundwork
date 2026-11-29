@@ -63,6 +63,14 @@ public struct MaterialDef: Codable, Sendable, Identifiable {
     public var tags: [String]?
 }
 
+public struct WallPreset: Codable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var kind: String
+    /// Raw wall fields (meters) merged into a wall object.
+    public var patch: JSONValue
+}
+
 public final class Catalog: @unchecked Sendable {
     public static let shared = Catalog()
 
@@ -70,6 +78,7 @@ public final class Catalog: @unchecked Sendable {
     public let containers: [ContainerSize]
     public let items: [ItemDef]
     public let materials: [MaterialDef]
+    public let wallPresets: [WallPreset]
     private let plantIndex: [String: PlantDef]
     private let itemIndex: [String: ItemDef]
     private let materialIndex: [String: MaterialDef]
@@ -84,6 +93,7 @@ public final class Catalog: @unchecked Sendable {
         containers = p.containers
         items = (try? dec.decode([ItemDef].self, from: Catalog.data("items"))) ?? []
         materials = ((try? dec.decode([MaterialEntry].self, from: Catalog.data("materials"))) ?? []).map(\.def)
+        wallPresets = (try? dec.decode([WallPreset].self, from: Catalog.data("wall-presets"))) ?? []
         plantIndex = Dictionary(plants.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         itemIndex = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         materialIndex = Dictionary(materials.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

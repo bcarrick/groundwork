@@ -1,0 +1,148 @@
+// Runs Claude's tool calls. Design edits go through GroundworkCore's AgentTools as one undoable
+// step; rendering, new windows, saving and undo are handled here.
+
+import AppKit
+import GroundworkCore
+
+@MainActor
+enum AgentHost {
+    static func run(_ tool: String, args: JSONValue) async throws -> AgentResult {
+        let a = args.objectValue ?? [:]
+        switch tool {
+        case "new_project":
+            return try await newProject(a)
+        case "load_lot_from_address":
+            throw ToolError("Address lookup isn't available in Groundwork Native yet. Ask the user for the lot size and house dimensions, or sketch from their description.")
+        default:
+            break
+        }
+        guard let editor = EditorRegistry.shared.current else {
+            throw ToolError("No project is open. Call new_project first (template \"empty\" or \"sample\").")
+        }
+        switch tool {
+        case "render_plan": return try renderPlan(editor.project(), a)
+        case "render_3d": return try await render3D(editor.project(), a)
+        case "save_project": return try save(editor)
+        case "undo":
+            let n = max(1, min(20, Int(a["steps"]?.doubleValue ?? 1)))
+            var done = 0
+            for _ in 0..<n where editor.undoManager?.canUndo == true { editor.undoManager?.undo(); done += 1 }
+            return AgentResult(text: JSONValue.object(["undone": .number(Double(done)), "object_count": .number(Double(editor.project().objects.count))]).prettyJSON)
+        default:
+            guard AgentTools.names.contains(tool) else { throw ToolError("Unknown tool \(tool)") }
+            let before = editor.project()
+            var p = before
+            let result = try AgentTools.run(tool, args: args, project: &p)
+            if p != before {
+                editor.apply("Claude: " + tool.split(separator: "_").map { $0.capitalized }.joined(separator: " ")) { $0 = p }
+            }
+            return result
+        }
+    }
+
+    // MARK: - New project
+
+    private static func newProject(_ a: [String: JSONValue]) async throws -> AgentResult {
+        let before = Set(EditorRegistry.shared.all.map(ObjectIdentifier.init))
+        var p: Project
+        if a["template"]?.stringValue == "sample" {
+            guard let url = Bundle.main.url(forResource: "Sample Backyard", withExtension: "json"), let data = try? Data(contentsOf: url) else {
+                throw ToolError("The sample project is missing from the app.")
+            }
+            p = try Project.decode(data)
+            p.id = uid("prj")
+        } else {
+            p = Project.new(name: a["name"]?.stringValue ?? "Claude Design")
+            if let u = a["units"]?.stringValue, let units = Units(rawValue: u) { p.units = units }
+            if let w = try AgentTools.length(a["width"], units: p.units, what: "width") { p.site.width = w; p.site.x = -w / 2 }
+            if let d = try AgentTools.length(a["depth"], units: p.units, what: "depth") { p.site.depth = d; p.site.y = -d / 2 }
+            if let w = a["width"], w != .null, p.site.width < 1 { throw ToolError("width is too small") }
+        }
+        NSDocumentController.shared.newDocument(nil)
+        // Wait for the new window's editor to appear.
+        var editor: EditorHandle?
+        for _ in 0..<40 {
+            editor = EditorRegistry.shared.all.first { !before.contains(ObjectIdentifier($0)) }
+            if editor != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard let editor else { throw ToolError("Couldn't open a new project window.") }
+        let project = p
+        editor.apply("New Project") { $0 = project }
+        var summary = p
+        let design = try AgentTools.run("get_design", args: .object([:]), project: &summary)
+        let site = (try? JSONDecoder().decode(JSONValue.self, from: Data(design.text.utf8)))?["site"] ?? .null
+        return AgentResult(text: JSONValue.object([
+            "created": .string(p.name), "units": .string(p.units == .metric ? "m" : "ft"), "site": site,
+            "objects": .number(Double(p.objects.count)),
+        ]).prettyJSON)
+    }
+
+    // MARK: - Save
+
+    private static func save(_ editor: EditorHandle) throws -> AgentResult {
+        guard let doc = editor.window?.windowController?.document as? NSDocument else { throw ToolError("Couldn't find the document to save.") }
+        let name = editor.project().name
+        if let url = doc.fileURL {
+            doc.save(nil)
+            return AgentResult(text: JSONValue.object(["saved": .string(name), "file": .string(url.lastPathComponent)]).prettyJSON)
+        }
+        doc.save(nil) // Shows the Save dialog for a new document.
+        return AgentResult(text: JSONValue.object(["saving": .string(name), "note": .string("This design hasn't been saved before, so macOS is asking the user where to save it.")]).prettyJSON)
+    }
+
+    // MARK: - Renders
+
+    private static func size(_ a: [String: JSONValue], _ w: Double, _ h: Double, maxW: Double, maxH: Double) -> CGSize {
+        CGSize(width: min(maxW, max(320, (a["width"]?.doubleValue ?? w).rounded())), height: min(maxH, max(240, (a["height"]?.doubleValue ?? h).rounded())))
+    }
+
+    private static func renderPlan(_ p: Project, _ a: [String: JSONValue]) throws -> AgentResult {
+        let sz = size(a, 1400, 1000, maxW: 2000, maxH: 2000)
+        let s = p.site
+        var box = Rect2(minX: s.x, minY: s.y, maxX: s.x + s.width, maxY: s.y + s.depth)
+        for o in p.objects where !o.isHidden && o.type != "markup" { if let b = o.bounds { box = box.union(b) } }
+        guard let img = Renderers.plan(p, size: sz, fit: box, ruler: true) , let data = Renderers.jpeg(img, quality: 0.88) else {
+            throw ToolError("The plan couldn't be rendered.")
+        }
+        let u = p.units == .metric ? "m" : "ft"
+        var r = AgentResult(text: "2D plan (\(Int(sz.width))×\(Int(sz.height))). Site \(AgentTools.out(s.width, units: p.units)) × \(AgentTools.out(s.depth, units: p.units)) \(u).")
+        r.image = data
+        return r
+    }
+
+    private static func render3D(_ p: Project, _ a: [String: JSONValue]) async throws -> AgentResult {
+        let sz = size(a, 1280, 800, maxW: 1920, maxH: 1440)
+        let s = p.site
+        let cx = s.x + s.width / 2, cy = s.y + s.depth / 2
+        let r = max(s.width, s.depth)
+        let view = (a["view"]?.stringValue ?? "overview").lowercased()
+        var cam: Renderers.Camera
+        if case .array(let e)? = a["eye"], case .array(let t)? = a["target"], e.count >= 2, t.count >= 2 {
+            func l(_ v: JSONValue, _ what: String) throws -> Double { try AgentTools.length(v, units: p.units, what: what) ?? 0 }
+            let eh = e.count > 2 ? try l(e[2], "eye height") : try l(.number(5.5), "eye height")
+            let th = t.count > 2 ? try l(t[2], "target height") : try l(.number(3), "target height")
+            cam = Renderers.Camera(eye: SIMD3(Float(try l(e[0], "eye x")), Float(eh), Float(-(try l(e[1], "eye y")))),
+                                   target: SIMD3(Float(try l(t[0], "target x")), Float(th), Float(-(try l(t[1], "target y")))))
+        } else if case .array(let cams) = p.cameras, let c = cams.first(where: { $0["name"]?.stringValue?.lowercased() == view.replacingOccurrences(of: "saved:", with: "") }),
+                  case .array(let pos)? = c["position"], case .array(let tgt)? = c["target"], pos.count == 3, tgt.count == 3 {
+            cam = Renderers.Camera(eye: SIMD3(pos.map { Float($0.doubleValue ?? 0) }), target: SIMD3(tgt.map { Float($0.doubleValue ?? 0) }), fov: Float(c["fov"]?.doubleValue ?? 50))
+        } else {
+            let dirs: [String: (Double, Double)] = ["overview": (0.55, -0.9), "south": (0, -1), "north": (0, 1), "east": (1, 0), "west": (-1, 0),
+                                                    "southeast": (0.7, -0.7), "southwest": (-0.7, -0.7), "northeast": (0.7, 0.7), "northwest": (-0.7, 0.7)]
+            guard let d = dirs[view] else {
+                throw ToolError("Unknown view \"\(view)\". Use overview, north, south, east, west, southeast, southwest, northeast, northwest, a saved view name, or eye + target.")
+            }
+            let dist = view == "overview" ? r * 1.05 : r * 0.95
+            let height = view == "overview" ? r * 0.6 : r * 0.35
+            cam = Renderers.Camera(eye: SIMD3(Float(cx + d.0 * dist), Float(height), Float(-(cy + d.1 * dist))), target: SIMD3(Float(cx), 1, Float(-cy)))
+        }
+        let img = try await Renderers.scene(p, size: sz, camera: cam)
+        guard let data = Renderers.jpeg(img) else { throw ToolError("The 3D view couldn't be rendered.") }
+        var note = ""
+        if a["time"] != nil { note = " Time of day isn't shown in the native 3D view yet, so the render uses daylight." }
+        var result = AgentResult(text: "3D render (\(Int(sz.width))×\(Int(sz.height)), view \(a["eye"] != nil ? "custom" : view)).\(note)")
+        result.image = data
+        return result
+    }
+}

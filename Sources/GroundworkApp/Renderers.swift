@@ -10,16 +10,60 @@ enum RenderError: Error { case noDevice, noTexture, renderFailed }
 
 @MainActor
 enum Renderers {
-    /// Renders the 2D plan, fitted to the site.
-    static func plan(_ project: Project, size: CGSize, selection: String? = nil) -> NSImage? {
+    /// Renders the 2D plan at 1x. Fits `fit` (or the site); with `ruler`, labels plan coordinates
+    /// in project units along the bottom and left edges.
+    static func plan(_ project: Project, size: CGSize, selection: String? = nil, fit: Rect2? = nil, ruler: Bool = false) -> NSImage? {
         let canvas = PlanCanvas(frame: CGRect(origin: .zero, size: size))
         canvas.update(project: project, selection: selection, tool: .select, fitRequest: 0)
-        canvas.layoutSubtreeIfNeeded()
-        guard let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return nil }
+        if let fit { canvas.fit(to: fit) }
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = size
         canvas.cacheDisplay(in: canvas.bounds, to: rep)
+        if ruler {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            drawRuler(project, canvas: canvas, size: size)
+            NSGraphicsContext.restoreGraphicsState()
+        }
         let img = NSImage(size: size)
         img.addRepresentation(rep)
         return img
+    }
+
+    private static func drawRuler(_ p: Project, canvas: PlanCanvas, size: CGSize) {
+        let unit = p.units == .metric ? 1.0 : FT
+        let step = p.units == .metric ? 5.0 : 10 * FT
+        let u = p.units == .metric ? "m" : "ft"
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black]
+        func label(_ text: String, at pt: CGPoint, centered: Bool) {
+            let s = NSAttributedString(string: text, attributes: attrs)
+            let w = s.size().width + 6
+            let r = CGRect(x: centered ? pt.x - w / 2 : pt.x, y: pt.y, width: w, height: 16)
+            NSColor.white.withAlphaComponent(0.9).setFill()
+            r.fill()
+            s.draw(at: CGPoint(x: r.minX + 3, y: r.minY + 1))
+        }
+        func num(_ m: Double) -> String {
+            let v = ((m / unit) * 100).rounded() / 100
+            return v == v.rounded() ? String(Int(v)) : String(v)
+        }
+        let lo = canvas.viewPoint(Vec2(0, 0))
+        let minPlanX = -Double(lo.x) / Double(canvas.viewPoint(Vec2(1, 0)).x - lo.x)
+        let pxPerM = Double(canvas.viewPoint(Vec2(1, 0)).x - lo.x)
+        let maxPlanX = minPlanX + Double(size.width) / pxPerM
+        let minPlanY = -Double(lo.y) / pxPerM
+        let maxPlanY = minPlanY + Double(size.height) / pxPerM
+        var x = (minPlanX / step).rounded(.up) * step
+        while x <= maxPlanX { label(num(x), at: CGPoint(x: canvas.viewPoint(Vec2(x, 0)).x, y: 4), centered: true); x += step }
+        var y = (minPlanY / step).rounded(.up) * step
+        while y <= maxPlanY { label(num(y), at: CGPoint(x: 2, y: canvas.viewPoint(Vec2(0, y)).y - 8), centered: false); y += step }
+        let note = NSAttributedString(string: "North is up. Edge labels = x (bottom) and y (left) in \(u). Origin = site center.",
+                                      attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.black])
+        let r = CGRect(x: 8, y: size.height - 30, width: note.size().width + 12, height: 22)
+        NSColor.white.withAlphaComponent(0.85).setFill()
+        r.fill()
+        note.draw(at: CGPoint(x: r.minX + 6, y: r.minY + 3))
     }
 
     /// Camera presets for 3D renders.

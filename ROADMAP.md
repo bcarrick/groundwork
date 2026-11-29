@@ -13,7 +13,7 @@ Groundwork Native is a full rewrite of Groundwork as a Mac app in Swift, SwiftUI
 | File format | The web app's `.groundwork.json` format, version 1, so existing projects open unchanged |
 | Documents | Standard Mac documents (`DocumentGroup`): open, save, autosave, versions, undo |
 | Claude | Required from the first version. Same tool contract as the web app's connector |
-| Claude connector | A Swift helper (`groundwork-mcp`) inside the app bundle. No Node.js needed |
+| Claude connector | A Swift helper (`groundwork-mcp`) inside the app bundle, on port 7521. No Node.js needed. The web connector keeps port 7520, so both can be installed |
 | Connecting | Manual: a **Connect to Claude** button in the app |
 | App closed | The connector launches Groundwork and waits for the user to connect |
 | Web app | Frozen. The WebKit Mac app stays installed until the native app reaches parity |
@@ -37,7 +37,7 @@ Sources/
 The connector and app talk the same way the web app does today, so the tool contract stays identical:
 
 1. Claude Desktop (or Claude Code) starts `Groundwork.app/Contents/Helpers/groundwork-mcp` over stdio.
-2. The helper listens on `127.0.0.1:7520` and launches Groundwork if it isn't running.
+2. The helper listens on `127.0.0.1:7521`, refuses connections from web pages, and launches Groundwork if it isn't running.
 3. The user clicks **Connect to Claude** in Groundwork. The app connects over a local WebSocket.
 4. The helper forwards each tool call to the app. The app runs it as one undoable edit on the open document and returns text and, for renders, an image.
 
@@ -63,11 +63,13 @@ Rough sizes are relative, not dates.
 - [ ] Point editing (drag vertices, insert points, bulge arcs)
 
 ### Phase 1b: Claude
-- [ ] `groundwork-mcp` helper (stdio MCP server + local WebSocket bridge), bundled in the app
-- [ ] Connect to Claude button and status in the toolbar
-- [ ] Tools for the phase 1 feature set, including `render_3d` and `render_plan` images
-- [ ] Launch Groundwork from the helper when it isn't running
-- [ ] Claude Desktop setup instructions (and an "Install in Claude Desktop" menu item)
+- [x] `groundwork-mcp` helper (stdio MCP server + local WebSocket bridge on port 7521), bundled in the app
+- [x] Connect to Claude button and status in the toolbar (the choice is remembered, so the app reconnects after a restart)
+- [x] All 18 tools answer. Fully working: get_design, search_catalog, new_project, set_site, add_object, add_opening, place_plants, place_items, update_object, delete_objects, render_3d, render_plan, save_project, undo
+- [x] Partly working: set_terrain and set_environment store their settings, but the 3D view doesn't show them yet; get_quantities has no cost estimate yet
+- [ ] load_lot_from_address (needs GIS, phase 3); it returns an explanatory error for now
+- [x] Launch Groundwork from the helper when it isn't running
+- [x] Claude Desktop setup: Groundwork Native > Add Connector to Claude Desktop
 
 ### Phase 2: fidelity
 - [ ] Procedural materials (port of the 270 texture generators to Core Graphics or Metal)

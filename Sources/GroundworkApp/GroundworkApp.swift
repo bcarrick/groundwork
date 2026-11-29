@@ -5,6 +5,10 @@ import SwiftUI
 
 @main
 struct GroundworkApp: App {
+    init() {
+        MainActor.assumeIsolated { ClaudeBridge.shared.start() }
+    }
+
     var body: some Scene {
         DocumentGroup(newDocument: ProjectDocument()) { file in
             EditorView(document: file.$document)
@@ -12,6 +16,9 @@ struct GroundworkApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             EditorCommands()
+            CommandGroup(after: .appInfo) {
+                Button("Add Connector to Claude Desktop…") { ClaudeDesktopSetup.install() }
+            }
         }
     }
 }
