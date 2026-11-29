@@ -1,0 +1,100 @@
+# Groundwork Native roadmap
+
+Groundwork Native is a full rewrite of Groundwork as a Mac app in Swift, SwiftUI and RealityKit. It replaces the web app (bcarrick/groundwork), which is frozen: no new work goes into it.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Repository | This repo, separate from the web app |
+| Platforms | macOS 15 and later, Apple silicon and Intel |
+| UI | SwiftUI, with AppKit views where SwiftUI falls short (the 2D plan canvas) |
+| 3D | RealityKit (`RealityView`), custom meshes built from the project model |
+| File format | The web app's `.groundwork.json` format, version 1, so existing projects open unchanged |
+| Documents | Standard Mac documents (`DocumentGroup`): open, save, autosave, versions, undo |
+| Claude | Required from the first version. Same tool contract as the web app's connector |
+| Claude connector | A Swift helper (`groundwork-mcp`) inside the app bundle. No Node.js needed |
+| Connecting | Manual: a **Connect to Claude** button in the app |
+| App closed | The connector launches Groundwork and waits for the user to connect |
+| Web app | Frozen. The WebKit Mac app stays installed until the native app reaches parity |
+
+## Architecture
+
+```
+Sources/
+  GroundworkCore/       Platform-independent code, unit tested
+    Model/              Codable project model (mirrors the web app's src/model/types.ts)
+    Geometry/           Arc-aware paths, polygons, triangulation, offsets
+    Catalog/            Plants (403), objects (220), materials (270), loaded from JSON
+    Terrain/            Heightfield, slope, constraints, sculpt, contours (phase 2)
+    Agent/              Claude tool implementations (phase 1b)
+  GroundworkApp/        The SwiftUI app: documents, editor, plan canvas, 3D view, inspector
+  GroundworkConnector/  groundwork-mcp: the MCP server Claude starts (stdio), bridged to the app
+```
+
+### Claude integration
+
+The connector and app talk the same way the web app does today, so the tool contract stays identical:
+
+1. Claude Desktop (or Claude Code) starts `Groundwork.app/Contents/Helpers/groundwork-mcp` over stdio.
+2. The helper listens on `127.0.0.1:7520` and launches Groundwork if it isn't running.
+3. The user clicks **Connect to Claude** in Groundwork. The app connects over a local WebSocket.
+4. The helper forwards each tool call to the app. The app runs it as one undoable edit on the open document and returns text and, for renders, an image.
+
+The 18 tools match the web connector: `get_design`, `search_catalog`, `new_project`, `set_site`, `load_lot_from_address`, `add_object`, `add_opening`, `place_plants`, `place_items`, `update_object`, `delete_objects`, `set_terrain`, `set_environment`, `render_3d`, `render_plan`, `get_quantities`, `save_project`, `undo`. Each tool is enabled once the feature behind it exists natively.
+
+## Phases
+
+Rough sizes are relative, not dates.
+
+### Phase 1: foundation and core design loop
+- [x] Repo, Swift package, build script for the app bundle
+- [x] Codable model that round-trips the web format, with tests against real projects
+- [x] Arc-aware path math, polygon area, centroid, hit testing, triangulation
+- [x] Plant, object and material catalogs
+- [x] Document app: new, open, save `.groundwork.json`, undo and redo
+- [x] 2D plan: site, objects, plants, labels; pan, zoom, select, move, delete
+- [x] Offscreen plan and 3D renderers (for Claude's render tools and tests)
+- [x] 3D view: terrain plane, houses (hip, gable and shed roofs on rectangles; flat roofs on other outlines until phase 2), hardscape, decks, planters, walls, fences, custom shapes, pergolas, steps, kitchens, plants, objects
+- [x] Inspector for the selected object
+- [x] Drawing tools: rectangle shapes; click-to-place polylines for walls, retaining walls, fences, hedges
+- [ ] Drawing tools: free polygons with arcs
+- [x] Plant and object library with search; click to place
+- [ ] Point editing (drag vertices, insert points, bulge arcs)
+
+### Phase 1b: Claude
+- [ ] `groundwork-mcp` helper (stdio MCP server + local WebSocket bridge), bundled in the app
+- [ ] Connect to Claude button and status in the toolbar
+- [ ] Tools for the phase 1 feature set, including `render_3d` and `render_plan` images
+- [ ] Launch Groundwork from the helper when it isn't running
+- [ ] Claude Desktop setup instructions (and an "Install in Claude Desktop" menu item)
+
+### Phase 2: fidelity
+- [ ] Procedural materials (port of the 270 texture generators to Core Graphics or Metal)
+- [ ] Procedural plant models (21 forms) and item models (220 builders)
+- [ ] Terrain: slope, elevation points and lines, sculpt, paint, grading, contours, cut/fill
+- [ ] Polygon offsets and booleans (Clipper2) for walls, coping, curbs; holes in slabs
+- [ ] Roofs from a straight skeleton (hip, gable, shed, per-edge gables)
+- [ ] House openings: doors, windows, sliders, garage doors
+- [ ] Deck framing, boards, railings and stairs; fence styles; gates; pillars
+- [ ] Time of day, real sun, seasons, sky, surroundings; night lighting and fire
+
+### Phase 3: finalize
+- [ ] Smart Data: quantities, plant schedule, cost estimate, CSV
+- [ ] Construction: markup layers, dimensions, callouts, symbols, cross sections, pages, PDF and DXF export, printing
+- [ ] Presentation: saved cameras, high-resolution photos, video storyboard to MP4 (AVFoundation), walk and fly
+- [ ] AR: USDZ export and Quick Look; GLB export
+- [ ] GIS: address lookup, aerial imagery, elevation, building footprints
+- [ ] Plot plan and DXF import
+
+### Phase 4: release
+- [ ] Developer ID signing and notarization
+- [ ] Performance pass on large projects
+- [ ] Retire the WebKit Mac app
+
+## Porting notes
+
+- Plan coordinates: x east, y north, meters. 3D: (x, height, -y). Rotation is counter-clockwise in plan, which is a positive rotation about +Y in RealityKit.
+- Paths use DXF bulges (`b` = tan(sweep/4)) exactly as in the web app's `src/geom/path.ts`.
+- Fields the native app doesn't use yet (pages, storyboard, cameras, markup and so on) are kept as raw JSON so saving never drops data.
+- Catalog JSON in `Sources/GroundworkCore/Resources` was exported from the web app's TypeScript catalogs.

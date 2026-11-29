@@ -1,0 +1,151 @@
+// The project document. Mirrors the web app's Project type (format "groundwork", version 1).
+
+import Foundation
+
+public enum Units: String, Codable, Sendable { case imperial, metric }
+
+public struct ProjectInfo: Codable, Equatable, Sendable {
+    public var client = ""
+    public var clientPhone = ""
+    public var clientEmail = ""
+    public var address = ""
+    public var designer = ""
+    public var company = ""
+    public var notes = ""
+    public init() {}
+}
+
+public struct Site: Codable, Equatable, Sendable {
+    /// Site rectangle in plan coordinates (x, y = lower-left corner).
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var depth: Double
+    /// Angle of true north clockwise from plan +y, degrees.
+    public var north: Double
+    public var lat: Double?
+    public var lon: Double?
+    public var address: String
+    public var zone: Double?
+}
+
+public struct SlopePoint: Codable, Equatable, Sendable {
+    public var d: Double
+    public var h: Double
+}
+
+public struct TerrainSlope: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var angle: Double
+    public var points: [SlopePoint]
+}
+
+public struct GridData: Codable, Equatable, Sendable {
+    public var nx: Int
+    public var ny: Int
+    /// Base64 Float32 values, row-major.
+    public var data: String
+}
+
+public struct PaintStroke: Codable, Equatable, Sendable {
+    public var material: String
+    public var radius: Double
+    public var points: [[Double]]
+    public var strength: Double
+}
+
+public struct TerrainData: Codable, Equatable, Sendable {
+    public var base: Double
+    public var slope: TerrainSlope
+    public var resolution: Double
+    public var sculpt: GridData?
+    public var paint: [PaintStroke]
+    public var material: MatRef
+    public var detail: Double
+    public var gis: GridData?
+}
+
+public struct BackgroundImage: Codable, Equatable, Sendable {
+    /// Data URL.
+    public var image: String
+    public var x: Double
+    public var y: Double
+    /// Meters per image pixel.
+    public var scale: Double
+    public var rotation: Double
+    public var opacity: Double
+    public var visible: Bool
+    public var show3d: Bool
+    public var locked: Bool
+    public var source: String?
+}
+
+public struct ProjectEnvironment: Codable, Equatable, Sendable {
+    /// Hour of day, 0 to 24.
+    public var time: Double
+    public var date: String
+    public var realSun: Bool
+    public var sky: String
+    public var surroundings: String
+    public var season: String
+    public var lightsAuto: Bool
+    public var lightsOn: Bool
+    public var fireOn: Bool
+    public var fog: Double
+    public var exposure: Double
+}
+
+public struct Project: Codable, Equatable, Sendable {
+    public var format: String
+    public var version: Int
+    public var id: String
+    public var name: String
+    public var created: Double
+    public var modified: Double
+    public var units: Units
+    public var info: ProjectInfo
+    public var site: Site
+    public var terrain: TerrainData
+    public var background: BackgroundImage?
+    public var objects: [DesignObject]
+    // Not modeled natively yet; kept verbatim.
+    public var layers: JSONValue
+    public var cameras: JSONValue
+    public var storyboard: JSONValue
+    public var pages: JSONValue
+    public var env: ProjectEnvironment
+    public var customMaterials: JSONValue
+    public var prices: [String: Double]
+    public var plantZoneFilter: Bool
+
+    public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
+    public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }
+}
+
+public enum ProjectError: LocalizedError {
+    case notGroundwork
+    case unsupportedVersion(Int)
+    public var errorDescription: String? {
+        switch self {
+        case .notGroundwork: "This file isn't a Groundwork project."
+        case .unsupportedVersion(let v): "This project uses format version \(v), which this version of Groundwork can't open."
+        }
+    }
+}
+
+extension Project {
+    /// Decodes a .groundwork.json file.
+    public static func decode(_ data: Data) throws -> Project {
+        let p = try JSONDecoder().decode(Project.self, from: data)
+        guard p.format == "groundwork" else { throw ProjectError.notGroundwork }
+        guard p.version == 1 else { throw ProjectError.unsupportedVersion(p.version) }
+        return p
+    }
+
+    /// Encodes as .groundwork.json.
+    public func encoded(pretty: Bool = false) throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
+        return try e.encode(self)
+    }
+}

@@ -1,0 +1,596 @@
+// The 2D plan: an AppKit view drawn with Core Graphics. Plan coordinates are meters with y up,
+// which matches AppKit's unflipped view coordinates.
+
+import AppKit
+import GroundworkCore
+import SwiftUI
+
+struct PlanView: NSViewRepresentable {
+    let project: Project
+    let model: EditorModel
+    let edit: (String, (inout Project) -> Void) -> Void
+
+    func makeNSView(context: Context) -> PlanCanvas {
+        let v = PlanCanvas()
+        v.model = model
+        return v
+    }
+
+    func updateNSView(_ v: PlanCanvas, context: Context) {
+        v.edit = edit
+        v.model = model
+        v.update(project: project, selection: model.selection, tool: model.tool, fitRequest: model.fitRequest)
+    }
+}
+
+final class PlanCanvas: NSView {
+    var model: EditorModel?
+    var edit: ((String, (inout Project) -> Void) -> Void)?
+
+    private var project: Project = .new()
+    private var selection: String?
+    private var tool: Tool = .select
+    private var fitRequest = -1
+    private var fitted = false
+
+    /// Pixels per meter, and the plan point shown at the view's center.
+    private var scale: CGFloat = 20
+    private var center = Vec2(0, 0)
+
+    private enum Drag {
+        case none
+        case pan(last: NSPoint)
+        case move(id: String, start: Vec2, current: Vec2)
+        case rect(start: Vec2, current: Vec2)
+    }
+    private var drag: Drag = .none
+    private var wallPoints: [Vec2] = []
+    private var hover: Vec2?
+
+    override var acceptsFirstResponder: Bool { true }
+    override var isFlipped: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    func update(project: Project, selection: String?, tool: Tool, fitRequest: Int) {
+        self.project = project
+        self.selection = selection
+        if tool != self.tool { wallPoints = []; drag = .none }
+        self.tool = tool
+        if fitRequest != self.fitRequest {
+            self.fitRequest = fitRequest
+            fitted = false
+        }
+        if !fitted { fit() }
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        if !fitted { fit() }
+    }
+
+    private func fit() {
+        guard bounds.width > 10, bounds.height > 10 else { return }
+        let s = project.site
+        scale = min(bounds.width / CGFloat(s.width * 1.15), bounds.height / CGFloat(s.depth * 1.15))
+        center = Vec2(s.x + s.width / 2, s.y + s.depth / 2)
+        fitted = true
+        needsDisplay = true
+    }
+
+    // MARK: - Coordinates
+
+    private func toView(_ p: Vec2) -> CGPoint {
+        CGPoint(x: bounds.midX + CGFloat(p.x - center.x) * scale, y: bounds.midY + CGFloat(p.y - center.y) * scale)
+    }
+
+    private func toPlan(_ p: CGPoint) -> Vec2 {
+        Vec2(center.x + Double((p.x - bounds.midX) / scale), center.y + Double((p.y - bounds.midY) / scale))
+    }
+
+    private var snapStep: Double { project.units == .imperial ? 6 * IN : 0.1 }
+
+    private func snap(_ p: Vec2) -> Vec2 {
+        let s = snapStep
+        return Vec2((p.x / s).rounded() * s, (p.y / s).rounded() * s)
+    }
+
+    private func cgPath(_ pts: [Vec2], closed: Bool) -> CGPath {
+        let path = CGMutablePath()
+        guard let f = pts.first else { return path }
+        path.move(to: toView(f))
+        for p in pts.dropFirst() { path.addLine(to: toView(p)) }
+        if closed { path.closeSubpath() }
+        return path
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.setFillColor(Palette.outside.cgColor)
+        ctx.fill(bounds)
+        drawSiteAndGrid(ctx)
+
+        let moving: (String, Double, Double)? = {
+            if case .move(let id, let s, let c) = drag { return (id, c.x - s.x, c.y - s.y) }
+            return nil
+        }()
+        for obj in project.objects.sorted(by: { drawOrder($0) < drawOrder($1) }) where !obj.isHidden {
+            var o = obj
+            if let m = moving, m.0 == obj.id { o = obj.translated(dx: m.1, dy: m.2) }
+            draw(o, ctx)
+            if o.id == selection { drawSelection(o, ctx) }
+        }
+        drawToolPreview(ctx)
+    }
+
+    private func drawSiteAndGrid(_ ctx: CGContext) {
+        let s = project.site
+        let site = CGRect(origin: toView(Vec2(s.x, s.y)), size: CGSize(width: CGFloat(s.width) * scale, height: CGFloat(s.depth) * scale))
+        ctx.setFillColor(Palette.siteFill.cgColor)
+        ctx.fill(site)
+        // Grid: 1 ft / 10 ft (imperial) or 1 m / 5 m (metric).
+        let minor = project.units == .imperial ? FT : 1.0
+        let majorEvery = project.units == .imperial ? 10 : 5
+        let tl = toPlan(.zero), br = toPlan(CGPoint(x: bounds.maxX, y: bounds.maxY))
+        for (step, color, width) in [(minor, NSColor.white.withAlphaComponent(0.07), 0.5), (minor * Double(majorEvery), NSColor.white.withAlphaComponent(0.16), 1.0)] {
+            guard CGFloat(step) * scale > 5 else { continue }
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(width)
+            var x = (min(tl.x, br.x) / step).rounded(.down) * step
+            while x <= max(tl.x, br.x) { let v = toView(Vec2(x, 0)).x; ctx.move(to: CGPoint(x: v, y: 0)); ctx.addLine(to: CGPoint(x: v, y: bounds.maxY)); x += step }
+            var y = (min(tl.y, br.y) / step).rounded(.down) * step
+            while y <= max(tl.y, br.y) { let v = toView(Vec2(0, y)).y; ctx.move(to: CGPoint(x: 0, y: v)); ctx.addLine(to: CGPoint(x: bounds.maxX, y: v)); y += step }
+            ctx.strokePath()
+        }
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.5).cgColor)
+        ctx.setLineWidth(1)
+        ctx.setLineDash(phase: 0, lengths: [6, 4])
+        ctx.stroke(site)
+        ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    private func drawOrder(_ o: DesignObject) -> Int {
+        switch o {
+        case .terrainLine, .terrainPoint: 0
+        case .hardscape(let h): [.lawn, .bed, .gravel].contains(h.kind) ? 1 : 2
+        case .planter: 3
+        case .deck: 4
+        case .custom, .stairs, .kitchen: 5
+        case .house: 6
+        case .wall: 7
+        case .item: 8
+        case .pergola: 9
+        case .plant: 10
+        case .propertyLine: 11
+        case .label: 12
+        case .other: -1
+        }
+    }
+
+    private func fillStroke(_ ctx: CGContext, _ path: CGPath, fill: NSColor, stroke: NSColor? = nil, width: CGFloat = 1) {
+        ctx.addPath(path)
+        ctx.setFillColor(fill.cgColor)
+        ctx.fillPath()
+        ctx.addPath(path)
+        ctx.setStrokeColor((stroke ?? fill.mixed(with: .black, 0.4)).cgColor)
+        ctx.setLineWidth(width)
+        ctx.strokePath()
+    }
+
+    private func draw(_ o: DesignObject, _ ctx: CGContext) {
+        switch o {
+        case .house(let h):
+            let pts = PathMath.tessellate(h.points, closed: true)
+            fillStroke(ctx, cgPath(pts, closed: true), fill: Palette.material(h.roofMat).mixed(with: .white, 0.15), width: 1.5)
+            // Roof hint: lines from corners to the centroid.
+            if h.roof.style == .hip, pts.count <= 8 {
+                let c = toView(Polygon.centroid(pts))
+                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.35).cgColor)
+                ctx.setLineWidth(0.8)
+                for p in pts { ctx.move(to: toView(p)); ctx.addLine(to: c) }
+                ctx.strokePath()
+            }
+        case .hardscape(let h):
+            fillStroke(ctx, cgPath(PathMath.tessellate(h.points, closed: true), closed: true), fill: Palette.material(h.surface))
+        case .deck(let d):
+            let pts = PathMath.tessellate(d.points, closed: true)
+            let path = cgPath(pts, closed: true)
+            fillStroke(ctx, path, fill: Palette.material(d.boards.material))
+            drawHatch(ctx, clip: path, pts: pts, spacing: d.boards.width + d.boards.gap, angle: d.boards.angle, color: NSColor.black.withAlphaComponent(0.12))
+        case .planter(let p):
+            let pts = PathMath.tessellate(p.points, closed: true)
+            fillStroke(ctx, cgPath(pts, closed: true), fill: Palette.material(p.wall))
+            fillStroke(ctx, cgPath(inset(pts, by: p.wallThickness), closed: true), fill: Palette.material(p.fill), stroke: .clear)
+        case .custom(let c):
+            fillStroke(ctx, cgPath(PathMath.tessellate(c.points, closed: true), closed: true), fill: Palette.material(c.material))
+        case .pergola(let g):
+            let pts = PathMath.tessellate(g.points, closed: true)
+            let path = cgPath(pts, closed: true)
+            let wood = Palette.material(g.material)
+            fillStroke(ctx, path, fill: wood.withAlphaComponent(0.18), stroke: wood.mixed(with: .black, 0.3), width: 2)
+            drawHatch(ctx, clip: path, pts: pts, spacing: g.rafters.spacing, angle: g.angle + 90, color: wood.mixed(with: .black, 0.2).withAlphaComponent(0.8))
+        case .wall(let w):
+            let pts = PathMath.tessellate(w.points, closed: w.closed)
+            let color: NSColor = switch w.kind {
+            case .fence, .railing: NSColor(hex: w.fence.color)
+            case .hedge: NSColor(srgbRed: 0.18, green: 0.36, blue: 0.16, alpha: 1)
+            default: Palette.material(w.material)
+            }
+            ctx.addPath(cgPath(pts, closed: w.closed))
+            ctx.setStrokeColor(color.mixed(with: .black, 0.35).cgColor)
+            ctx.setLineWidth(max(2, CGFloat(w.thickness) * scale + 1.5))
+            ctx.setLineJoin(.miter)
+            ctx.strokePath()
+            ctx.addPath(cgPath(pts, closed: w.closed))
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(max(1, CGFloat(w.thickness) * scale))
+            ctx.strokePath()
+        case .kitchen(let k):
+            for quad in kitchenQuads(k) { fillStroke(ctx, cgPath(quad, closed: true), fill: Palette.material(k.counter)) }
+        case .stairs(let s):
+            for quad in stairQuads(s) { fillStroke(ctx, cgPath(quad, closed: true), fill: Palette.material(s.material)) }
+        case .plant(let p):
+            let (r, color) = plantLook(p)
+            let c = toView(Vec2(p.x, p.y))
+            let rect = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
+            ctx.setFillColor(color.withAlphaComponent(0.88).cgColor)
+            ctx.fillEllipse(in: rect)
+            ctx.setStrokeColor(color.mixed(with: .black, 0.45).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokeEllipse(in: rect)
+            if r > 6 {
+                ctx.setFillColor(color.mixed(with: .black, 0.5).cgColor)
+                ctx.fillEllipse(in: CGRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3))
+            }
+        case .item(let i):
+            let quad = itemQuad(i)
+            let def = Catalog.shared.item(i.item)
+            let slot = def?.colorSlots?.first
+            let color = NSColor(hex: slot.map { i.colors[$0.key] ?? $0.default } ?? "#8a8f98")
+            fillStroke(ctx, cgPath(quad, closed: true), fill: color)
+        case .propertyLine(let p):
+            ctx.addPath(cgPath(PathMath.tessellate(p.points, closed: p.closed), closed: p.closed))
+            ctx.setStrokeColor(Palette.property.cgColor)
+            ctx.setLineWidth(2)
+            ctx.setLineDash(phase: 0, lengths: [10, 5])
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        case .terrainLine(let t):
+            ctx.addPath(cgPath(PathMath.tessellate(t.points, closed: t.closed), closed: t.closed))
+            ctx.setStrokeColor(NSColor.brown.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.setLineDash(phase: 0, lengths: [4, 3])
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        case .terrainPoint(let t):
+            let c = toView(Vec2(t.x, t.y))
+            ctx.setFillColor(NSColor.brown.cgColor)
+            ctx.fillEllipse(in: CGRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6))
+        case .label(let l):
+            let size = max(8, CGFloat(l.size) * scale)
+            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: NSColor(hex: l.color)]
+            let s = NSAttributedString(string: l.text, attributes: attrs)
+            let c = toView(Vec2(l.x, l.y))
+            s.draw(at: CGPoint(x: c.x - s.size().width / 2, y: c.y - s.size().height / 2))
+        case .other:
+            break
+        }
+    }
+
+    private func drawHatch(_ ctx: CGContext, clip: CGPath, pts: [Vec2], spacing: Double, angle: Double, color: NSColor) {
+        guard spacing > 0, CGFloat(spacing) * scale > 3, let box = Rect2(pts) else { return }
+        ctx.saveGState()
+        ctx.addPath(clip)
+        ctx.clip()
+        let a = angle * .pi / 180
+        let d = Vec2(cos(a), sin(a)), n = Vec2(-sin(a), cos(a))
+        let c = box.center
+        let r = hypot(box.width, box.height) / 2 + spacing
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(0.7)
+        var t = -r
+        while t <= r {
+            let o = Vec2(c.x + n.x * t, c.y + n.y * t)
+            ctx.move(to: toView(Vec2(o.x - d.x * r, o.y - d.y * r)))
+            ctx.addLine(to: toView(Vec2(o.x + d.x * r, o.y + d.y * r)))
+            t += spacing
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawSelection(_ o: DesignObject, _ ctx: CGContext) {
+        ctx.setStrokeColor(Palette.selection.cgColor)
+        ctx.setLineWidth(2.5)
+        switch o {
+        case .plant(let p):
+            let (r, _) = plantLook(p)
+            let c = toView(Vec2(p.x, p.y))
+            ctx.strokeEllipse(in: CGRect(x: c.x - r - 2, y: c.y - r - 2, width: 2 * r + 4, height: 2 * r + 4))
+        case .item(let i):
+            ctx.addPath(cgPath(itemQuad(i), closed: true)); ctx.strokePath()
+        case .stairs(let s):
+            for q in stairQuads(s) { ctx.addPath(cgPath(q, closed: true)) }
+            ctx.strokePath()
+        case .kitchen(let k):
+            for q in kitchenQuads(k) { ctx.addPath(cgPath(q, closed: true)) }
+            ctx.strokePath()
+        case .label(let l):
+            let c = toView(Vec2(l.x, l.y))
+            ctx.stroke(CGRect(x: c.x - 30, y: c.y - 10, width: 60, height: 20))
+        case .terrainPoint(let t):
+            let c = toView(Vec2(t.x, t.y))
+            ctx.strokeEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+        default:
+            guard let pts = o.points else { return }
+            let poly = PathMath.tessellate(pts, closed: o.isClosed)
+            ctx.addPath(cgPath(poly, closed: o.isClosed))
+            ctx.strokePath()
+            ctx.setFillColor(NSColor.white.cgColor)
+            for p in pts {
+                let v = toView(p.vec)
+                let r = CGRect(x: v.x - 3.5, y: v.y - 3.5, width: 7, height: 7)
+                ctx.fill(r)
+                ctx.stroke(r)
+            }
+        }
+    }
+
+    private func drawToolPreview(_ ctx: CGContext) {
+        ctx.setStrokeColor(Palette.selection.cgColor)
+        ctx.setLineWidth(2)
+        ctx.setLineDash(phase: 0, lengths: [6, 4])
+        if case .rect(let a, let b) = drag {
+            let pts = [a, Vec2(b.x, a.y), b, Vec2(a.x, b.y)]
+            ctx.addPath(cgPath(pts, closed: true))
+            ctx.strokePath()
+            drawDimension(ctx, abs(b.x - a.x), at: toView(Vec2((a.x + b.x) / 2, min(a.y, b.y))), below: true)
+            drawDimension(ctx, abs(b.y - a.y), at: toView(Vec2(max(a.x, b.x), (a.y + b.y) / 2)), below: false)
+        }
+        if case .wall = tool, !wallPoints.isEmpty {
+            var pts = wallPoints
+            if let hover { pts.append(hover) }
+            ctx.addPath(cgPath(pts, closed: false))
+            ctx.strokePath()
+        }
+        ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    private func drawDimension(_ ctx: CGContext, _ meters: Double, at p: CGPoint, below: Bool) {
+        let s = NSAttributedString(string: LengthFormat.format(meters, units: project.units),
+                                   attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white])
+        let size = s.size()
+        let origin = below ? CGPoint(x: p.x - size.width / 2, y: p.y - size.height - 6) : CGPoint(x: p.x + 6, y: p.y - size.height / 2)
+        let bg = CGRect(origin: origin, size: size).insetBy(dx: -4, dy: -2)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.65).cgColor)
+        ctx.addPath(CGPath(roundedRect: bg, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        ctx.fillPath()
+        s.draw(at: origin)
+    }
+
+    // MARK: - Shapes for point objects
+
+    private func plantLook(_ p: PlantObj) -> (CGFloat, NSColor) {
+        let def = Catalog.shared.plant(p.species)
+        let spread = (def?.spread ?? 1.5) * p.scale
+        return (max(3, CGFloat(spread / 2) * scale), NSColor(hex: p.tint ?? def?.foliage ?? "#4c7535"))
+    }
+
+    private func itemQuad(_ i: ItemObj) -> [Vec2] {
+        let size = Catalog.shared.item(i.item)?.size ?? [0.6, 0.6, 0.6]
+        let hw = size[0] * i.scale / 2, hd = size[1] * i.scale / 2
+        let c = cos(i.rotation), s = sin(i.rotation)
+        return [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)].map { Vec2(i.x + $0.0 * c - $0.1 * s, i.y + $0.0 * s + $0.1 * c) }
+    }
+
+    private func stairQuads(_ st: StairsObj) -> [[Vec2]] {
+        let d = Vec2(cos(st.rotation), sin(st.rotation)), n = Vec2(-d.y, d.x)
+        let hw = st.width / 2
+        return (0..<max(1, st.steps)).map { i in
+            let a = Double(i) * st.tread, b = a + st.tread
+            return [Vec2(st.x + d.x * a + n.x * hw, st.y + d.y * a + n.y * hw), Vec2(st.x + d.x * b + n.x * hw, st.y + d.y * b + n.y * hw),
+                    Vec2(st.x + d.x * b - n.x * hw, st.y + d.y * b - n.y * hw), Vec2(st.x + d.x * a - n.x * hw, st.y + d.y * a - n.y * hw)]
+        }
+    }
+
+    private func kitchenQuads(_ k: KitchenObj) -> [[Vec2]] {
+        let line = PathMath.tessellate(k.points, closed: false)
+        guard line.count > 1 else { return [] }
+        let sign: Double = k.side == "left" ? 1 : -1
+        return (0..<(line.count - 1)).map { i in
+            let a = line[i], b = line[i + 1]
+            let l = max(1e-9, hypot(b.x - a.x, b.y - a.y))
+            let n = Vec2(-(b.y - a.y) / l * sign * k.depth, (b.x - a.x) / l * sign * k.depth)
+            return [a, b, Vec2(b.x + n.x, b.y + n.y), Vec2(a.x + n.x, a.y + n.y)]
+        }
+    }
+
+    /// Approximate inward offset by scaling toward the centroid (true offsets come with Clipper in phase 2).
+    private func inset(_ pts: [Vec2], by d: Double) -> [Vec2] {
+        guard let box = Rect2(pts), box.width > 2 * d, box.height > 2 * d else { return pts }
+        let c = Polygon.centroid(pts)
+        let sx = 1 - 2 * d / box.width, sy = 1 - 2 * d / box.height
+        return pts.map { Vec2(c.x + ($0.x - c.x) * sx, c.y + ($0.y - c.y) * sy) }
+    }
+
+    // MARK: - Hit testing
+
+    private func hitTest(_ p: Vec2) -> String? {
+        let tol = Double(6 / scale)
+        for o in project.objects.sorted(by: { drawOrder($0) > drawOrder($1) }) where !o.isHidden {
+            switch o {
+            case .plant(let pl):
+                let (r, _) = plantLook(pl)
+                if hypot(p.x - pl.x, p.y - pl.y) <= Double(r / scale) + tol { return o.id }
+            case .item(let i):
+                if Polygon.contains(itemQuad(i), p) { return o.id }
+            case .stairs(let s):
+                if stairQuads(s).contains(where: { Polygon.contains($0, p) }) { return o.id }
+            case .kitchen(let k):
+                if kitchenQuads(k).contains(where: { Polygon.contains($0, p) }) { return o.id }
+            case .label(let l):
+                if abs(p.x - l.x) < max(1, l.size * Double(l.text.count) * 0.3), abs(p.y - l.y) < l.size { return o.id }
+            case .terrainPoint(let t):
+                if hypot(p.x - t.x, p.y - t.y) < tol * 2 { return o.id }
+            case .wall(let w):
+                let pts = PathMath.tessellate(w.points, closed: w.closed)
+                if Polygon.distanceToPolyline(p, pts, closed: w.closed) <= w.thickness / 2 + tol { return o.id }
+            case .propertyLine, .terrainLine:
+                if let pts = o.points, Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol { return o.id }
+            case .other:
+                continue
+            default:
+                if let pts = o.points, Polygon.contains(PathMath.tessellate(pts, closed: true), p) { return o.id }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Mouse and keyboard
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let vp = convert(event.locationInWindow, from: nil)
+        let p = toPlan(vp)
+        switch tool {
+        case .select:
+            if let id = hitTest(p) {
+                model?.selection = id
+                let locked: Bool = {
+                    if case .other = project.object(id: id) { return true }
+                    return false
+                }()
+                drag = locked ? .none : .move(id: id, start: p, current: p)
+            } else {
+                model?.selection = nil
+                drag = .pan(last: vp)
+            }
+        case .rectangle:
+            let s = snap(p)
+            drag = .rect(start: s, current: s)
+        case .wall(let kind):
+            let s = snap(p)
+            if event.clickCount >= 2 {
+                finishWall(kind)
+            } else {
+                wallPoints.append(s)
+            }
+        case .plant(let id):
+            let obj = DesignObject.plant(Factory.plant(id, x: p.x, y: p.y))
+            edit?("Add Plant") { $0.objects.append(obj) }
+            model?.selection = obj.id
+        case .item(let id):
+            let obj = DesignObject.item(Factory.item(id, x: p.x, y: p.y))
+            edit?("Add Object") { $0.objects.append(obj) }
+            model?.selection = obj.id
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let vp = convert(event.locationInWindow, from: nil)
+        switch drag {
+        case .pan(let last):
+            center = Vec2(center.x - Double((vp.x - last.x) / scale), center.y - Double((vp.y - last.y) / scale))
+            drag = .pan(last: vp)
+        case .move(let id, let start, _):
+            let p = toPlan(vp)
+            let d = snap(Vec2(p.x - start.x, p.y - start.y))
+            drag = .move(id: id, start: start, current: Vec2(start.x + d.x, start.y + d.y))
+        case .rect(let start, _):
+            drag = .rect(start: start, current: snap(toPlan(vp)))
+        case .none:
+            break
+        }
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        switch drag {
+        case .move(let id, let start, let current):
+            let dx = current.x - start.x, dy = current.y - start.y
+            if abs(dx) > 1e-6 || abs(dy) > 1e-6 {
+                edit?("Move") { p in
+                    if let i = p.index(of: id) { p.objects[i] = p.objects[i].translated(dx: dx, dy: dy) }
+                }
+            }
+        case .rect(let a, let b):
+            if case .rectangle(let kind) = tool, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
+                let pts = Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y))
+                let obj = kind.make(pts)
+                edit?("Add \(kind.label)") { $0.objects.append(obj) }
+                model?.selection = obj.id
+                model?.tool = .select
+            }
+        default:
+            break
+        }
+        drag = .none
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard case .wall = tool else { return }
+        hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
+        needsDisplay = true
+    }
+
+    private func finishWall(_ kind: WallKind) {
+        var pts = wallPoints
+        // A double-click adds the last point twice.
+        if pts.count >= 2, pts[pts.count - 1] == pts[pts.count - 2] { pts.removeLast() }
+        wallPoints = []
+        guard pts.count >= 2 else { return }
+        let obj = DesignObject.wall(Factory.wall(pts.map { PathPoint(x: $0.x, y: $0.y) }, kind: kind))
+        edit?("Add \(kind.rawValue.capitalized)") { $0.objects.append(obj) }
+        model?.selection = obj.id
+        model?.tool = .select
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let vp = convert(event.locationInWindow, from: nil)
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) || !event.hasPreciseScrollingDeltas {
+            zoom(by: pow(1.0025, event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)), at: vp)
+        } else {
+            center = Vec2(center.x - Double(event.scrollingDeltaX / scale), center.y + Double(event.scrollingDeltaY / scale))
+            needsDisplay = true
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(by: 1 + event.magnification, at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func zoom(by factor: CGFloat, at vp: CGPoint) {
+        let before = toPlan(vp)
+        scale = min(400, max(1, scale * factor))
+        let after = toPlan(vp)
+        center = Vec2(center.x + before.x - after.x, center.y + before.y - after.y)
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 51, 117: // delete, forward delete
+            if let id = model?.selection {
+                edit?("Delete") { $0.objects.removeAll { $0.id == id } }
+                model?.selection = nil
+            }
+        case 53: // escape
+            wallPoints = []
+            model?.tool = .select
+        case 36, 76: // return, enter
+            if case .wall(let kind) = tool { finishWall(kind) }
+        default:
+            super.keyDown(with: event)
+        }
+        needsDisplay = true
+    }
+}

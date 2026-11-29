@@ -1,0 +1,146 @@
+// The document window: library sidebar, plan and 3D views, inspector, status bar.
+
+import GroundworkCore
+import SwiftUI
+
+struct EditorView: View {
+    @Binding var document: ProjectDocument
+    @Environment(\.undoManager) private var undoManager
+    @State private var model = EditorModel()
+    @State private var showInspector = true
+
+    var project: Project { document.project }
+
+    var body: some View {
+        NavigationSplitView {
+            LibraryView(model: model)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
+        } detail: {
+            VStack(spacing: 0) {
+                content
+                Divider()
+                StatusBar(project: project, model: model)
+            }
+        }
+        .inspector(isPresented: $showInspector) {
+            InspectorView(project: project, model: model, edit: edit)
+                .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $model.viewMode) {
+                    ForEach(ViewMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+            }
+            ToolbarItem {
+                Button { model.fitRequest += 1 } label: { Label("Fit Site", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
+                    .help("Fit the site in the plan view")
+            }
+            ToolbarItem {
+                Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
+                    .help("Show or hide the inspector")
+            }
+        }
+        .navigationTitle(project.name)
+        .focusedSceneValue(\.editorModel, model)
+        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
+        .onDeleteCommand(perform: deleteSelection)
+        .onExitCommand { model.tool = .select }
+        .task { await DebugSnapshots.write(project) }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.viewMode {
+        case .plan: plan
+        case .scene: scene
+        case .split:
+            HSplitView {
+                plan.frame(minWidth: 300)
+                scene.frame(minWidth: 300)
+            }
+        }
+    }
+
+    private var plan: some View {
+        PlanView(project: project, model: model, edit: edit)
+    }
+
+    private var scene: some View {
+        SceneView(project: project, selection: model.selection)
+    }
+
+    // MARK: - Editing with undo
+
+    /// Applies a change to the project as one undoable step.
+    func edit(_ actionName: String, _ change: (inout Project) -> Void) {
+        let before = document.project
+        var after = before
+        change(&after)
+        guard after != before else { return }
+        Self.set($document, after, undo: before, name: actionName, undoManager: undoManager, box: model.undoBox)
+    }
+
+    private static func set(_ doc: Binding<ProjectDocument>, _ value: Project, undo old: Project, name: String, undoManager: UndoManager?, box: UndoBox) {
+        doc.wrappedValue.project = value
+        undoManager?.registerUndo(withTarget: box) { box in
+            set(doc, old, undo: value, name: name, undoManager: undoManager, box: box)
+        }
+        undoManager?.setActionName(name)
+    }
+
+    func deleteSelection() {
+        guard let id = model.selection else { return }
+        edit("Delete") { $0.objects.removeAll { $0.id == id } }
+        model.selection = nil
+    }
+}
+
+struct StatusBar: View {
+    let project: Project
+    let model: EditorModel
+
+    var body: some View {
+        HStack {
+            Text(model.tool.hint)
+            Spacer()
+            Text("\(project.objects.count) objects")
+            Text(project.units == .imperial ? "Feet & inches" : "Meters")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+}
+
+// MARK: - Menu commands
+
+struct EditorActions {
+    var deleteSelection: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var editorModel: EditorModel?
+    @Entry var editorActions: EditorActions?
+}
+
+struct EditorCommands: Commands {
+    @FocusedValue(\.editorModel) private var model
+
+    var body: some Commands {
+        CommandMenu("View Mode") {
+            ForEach(Array(ViewMode.allCases.enumerated()), id: \.offset) { i, mode in
+                Button(mode.rawValue) { model?.viewMode = mode }
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    .disabled(model == nil)
+            }
+            Divider()
+            Button("Fit Site") { model?.fitRequest += 1 }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(model == nil)
+        }
+    }
+}

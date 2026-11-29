@@ -1,0 +1,342 @@
+// The inspector: properties of the selected object, or of the project when nothing is selected.
+
+import GroundworkCore
+import SwiftUI
+
+struct InspectorView: View {
+    let project: Project
+    let model: EditorModel
+    let edit: (String, (inout Project) -> Void) -> Void
+
+    var body: some View {
+        Form {
+            if let id = model.selection, let obj = project.object(id: id) {
+                ObjectInspector(obj: obj, units: project.units) { name, change in
+                    edit(name) { p in
+                        if let i = p.index(of: id) { change(&p.objects[i]) }
+                    }
+                }
+            } else {
+                ProjectInspector(project: project, edit: edit)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Project
+
+struct ProjectInspector: View {
+    let project: Project
+    let edit: (String, (inout Project) -> Void) -> Void
+
+    var body: some View {
+        Section("Project") {
+            CommitTextField(label: "Name", value: project.name) { v in edit("Rename Project") { $0.name = v } }
+            CommitTextField(label: "Client", value: project.info.client) { v in edit("Change Client") { $0.info.client = v } }
+            CommitTextField(label: "Address", value: project.info.address) { v in edit("Change Address") { $0.info.address = v } }
+            CommitTextField(label: "Designer", value: project.info.designer) { v in edit("Change Designer") { $0.info.designer = v } }
+        }
+        Section("Site") {
+            Picker("Units", selection: Binding(get: { project.units }, set: { v in edit("Change Units") { $0.units = v } })) {
+                Text("Feet & inches").tag(Units.imperial)
+                Text("Meters").tag(Units.metric)
+            }
+            LengthField(label: "Width", value: project.site.width, units: project.units) { v in
+                edit("Change Site Width") { p in let c = p.site.x + p.site.width / 2; p.site.width = max(3, v); p.site.x = c - p.site.width / 2 }
+            }
+            LengthField(label: "Depth", value: project.site.depth, units: project.units) { v in
+                edit("Change Site Depth") { p in let c = p.site.y + p.site.depth / 2; p.site.depth = max(3, v); p.site.y = c - p.site.depth / 2 }
+            }
+            MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
+        }
+        Section {
+            Text("Select an object in the plan to edit it.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Objects
+
+struct ObjectInspector: View {
+    let obj: DesignObject
+    let units: Units
+    let update: (String, (inout DesignObject) -> Void) -> Void
+
+    var body: some View {
+        Section(obj.typeLabel) {
+            CommitTextField(label: "Name", value: obj.name ?? "") { v in update("Rename") { o in o = o.renamed(v.isEmpty ? nil : v) } }
+        }
+        switch obj {
+        case .house(let h): house(h)
+        case .hardscape(let h): hardscape(h)
+        case .deck(let d): deck(d)
+        case .planter(let p): planter(p)
+        case .custom(let c): custom(c)
+        case .pergola(let g): pergola(g)
+        case .wall(let w): wall(w)
+        case .stairs(let s): stairs(s)
+        case .kitchen(let k): kitchen(k)
+        case .plant(let p): plant(p)
+        case .item(let i): item(i)
+        default:
+            Section { Text("Editing for this object type comes in a later version. It's kept unchanged when you save.").foregroundStyle(.secondary) }
+        }
+    }
+
+    private func len(_ label: String, _ v: Double, _ apply: @escaping (Double) -> (inout DesignObject) -> Void) -> some View {
+        LengthField(label: label, value: v, units: units) { nv in update("Change \(label)", apply(nv)) }
+    }
+
+    @ViewBuilder private func house(_ h: HouseObj) -> some View {
+        Section("Walls") {
+            len("Wall height", h.wallHeight) { v in { if case .house(var x) = $0 { x.wallHeight = max(0.5, v); $0 = .house(x) } } }
+            len("Floor height", h.floorHeight) { v in { if case .house(var x) = $0 { x.floorHeight = max(0, v); $0 = .house(x) } } }
+            Toggle("Roof only (patio cover)", isOn: Binding(get: { h.roofOnly }, set: { v in update("Change Roof Only") { if case .house(var x) = $0 { x.roofOnly = v; $0 = .house(x) } } }))
+            MaterialMenu(label: "Siding", ref: h.wall) { r in update("Change Siding") { if case .house(var x) = $0 { x.wall = r; $0 = .house(x) } } }
+        }
+        Section("Roof") {
+            Picker("Style", selection: Binding(get: { h.roof.style }, set: { v in update("Change Roof Style") { if case .house(var x) = $0 { x.roof.style = v; $0 = .house(x) } } })) {
+                ForEach(RoofStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            Stepper("Pitch \(Int((h.roof.pitch * 12).rounded()))/12", value: Binding(get: { (h.roof.pitch * 12).rounded() }, set: { v in update("Change Pitch") { if case .house(var x) = $0 { x.roof.pitch = max(0, min(24, v)) / 12; $0 = .house(x) } } }), in: 0...24)
+            len("Overhang", h.roof.overhang) { v in { if case .house(var x) = $0 { x.roof.overhang = max(0, v); $0 = .house(x) } } }
+            MaterialMenu(label: "Roofing", ref: h.roofMat) { r in update("Change Roofing") { if case .house(var x) = $0 { x.roofMat = r; $0 = .house(x) } } }
+        }
+    }
+
+    @ViewBuilder private func hardscape(_ h: HardscapeObj) -> some View {
+        Section("Hardscape") {
+            Picker("Kind", selection: Binding(get: { h.kind }, set: { v in update("Change Kind") { if case .hardscape(var x) = $0 { x.kind = v; $0 = .hardscape(x) } } })) {
+                ForEach(HardscapeKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            len("Height", h.height) { v in { if case .hardscape(var x) = $0 { x.height = v; $0 = .hardscape(x) } } }
+            len("Thickness", h.thickness) { v in { if case .hardscape(var x) = $0 { x.thickness = max(0.01, v); $0 = .hardscape(x) } } }
+            MaterialMenu(label: "Surface", ref: h.surface) { r in update("Change Surface") { if case .hardscape(var x) = $0 { x.surface = r; $0 = .hardscape(x) } } }
+            AreaRow(points: h.points, units: units)
+        }
+    }
+
+    @ViewBuilder private func deck(_ d: DeckObj) -> some View {
+        Section("Deck") {
+            len("Height", d.height) { v in { if case .deck(var x) = $0 { x.height = max(0.05, v); $0 = .deck(x) } } }
+            MaterialMenu(label: "Boards", ref: d.boards.material) { r in update("Change Boards") { if case .deck(var x) = $0 { x.boards.material = r; $0 = .deck(x) } } }
+            Toggle("Railing", isOn: Binding(get: { d.railing.enabled }, set: { v in update("Change Railing") { if case .deck(var x) = $0 { x.railing.enabled = v; $0 = .deck(x) } } }))
+            Toggle("Skirt", isOn: Binding(get: { d.skirt.enabled }, set: { v in update("Change Skirt") { if case .deck(var x) = $0 { x.skirt.enabled = v; $0 = .deck(x) } } }))
+            AreaRow(points: d.points, units: units)
+        }
+    }
+
+    @ViewBuilder private func planter(_ p: PlanterObj) -> some View {
+        Section("Planter") {
+            len("Height", p.height) { v in { if case .planter(var x) = $0 { x.height = v; $0 = .planter(x) } } }
+            len("Wall thickness", p.wallThickness) { v in { if case .planter(var x) = $0 { x.wallThickness = max(0.03, v); $0 = .planter(x) } } }
+            MaterialMenu(label: "Wall", ref: p.wall) { r in update("Change Wall") { if case .planter(var x) = $0 { x.wall = r; $0 = .planter(x) } } }
+            MaterialMenu(label: "Fill", ref: p.fill) { r in update("Change Fill") { if case .planter(var x) = $0 { x.fill = r; $0 = .planter(x) } } }
+        }
+    }
+
+    @ViewBuilder private func custom(_ c: CustomObj) -> some View {
+        Section("Shape") {
+            len("Height", c.height) { v in { if case .custom(var x) = $0 { x.height = max(0.01, v); $0 = .custom(x) } } }
+            len("Elevation", c.elevation) { v in { if case .custom(var x) = $0 { x.elevation = v; $0 = .custom(x) } } }
+            MaterialMenu(label: "Material", ref: c.material) { r in update("Change Material") { if case .custom(var x) = $0 { x.material = r; $0 = .custom(x) } } }
+            Toggle("Fire feature", isOn: Binding(get: { c.fire == true }, set: { v in update("Change Fire") { if case .custom(var x) = $0 { x.fire = v; $0 = .custom(x) } } }))
+        }
+    }
+
+    @ViewBuilder private func pergola(_ g: PergolaObj) -> some View {
+        Section("Pergola") {
+            len("Height", g.height) { v in { if case .pergola(var x) = $0 { x.height = max(1, v); $0 = .pergola(x) } } }
+            len("Rafter spacing", g.rafters.spacing) { v in { if case .pergola(var x) = $0 { x.rafters.spacing = max(0.1, v); $0 = .pergola(x) } } }
+            Stepper("Rafter angle \(Int(g.angle))°", value: Binding(get: { g.angle }, set: { v in update("Change Angle") { if case .pergola(var x) = $0 { x.angle = v; $0 = .pergola(x) } } }), in: -180...180, step: 15)
+            MaterialMenu(label: "Wood", ref: g.material) { r in update("Change Wood") { if case .pergola(var x) = $0 { x.material = r; $0 = .pergola(x) } } }
+        }
+    }
+
+    @ViewBuilder private func wall(_ w: WallObj) -> some View {
+        Section("Wall") {
+            Picker("Kind", selection: Binding(get: { w.kind }, set: { v in update("Change Kind") { if case .wall(var x) = $0 { x.kind = v; $0 = .wall(x) } } })) {
+                ForEach(WallKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            len("Height", w.height) { v in { if case .wall(var x) = $0 { x.height = max(0.1, v); $0 = .wall(x) } } }
+            len("Thickness", w.thickness) { v in { if case .wall(var x) = $0 { x.thickness = max(0.02, v); $0 = .wall(x) } } }
+            if w.kind == .fence || w.kind == .railing {
+                ColorPicker("Color", selection: Binding(get: { Color(nsColor: NSColor(hex: w.fence.color)) }, set: { c in
+                    update("Change Color") { if case .wall(var x) = $0 { x.fence.color = NSColor(c).hexString; $0 = .wall(x) } }
+                }), supportsOpacity: false)
+            } else if w.kind != .hedge {
+                MaterialMenu(label: "Material", ref: w.material) { r in update("Change Material") { if case .wall(var x) = $0 { x.material = r; $0 = .wall(x) } } }
+                Toggle("Cap", isOn: Binding(get: { w.cap.enabled }, set: { v in update("Change Cap") { if case .wall(var x) = $0 { x.cap.enabled = v; $0 = .wall(x) } } }))
+            }
+            LabeledContent("Length", value: LengthFormat.format(PathMath.length(w.points, closed: w.closed), units: units))
+        }
+    }
+
+    @ViewBuilder private func stairs(_ s: StairsObj) -> some View {
+        Section("Steps") {
+            Stepper("Steps: \(s.steps)", value: Binding(get: { s.steps }, set: { v in update("Change Steps") { if case .stairs(var x) = $0 { x.steps = max(1, v); $0 = .stairs(x) } } }), in: 1...30)
+            len("Riser", s.riser) { v in { if case .stairs(var x) = $0 { x.riser = max(0.05, v); $0 = .stairs(x) } } }
+            len("Tread", s.tread) { v in { if case .stairs(var x) = $0 { x.tread = max(0.15, v); $0 = .stairs(x) } } }
+            len("Width", s.width) { v in { if case .stairs(var x) = $0 { x.width = max(0.3, v); $0 = .stairs(x) } } }
+            MaterialMenu(label: "Material", ref: s.material) { r in update("Change Material") { if case .stairs(var x) = $0 { x.material = r; $0 = .stairs(x) } } }
+        }
+    }
+
+    @ViewBuilder private func kitchen(_ k: KitchenObj) -> some View {
+        Section("Kitchen Island") {
+            len("Height", k.height) { v in { if case .kitchen(var x) = $0 { x.height = max(0.3, v); $0 = .kitchen(x) } } }
+            len("Depth", k.depth) { v in { if case .kitchen(var x) = $0 { x.depth = max(0.3, v); $0 = .kitchen(x) } } }
+            MaterialMenu(label: "Base", ref: k.base) { r in update("Change Base") { if case .kitchen(var x) = $0 { x.base = r; $0 = .kitchen(x) } } }
+            MaterialMenu(label: "Counter", ref: k.counter) { r in update("Change Counter") { if case .kitchen(var x) = $0 { x.counter = r; $0 = .kitchen(x) } } }
+        }
+    }
+
+    @ViewBuilder private func plant(_ p: PlantObj) -> some View {
+        let def = Catalog.shared.plant(p.species)
+        Section("Plant") {
+            LabeledContent("Species", value: def?.common ?? p.species)
+            if let def { LabeledContent("Botanical", value: def.botanical) }
+            if let def { LabeledContent("Mature size", value: "\(LengthFormat.format(def.height, units: units)) × \(LengthFormat.format(def.spread, units: units))") }
+            VStack(alignment: .leading) {
+                Text("Size: \(Int((p.scale * 100).rounded()))% of mature")
+                Slider(value: Binding(get: { p.scale }, set: { v in update("Change Size") { if case .plant(var x) = $0 { x.scale = v; $0 = .plant(x) } } }), in: 0.05...1.5)
+            }
+            Picker("Container", selection: Binding(get: { p.container }, set: { v in update("Change Container") { if case .plant(var x) = $0 { x.container = v; $0 = .plant(x) } } })) {
+                ForEach(Catalog.shared.containers) { Text($0.label).tag($0.id) }
+            }
+        }
+    }
+
+    @ViewBuilder private func item(_ i: ItemObj) -> some View {
+        let def = Catalog.shared.item(i.item)
+        Section("Object") {
+            LabeledContent("Object", value: def?.name ?? i.item)
+            Stepper("Rotation \(Int((i.rotation * 180 / .pi).rounded()))°", value: Binding(get: { (i.rotation * 180 / .pi).rounded() }, set: { v in update("Rotate") { if case .item(var x) = $0 { x.rotation = v * .pi / 180; $0 = .item(x) } } }), in: -360...360, step: 15)
+            VStack(alignment: .leading) {
+                Text("Scale: \(Int((i.scale * 100).rounded()))%")
+                Slider(value: Binding(get: { i.scale }, set: { v in update("Change Scale") { if case .item(var x) = $0 { x.scale = v; $0 = .item(x) } } }), in: 0.25...3)
+            }
+            ForEach(def?.colorSlots ?? [], id: \.key) { slot in
+                ColorPicker(slot.label, selection: Binding(get: { Color(nsColor: NSColor(hex: i.colors[slot.key] ?? slot.default)) }, set: { c in
+                    update("Change Color") { if case .item(var x) = $0 { x.colors[slot.key] = NSColor(c).hexString; $0 = .item(x) } }
+                }), supportsOpacity: false)
+            }
+        }
+    }
+}
+
+// MARK: - Controls
+
+struct AreaRow: View {
+    let points: [PathPoint]
+    let units: Units
+    var body: some View {
+        let a = Polygon.area(PathMath.tessellate(points, closed: true))
+        LabeledContent("Area", value: units == .imperial ? String(format: "%.0f sq ft", a / (FT * FT)) : String(format: "%.1f m²", a))
+    }
+}
+
+/// A text field that applies its value on Return or when it loses focus.
+struct CommitTextField: View {
+    let label: String
+    let value: String
+    let onCommit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(label, text: $text)
+            .focused($focused)
+            .onAppear { text = value }
+            .onChange(of: value) { if !focused { text = value } }
+            .onSubmit { commit() }
+            .onChange(of: focused) { if !focused { commit() } }
+    }
+
+    private func commit() { if text != value { onCommit(text) } }
+}
+
+/// A length in project units ("12' 6\"" or "3.81 m"); accepts any unit when typing.
+struct LengthField: View {
+    let label: String
+    let value: Double
+    let units: Units
+    let onCommit: (Double) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(label, text: $text)
+            .multilineTextAlignment(.trailing)
+            .focused($focused)
+            .onAppear { text = LengthFormat.format(value, units: units) }
+            .onChange(of: value) { if !focused { text = LengthFormat.format(value, units: units) } }
+            .onChange(of: units) { text = LengthFormat.format(value, units: units) }
+            .onSubmit { commit() }
+            .onChange(of: focused) { if !focused { commit() } }
+    }
+
+    private func commit() {
+        if let v = LengthFormat.parse(text, units: units), abs(v - value) > 1e-6 { onCommit(v) }
+        text = LengthFormat.format(LengthFormat.parse(text, units: units) ?? value, units: units)
+    }
+}
+
+/// Material chooser grouped by category.
+struct MaterialMenu: View {
+    let label: String
+    let ref: MatRef
+    let onPick: (MatRef) -> Void
+
+    var body: some View {
+        let cats = Dictionary(grouping: Catalog.shared.materials, by: \.category)
+        LabeledContent(label) {
+            Menu {
+                ForEach(cats.keys.sorted(), id: \.self) { cat in
+                    Menu(cat.replacingOccurrences(of: "-", with: " ").capitalized) {
+                        ForEach(cats[cat] ?? []) { m in
+                            Button(m.name) { var r = ref; r.id = m.id; onPick(r) }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: Palette.material(ref))).frame(width: 14, height: 14)
+                    Text(Catalog.shared.material(ref.id)?.name ?? ref.id).lineLimit(1)
+                }
+            }
+            .fixedSize()
+        }
+    }
+}
+
+extension NSColor {
+    var hexString: String {
+        guard let c = usingColorSpace(.sRGB) else { return "#9a9a9a" }
+        return String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
+}
+
+extension DesignObject {
+    func renamed(_ name: String?) -> DesignObject {
+        switch self {
+        case .house(var o): o.name = name; return .house(o)
+        case .wall(var o): o.name = name; return .wall(o)
+        case .hardscape(var o): o.name = name; return .hardscape(o)
+        case .deck(var o): o.name = name; return .deck(o)
+        case .planter(var o): o.name = name; return .planter(o)
+        case .custom(var o): o.name = name; return .custom(o)
+        case .pergola(var o): o.name = name; return .pergola(o)
+        case .stairs(var o): o.name = name; return .stairs(o)
+        case .kitchen(var o): o.name = name; return .kitchen(o)
+        case .plant(var o): o.name = name; return .plant(o)
+        case .item(var o): o.name = name; return .item(o)
+        case .terrainLine(var o): o.name = name; return .terrainLine(o)
+        case .terrainPoint(var o): o.name = name; return .terrainPoint(o)
+        case .propertyLine(var o): o.name = name; return .propertyLine(o)
+        case .label(var o): o.name = name; return .label(o)
+        case .other: return self
+        }
+    }
+}
