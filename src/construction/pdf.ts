@@ -4,8 +4,14 @@ import type { Page } from '../model/types';
 import { store } from '../app/store';
 import { pageCanvas, pageSize } from './pages';
 import { downloadBlob, safeName } from '../app/persistence';
+import { isMacApp, nativePrintPDF } from '../platform/mac';
 
 export async function exportPDF(pages: Page[], dpi = 200) {
+  const blob = await buildPDF(pages, dpi);
+  if (blob) downloadBlob(blob, `${safeName(store.get().project.name)}-plans.pdf`);
+}
+
+async function buildPDF(pages: Page[], dpi: number): Promise<Blob | null> {
   const project = store.get().project;
   const site = store.site();
   let doc: jsPDF | null = null;
@@ -19,7 +25,7 @@ export async function exportPDF(pages: Page[], dpi = 200) {
     doc.addImage(img, 'JPEG', 0, 0, w, h);
     await new Promise((r) => setTimeout(r, 0));
   }
-  if (doc) doc.save(`${safeName(project.name)}-plans.pdf`);
+  return doc ? doc.output('blob') : null;
 }
 
 export function exportPagePNG(page: Page, dpi = 200, type: 'png' | 'jpg' = 'png') {
@@ -30,6 +36,11 @@ export function exportPagePNG(page: Page, dpi = 200, type: 'png' | 'jpg' = 'png'
 
 export function printPages(pages: Page[], dpi = 150) {
   const project = store.get().project;
+  if (isMacApp()) {
+    // The Mac app prints through the native print dialog.
+    buildPDF(pages, dpi).then((b) => b && nativePrintPDF(b, project.name));
+    return;
+  }
   const site = store.site();
   const w = window.open('', '_blank');
   if (!w) {

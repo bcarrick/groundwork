@@ -21,6 +21,9 @@ const ALLOWED_ORIGINS = new Set([
   `http://127.0.0.1:${PORT}`,
   'http://localhost:5178',
   'http://127.0.0.1:5178',
+  // Groundwork for Mac (mac/) serves the app on port 7531.
+  'http://127.0.0.1:7531',
+  'http://localhost:7531',
   'https://groundwork-3d.web.app',
   'https://groundwork-3d.firebaseapp.com',
   ...(process.env.GROUNDWORK_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
