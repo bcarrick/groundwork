@@ -71,21 +71,22 @@ Rough sizes are relative, not dates.
 - [x] Launch Groundwork from the helper when it isn't running
 - [x] Claude Desktop setup: Groundwork Native > Add Connector to Claude Desktop
 
-### Phase 2: fidelity
+### Phase 2: fidelity (done, except fog)
 - [x] Procedural materials: all 270 generators ported to Core Graphics, byte-identical to the web output (albedo, normal, roughness), about 21 ms each; applied at real-world scale in 3D
 - [x] Procedural plant models: all 33 web forms (trees, conifers, palms, shrubs, perennials, grasses, ferns, tropicals, succulents, cacti, yuccas, bamboo, vines, topiary), shared meshes per species and seed variant
 - [x] Object models: all 220 (furniture, dining, kitchen, fire, lighting, shade, pots, decor, structures, play, utility, rocks, vehicles, people, animals) with color slots, shared meshes, and lamp parts that glow when lights are on
 - [x] Terrain: slope, elevation points and lines, sculpt and GIS grids (read from files), grading by houses, patios, decks and planters, retaining wall backfill, contours in the plan, cut/fill volumes; every object sits on the ground
-- [ ] Terrain editing tools in the app (sculpt brushes, paint, elevation point and line tools)
+- [x] Terrain editing tools: raise, lower, smooth and flatten brushes, ground-cover paint (with erase), elevation points and terrain lines, overall slope controls, clear sculpting and paint
 - [x] Polygon offsets (miter, round, square joins), strokes and booleans in pure Swift; used for grading and planter insets
-- [ ] Use offsets for coping, curbs, wall corners and slab holes in 3D
+- [x] Slabs with holes, hardscape coping with lip and raise, planter walls with caps, fill and curbs, mitered corners on level walls
 - [x] Roofs from a straight skeleton (hip, gable, shed, flat, per-edge gables and hips) for any simple outline, with gable walls and fascia
 - [x] House openings: doors, windows, picture windows, French doors, sliders, garage doors (framed panels on the wall face; windows glow at night)
 - [x] Deck stairs; railings that open at stairs and skip house walls; all 13 fence styles; gates; wall pillars with caps
-- [ ] Deck framing, board patterns, picture framing
+- [x] Deck boards at the board angle, picture-frame border, fascia, skirt or exposed framing (joists, beams, posts on footings)
 - [x] Time of day and real sun (date and location), warm low sun, dusk and night skies, fixture lights, fire light, glowing windows
 - [x] Seasons for plants (spring bloom, fall color, bare winter branches)
-- [ ] Surroundings (neighbor houses, trees), fog
+- [x] Surroundings: suburban (neighbor houses and trees), forest, meadow, mountains, desert, ocean
+- [ ] Fog (RealityKit has no fog; would need a custom post-process)
 
 ### Phase 3: finalize
 - [ ] Smart Data: quantities, plant schedule, cost estimate, CSV

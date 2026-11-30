@@ -80,22 +80,6 @@ final class SceneBuilder {
         return m
     }
 
-    /// A soft sky used for image-based lighting, generated once.
-    func skyEnvironment() async -> EnvironmentResource? {
-        if let environment { return environment }
-        let w = 256, h = 128
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let colors = [NSColor(srgbRed: 0.52, green: 0.70, blue: 0.92, alpha: 1).cgColor,
-                      NSColor(srgbRed: 0.86, green: 0.91, blue: 0.95, alpha: 1).cgColor,
-                      NSColor(srgbRed: 0.42, green: 0.48, blue: 0.36, alpha: 1).cgColor] as CFArray
-        let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.5, 0.56])!
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
-        guard let img = ctx.makeImage() else { return nil }
-        environment = try? await EnvironmentResource(equirectangular: img)
-        return environment
-    }
-
     // MARK: - Scene
 
     /// Builds every object. Returns the root entity.
@@ -122,9 +106,7 @@ final class SceneBuilder {
     private func baseOffset(_ o: DesignObject) -> Double {
         switch o {
         case .house(let h): site.houseGround(h)
-        case .hardscape(let h): h.followTerrain ? 0 : site.ref(h.id, h.points, holes: h.holes, mode: h.elevationMode)
-        case .deck(let d): site.ref(d.id, d.points, holes: d.holes, mode: d.elevationMode)
-        case .planter(let p): site.ref(p.id, p.points, holes: p.holes, mode: p.elevationMode)
+        case .hardscape, .deck, .planter: 0 // built at absolute heights
         case .custom(let c): site.ref(c.id, c.points, holes: c.holes, mode: c.elevationMode)
         case .pergola(let g): site.ref(g.id, g.points, mode: g.elevationMode)
         case .stairs(let s): site.stairsTop(s) - s.topElevation
@@ -143,21 +125,33 @@ final class SceneBuilder {
             e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
             root.addChild(e)
         }
+        // Painted ground cover, draped just above the terrain.
+        let t = site.terrain
+        for (i, region) in TerrainEdit.paintRegions(p).enumerated() {
+            let lift = 0.008 + 0.002 * Double(i)
+            if let m = Mesh.slab(Polygon.group(region.rings), top: { t.heightAt($0, $1) + lift }, bottom: nil, maxEdge: 0.6) {
+                let e = ModelEntity(mesh: m, materials: [material(MatRef(region.material))])
+                e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
+                root.addChild(e)
+            }
+        }
         // A wide flat apron to the horizon, just under the terrain's lowest edge.
         let s = p.site
         let (mn, _) = site.terrain.minMax()
-        let apron = ModelEntity(mesh: Mesh.box(SIMD3(Float(s.width + 240), 0.1, Float(s.depth + 240))), materials: [mat])
+        let apron = ModelEntity(mesh: Mesh.box(SIMD3(Float(s.width + 600), 0.1, Float(s.depth + 600))), materials: [apronMaterial(p)])
         apron.position = SIMD3(Float(s.x + s.width / 2), Float(mn - 0.12), Float(-(s.y + s.depth / 2)))
+        apron.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
         root.addChild(apron)
+        root.addChild(surroundings(p, groundY: mn - 0.07))
         return root
     }
 
     private func entity(for o: DesignObject, project: Project) -> Entity? {
         switch o {
         case .house(let h): house(h)
-        case .hardscape(let h): hardscape(h)
-        case .deck(let d): deck(d)
-        case .planter(let p): planter(p)
+        case .hardscape(let h): hardscapeSlab(h)
+        case .deck(let d): deckFull(d, stairsAndRailing: deck(d))
+        case .planter(let p): planterSlab(p)
         case .custom(let c): custom(c)
         case .pergola(let g): pergola(g)
         case .wall(let w): wall(w)
@@ -177,7 +171,7 @@ final class SceneBuilder {
 
     // MARK: - Object builders
 
-    private func house(_ h: HouseObj) -> Entity {
+    func house(_ h: HouseObj) -> Entity {
         let e = Entity()
         let outline = PathMath.tessellate(h.points, closed: true)
         let top = h.floorHeight + h.wallHeight
@@ -196,34 +190,10 @@ final class SceneBuilder {
         return e
     }
 
-    private func hardscape(_ h: HardscapeObj) -> Entity? {
-        let outline = PathMath.tessellate(h.points, closed: true)
-        if h.followTerrain, !site.terrain.isFlat {
-            let t = site.terrain
-            let lift = max(0.012, h.height)
-            guard let mesh = Mesh.drape(outline, top: { t.heightAt($0, $1) + lift }, skirt: max(0.08, h.thickness)) else { return nil }
-            return model(mesh, material(h.surface))
-        }
-        let topY = max(h.height, 0.012)
-        guard let mesh = Mesh.prism(outline, bottom: min(-0.02, topY - h.thickness), top: topY) else { return nil }
-        return model(mesh, material(h.surface))
-    }
-
     private func deck(_ d: DeckObj) -> Entity {
         let e = Entity()
         let outline = PathMath.tessellate(d.points, closed: true)
         let surface = d.height
-        if let m = Mesh.prism(outline, bottom: surface - d.boards.thickness, top: surface) { e.addChild(model(m, material(d.boards.material))) }
-        let below = surface - d.boards.thickness
-        if d.skirt.enabled, below > 0.05, let m = Mesh.prism(outline, bottom: -0.8, top: below) {
-            e.addChild(model(m, material(d.skirt.material)))
-        } else {
-            for p in outline {
-                let post = model(Mesh.box(SIMD3(Float(d.framing.postSize), Float(max(0.05, below)), Float(d.framing.postSize))), material(d.framing.material))
-                post.position = SIMD3(Float(p.x), Float(below / 2), Float(-p.y))
-                e.addChild(post)
-            }
-        }
         e.addChild(deckStairs(d, outline: outline, groundRef: 0))
         if d.railing.enabled {
             let mat = material(d.railing.color, roughness: 0.6)
@@ -258,20 +228,6 @@ final class SceneBuilder {
                     }
                 }
             }
-        }
-        return e
-    }
-
-    private func planter(_ p: PlanterObj) -> Entity {
-        let e = Entity()
-        let outline = PathMath.tessellate(p.points, closed: true)
-        if let m = Mesh.prism(outline, bottom: min(0, p.height) - 0.4, top: max(0, p.height)) { e.addChild(model(m, material(p.wall))) }
-        let inner = Offset.polygon(Mesh.ccw(outline), by: -p.wallThickness).max { Polygon.area($0) < Polygon.area($1) } ?? Mesh.inset(outline, by: p.wallThickness)
-        let fillTop = p.height - p.fillDepth
-        if let m = Mesh.prism(inner, bottom: fillTop - 0.02, top: fillTop + 0.005) {
-            let fill = model(m, material(p.fill))
-            fill.position.y = 0.01
-            e.addChild(fill)
         }
         return e
     }
@@ -326,6 +282,12 @@ final class SceneBuilder {
         case .fence, .railing: material(w.fence.color, roughness: 0.8)
         case .hedge: material("#2e5a28", roughness: 0.95)
         default: material(w.material)
+        }
+        if let body = mitredWall(w, pts: pts, mat: mat) {
+            e.addChild(body)
+            e.addChild(gates(w, pts: pts))
+            e.addChild(pillars(w, pts: pts))
+            return e
         }
         for i in 0..<segs {
             let a = pts[i], b = pts[(i + 1) % pts.count]
@@ -458,7 +420,7 @@ final class SceneBuilder {
     }
 
     /// The part of segment a-b inside a polygon (first entry to last exit), extended by `extend` at both ends.
-    private func clipToPolygon(_ a: Vec2, _ b: Vec2, _ poly: [Vec2], extend: Double) -> (Vec2, Vec2)? {
+    func clipToPolygon(_ a: Vec2, _ b: Vec2, _ poly: [Vec2], extend: Double) -> (Vec2, Vec2)? {
         var ts: [Double] = []
         let dx = b.x - a.x, dy = b.y - a.y
         for i in poly.indices {

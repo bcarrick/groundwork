@@ -14,7 +14,7 @@ struct EditorView: View {
 
     var body: some View {
         NavigationSplitView {
-            LibraryView(model: model)
+            LibraryView(model: model, units: project.units)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
             VStack(spacing: 0) {

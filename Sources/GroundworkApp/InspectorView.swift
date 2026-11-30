@@ -30,6 +30,25 @@ struct ProjectInspector: View {
     let project: Project
     let edit: (String, (inout Project) -> Void) -> Void
 
+    /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
+    static func downhill(_ angle: Double) -> String {
+        switch Int(((angle.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)) {
+        case 270: "north"
+        case 0: "west"
+        case 180: "east"
+        default: "south"
+        }
+    }
+    static func drop(_ s: TerrainSlope) -> Double {
+        guard let a = s.points.first, let b = s.points.last else { return 0 }
+        return abs(b.h - a.h)
+    }
+    static func setSlope(_ p: inout Project, downhill: String, drop: Double) {
+        let angle: Double = ["south": 90, "north": 270, "west": 0, "east": 180][downhill] ?? 90
+        let span = downhill == "north" || downhill == "south" ? p.site.depth : p.site.width
+        p.terrain.slope = TerrainSlope(enabled: true, angle: angle, points: [SlopePoint(d: -span / 2, h: -drop / 2), SlopePoint(d: span / 2, h: drop / 2)])
+    }
+
     var body: some View {
         Section("Project") {
             CommitTextField(label: "Name", value: project.name) { v in edit("Rename Project") { $0.name = v } }
@@ -49,6 +68,34 @@ struct ProjectInspector: View {
                 edit("Change Site Depth") { p in let c = p.site.y + p.site.depth / 2; p.site.depth = max(3, v); p.site.y = c - p.site.depth / 2 }
             }
             MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
+        }
+        Section("Terrain") {
+            let slope = project.terrain.slope
+            Toggle("Overall slope", isOn: Binding(get: { slope.enabled }, set: { on in
+                edit(on ? "Add Slope" : "Remove Slope") { p in
+                    p.terrain.slope.enabled = on
+                    if on, p.terrain.slope.points.count < 2 || p.terrain.slope.points.allSatisfy({ $0.h == 0 }) {
+                        let span = p.site.depth
+                        p.terrain.slope = TerrainSlope(enabled: true, angle: 90, points: [SlopePoint(d: -span / 2, h: -0.3), SlopePoint(d: span / 2, h: 0.3)])
+                    }
+                }
+            }))
+            if slope.enabled {
+                Picker("Downhill", selection: Binding(get: { ProjectInspector.downhill(slope.angle) }, set: { dir in
+                    edit("Change Slope Direction") { p in ProjectInspector.setSlope(&p, downhill: dir, drop: ProjectInspector.drop(p.terrain.slope)) }
+                })) {
+                    ForEach(["north", "south", "east", "west"], id: \.self) { Text($0.capitalized).tag($0) }
+                }
+                LengthField(label: "Drop across lot", value: ProjectInspector.drop(slope), units: project.units) { v in
+                    edit("Change Slope") { p in ProjectInspector.setSlope(&p, downhill: ProjectInspector.downhill(p.terrain.slope.angle), drop: v) }
+                }
+            }
+            HStack {
+                Button("Clear Sculpting") { edit("Clear Sculpting") { $0.terrain.sculpt = nil } }
+                    .disabled(project.terrain.sculpt == nil)
+                Button("Clear Paint") { edit("Clear Paint") { $0.terrain.paint = [] } }
+                    .disabled(project.terrain.paint.isEmpty)
+            }
         }
         Section {
             Text("Select an object in the plan to edit it.").foregroundStyle(.secondary)
@@ -79,6 +126,19 @@ struct ObjectInspector: View {
         case .kitchen(let k): kitchen(k)
         case .plant(let p): plant(p)
         case .item(let i): item(i)
+        case .terrainPoint(let t):
+            Section("Elevation Point") {
+                len("Elevation", t.elevation) { v in { if case .terrainPoint(var x) = $0 { x.elevation = v; $0 = .terrainPoint(x) } } }
+                len("Blend radius", t.radius) { v in { if case .terrainPoint(var x) = $0 { x.radius = max(0.5, v); $0 = .terrainPoint(x) } } }
+                Text("The ground rises or falls to this height at the point and blends back over the radius.").font(.caption).foregroundStyle(.secondary)
+            }
+        case .terrainLine(let t):
+            Section("Terrain Line") {
+                len("Elevation", t.elevation) { v in { if case .terrainLine(var x) = $0 { x.elevation = v; $0 = .terrainLine(x) } } }
+                len("Blend radius", t.radius) { v in { if case .terrainLine(var x) = $0 { x.radius = max(0.5, v); $0 = .terrainLine(x) } } }
+                Toggle("Closed loop", isOn: Binding(get: { t.closed }, set: { v in update("Change Closed") { if case .terrainLine(var x) = $0 { x.closed = v; $0 = .terrainLine(x) } } }))
+                LabeledContent("Length", value: LengthFormat.format(PathMath.length(t.points, closed: t.closed), units: units))
+            }
         default:
             Section { Text("Editing for this object type comes in a later version. It's kept unchanged when you save.").foregroundStyle(.secondary) }
         }

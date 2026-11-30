@@ -538,7 +538,7 @@ struct Context {
             }
         }
         return .object(["slope": .bool(project.terrain.slope.enabled), "elevation_points_added": .number(Double(added)),
-                        "note": .string("Terrain is stored in the design; the native 3D view doesn't show terrain shape yet.")])
+                        "terrain_range": .array([fmt(SiteModel(project).terrain.minMax().0), fmt(SiteModel(project).terrain.minMax().1)])])
     }
 
     mutating func setEnvironment(_ a: [String: JSONValue]) -> JSONValue {
@@ -550,8 +550,7 @@ struct Context {
         if case .bool(let f)? = a["fire"] { project.env.fireOn = f }
         let e = project.env
         return .object(["time": .number(e.time), "season": .string(e.season), "sky": .string(e.sky), "surroundings": .string(e.surroundings),
-                        "lights": .string(e.lightsAuto ? "auto" : e.lightsOn ? "on" : "off"), "fire": .bool(e.fireOn),
-                        "note": .string("Settings are stored in the design; the native 3D view doesn't show time of day, seasons or night lighting yet.")])
+                        "lights": .string(e.lightsAuto ? "auto" : e.lightsOn ? "on" : "off"), "fire": .bool(e.fireOn)])
     }
 
     func quantities() -> JSONValue {
@@ -575,6 +574,11 @@ struct Context {
             default: break
             }
         }
+        let field = SiteModel(project).terrain
+        let (lo, hi) = field.minMax()
+        let cf = field.cutFill()
+        let yd3 = 0.764555
+        func vol(_ m3: Double) -> JSONValue { .string(project.units == .imperial ? String(format: "%.1f cu yd", m3 / yd3) : String(format: "%.2f m³", m3)) }
         func rows(_ d: [String: Double], _ col: String) -> JSONValue { .array(d.keys.sorted().map { .object(["item": .string($0), col: fmtArea(d[$0]!)]) }) }
         return .object([
             "categories": .array([
@@ -587,6 +591,10 @@ struct Context {
                 .object(["category": .string("Plants"), "rows": .array(plants.keys.sorted().map { .object(["item": .string($0), "Count": .number(Double(plants[$0]!))]) }),
                          "totals": .object(["Count": .number(Double(plants.values.reduce(0, +)))])]),
                 .object(["category": .string("Objects"), "rows": .array(items.keys.sorted().map { .object(["item": .string($0), "Count": .number(Double(items[$0]!))]) })]),
+                .object(["category": .string("Terrain"), "rows": .array([
+                    .object(["item": .string("Elevation range"), "Low": fmt(lo), "High": fmt(hi)]),
+                    .object(["item": .string("Earthwork"), "Cut": vol(cf.cut), "Fill": vol(cf.fill)]),
+                ])]),
             ]),
             "note": .string("The cost estimate isn't available in Groundwork Native yet."),
         ])

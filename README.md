@@ -2,7 +2,7 @@
 
 A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It opens and saves the same `.groundwork.json` project files as the web version.
 
-This is an early build (phases 1 and 1b). See [ROADMAP.md](ROADMAP.md) for decisions, architecture and what's done.
+Phases 1, 1b and 2 are done: the core design loop, Claude support, and 3D fidelity (terrain, materials, plants, objects, roofs, lighting). See [ROADMAP.md](ROADMAP.md). See [ROADMAP.md](ROADMAP.md) for decisions, architecture and what's done.
 
 ## Build and run
 
@@ -30,7 +30,9 @@ You can also open `Package.swift` in Xcode.
 - 2D plan: pan with two fingers, pinch or Command-scroll to zoom, click to select, drag to move, Delete to remove
 - Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas as rectangles; walls, retaining walls, fences and hedges as clicked lines
 - Place any of the 403 plants and 220 objects from the searchable library
-- 3D view with orbit controls, sun shadows and sky lighting
+- 3D view with orbit controls: terrain, all 270 procedural materials, 33 plant forms with seasons, all 220 objects, skeleton roofs, doors and windows, fences, decks with framing, coping and curbs
+- Time of day with the real sun, dusk and night lighting (fixtures, fire, glowing windows), and surroundings
+- Terrain tools: sculpt brushes, ground-cover paint, elevation points and lines, overall slope, contours in the plan
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 
 ## Design with Claude

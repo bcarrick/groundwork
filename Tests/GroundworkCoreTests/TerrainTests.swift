@@ -49,3 +49,31 @@ import Testing
         #expect(c.allSatisfy { !$0.segments.isEmpty })
     }
 }
+
+@Suite struct TerrainEditTests {
+    @Test func raiseAndLower() {
+        var p = Project.new()
+        let f0 = SiteModel(p).terrain
+        TerrainEdit.sculpt(&p, mode: "raise", points: TerrainEdit.dabs([Vec2(0, 0), Vec2(2, 0)], radius: 2), radius: 2, strength: 1, field: f0, flattenTarget: 0)
+        let f1 = SiteModel(p).terrain
+        #expect(f1.heightAt(1, 0) > 0.1)
+        #expect(abs(f1.heightAt(10, 10)) < 1e-6)
+        TerrainEdit.sculpt(&p, mode: "flatten", points: Array(repeating: Vec2(1, 0), count: 30), radius: 3, strength: 1, field: f1, flattenTarget: 0)
+        #expect(abs(SiteModel(p).terrain.heightAt(1, 0)) < f1.heightAt(1, 0) * 0.2)
+        // The project still round-trips.
+        #expect((try? Project.decode(try! p.encoded())) == p)
+    }
+
+    @Test func paintRegionsLayerAndErase() {
+        var p = Project.new()
+        TerrainEdit.paint(&p, material: "mulch-brown", points: [Vec2(0, 0), Vec2(4, 0)], radius: 1, strength: 1)
+        TerrainEdit.paint(&p, material: "gravel-pea", points: [Vec2(2, 0)], radius: 0.8, strength: 1)
+        var regions = TerrainEdit.paintRegions(p)
+        #expect(regions.map(\.material) == ["mulch-brown", "gravel-pea"])
+        let mulch = regions[0].rings.reduce(0) { $0 + Polygon.signedArea($1) }
+        #expect(mulch < 4 * 2 + .pi - 1.5) // the gravel disc was cut out of the mulch
+        TerrainEdit.paint(&p, material: "__erase__", points: [Vec2(2, 0)], radius: 0.9, strength: 1)
+        regions = TerrainEdit.paintRegions(p)
+        #expect(regions.map(\.material) == ["mulch-brown"])
+    }
+}

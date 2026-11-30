@@ -49,6 +49,13 @@ final class PlanCanvas: NSView {
     private var contourLines: [(level: Double, segments: [(Vec2, Vec2)])] = []
     private var wallPoints: [Vec2] = []
     private var hover: Vec2?
+    /// Terrain brush stroke in progress.
+    private var strokePath: [Vec2] = []
+    private var strokeField: TerrainField?
+    private var flattenTarget = 0.0
+    /// Painted ground cover, recomputed when the paint strokes change.
+    private var paintKey: [PaintStroke]?
+    private var paintShapes: [(material: String, rings: [[Vec2]])] = []
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { false }
@@ -68,7 +75,11 @@ final class PlanCanvas: NSView {
             contourLines = field.isFlat ? [] : TerrainBuilder.contours(field, interval: project.units == .imperial ? FT : 0.25)
         }
         self.selection = selection
-        if tool != self.tool { wallPoints = []; drag = .none }
+        if tool != self.tool { wallPoints = []; drag = .none; strokePath = [] }
+        if paintKey != project.terrain.paint {
+            paintKey = project.terrain.paint
+            paintShapes = TerrainEdit.paintRegions(project)
+        }
         self.tool = tool
         if fitRequest != self.fitRequest {
             self.fitRequest = fitRequest
@@ -137,6 +148,7 @@ final class PlanCanvas: NSView {
         ctx.setFillColor(Palette.outside.cgColor)
         ctx.fill(bounds)
         drawSiteAndGrid(ctx)
+        drawPaint(ctx)
         drawContours(ctx)
 
         let moving: (String, Double, Double)? = {
@@ -176,6 +188,16 @@ final class PlanCanvas: NSView {
         ctx.setLineDash(phase: 0, lengths: [6, 4])
         ctx.stroke(site)
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    private func drawPaint(_ ctx: CGContext) {
+        for region in paintShapes {
+            let path = CGMutablePath()
+            for ring in region.rings { path.addPath(cgPath(ring, closed: true)) }
+            ctx.addPath(path)
+            ctx.setFillColor(Palette.material(MatRef(region.material)).withAlphaComponent(0.92).cgColor)
+            ctx.fillPath(using: .winding)
+        }
     }
 
     private func drawContours(_ ctx: CGContext) {
@@ -388,7 +410,27 @@ final class PlanCanvas: NSView {
             drawDimension(ctx, abs(b.x - a.x), at: toView(Vec2((a.x + b.x) / 2, min(a.y, b.y))), below: true)
             drawDimension(ctx, abs(b.y - a.y), at: toView(Vec2(max(a.x, b.x), (a.y + b.y) / 2)), below: false)
         }
-        if case .wall = tool, !wallPoints.isEmpty {
+        if tool.isBrush, let model {
+            let r = CGFloat(model.brushRadius) * scale
+            if strokePath.count > 1 {
+                ctx.setLineDash(phase: 0, lengths: [])
+                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.25).cgColor)
+                ctx.setLineWidth(2 * r)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.addPath(cgPath(strokePath, closed: false))
+                ctx.strokePath()
+                ctx.setLineDash(phase: 0, lengths: [6, 4])
+                ctx.setLineWidth(2)
+            }
+            if let c = hover ?? strokePath.last {
+                let v = toView(c)
+                ctx.setStrokeColor(NSColor.white.cgColor)
+                ctx.strokeEllipse(in: CGRect(x: v.x - r, y: v.y - r, width: 2 * r, height: 2 * r))
+            }
+            ctx.setStrokeColor(Palette.selection.cgColor)
+        }
+        if (tool == .terrainLine || { if case .wall = tool { return true }; return false }()), !wallPoints.isEmpty {
             var pts = wallPoints
             if let hover { pts.append(hover) }
             ctx.addPath(cgPath(pts, closed: false))
@@ -516,6 +558,21 @@ final class PlanCanvas: NSView {
             } else {
                 wallPoints.append(s)
             }
+        case .sculpt:
+            let field = SiteModel(project).terrain
+            strokeField = field
+            flattenTarget = field.baseAt(p.x, p.y)
+            strokePath = [p]
+        case .paint:
+            strokePath = [p]
+        case .terrainPoint:
+            let ground = SiteModel(project).terrain.heightAt(p.x, p.y)
+            let obj = DesignObject.terrainPoint(Factory.terrainPoint(x: p.x, y: p.y, elevation: ground + 1 * FT))
+            edit?("Add Elevation Point") { $0.objects.append(obj) }
+            model?.selection = obj.id
+        case .terrainLine:
+            let s = snap(p)
+            if event.clickCount >= 2 { finishTerrainLine() } else { wallPoints.append(s) }
         case .plant(let id):
             let obj = DesignObject.plant(Factory.plant(id, x: p.x, y: p.y))
             edit?("Add Plant") { $0.objects.append(obj) }
@@ -530,6 +587,12 @@ final class PlanCanvas: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let vp = convert(event.locationInWindow, from: nil)
+        if tool.isBrush, !strokePath.isEmpty {
+            strokePath.append(toPlan(vp))
+            hover = strokePath.last
+            needsDisplay = true
+            return
+        }
         switch drag {
         case .pan(let last):
             center = Vec2(center.x - Double((vp.x - last.x) / scale), center.y - Double((vp.y - last.y) / scale))
@@ -547,6 +610,25 @@ final class PlanCanvas: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if tool.isBrush, !strokePath.isEmpty, let model {
+            let r = model.brushRadius, k = model.brushStrength
+            let dabs = TerrainEdit.dabs(strokePath, radius: r)
+            switch tool {
+            case .sculpt(let mode):
+                if let field = strokeField {
+                    let target = flattenTarget
+                    edit?("\(mode.label) Terrain") { TerrainEdit.sculpt(&$0, mode: mode.rawValue, points: dabs, radius: r, strength: k, field: field, flattenTarget: target) }
+                }
+            case .paint:
+                let mat = model.paintMaterial
+                edit?(mat == "__erase__" ? "Erase Paint" : "Paint Ground") { TerrainEdit.paint(&$0, material: mat, points: dabs, radius: r, strength: k) }
+            default: break
+            }
+            strokePath = []
+            strokeField = nil
+            needsDisplay = true
+            return
+        }
         switch drag {
         case .move(let id, let start, let current):
             let dx = current.x - start.x, dy = current.y - start.y
@@ -571,9 +653,27 @@ final class PlanCanvas: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard case .wall = tool else { return }
+        if tool.isBrush {
+            hover = toPlan(convert(event.locationInWindow, from: nil))
+            needsDisplay = true
+            return
+        }
+        guard tool == .terrainLine || { if case .wall = tool { return true }; return false }() else { return }
         hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
         needsDisplay = true
+    }
+
+    private func finishTerrainLine() {
+        var pts = wallPoints
+        if pts.count >= 2, pts[pts.count - 1] == pts[pts.count - 2] { pts.removeLast() }
+        wallPoints = []
+        guard pts.count >= 2 else { return }
+        let field = SiteModel(project).terrain
+        let avg = pts.reduce(0) { $0 + field.heightAt($1.x, $1.y) } / Double(pts.count)
+        let obj = DesignObject.terrainLine(Factory.terrainLine(pts.map { PathPoint(x: $0.x, y: $0.y) }, elevation: avg + 1 * FT))
+        edit?("Add Terrain Line") { $0.objects.append(obj) }
+        model?.selection = obj.id
+        model?.tool = .select
     }
 
     private func finishWall(_ kind: WallKind) {
@@ -619,9 +719,11 @@ final class PlanCanvas: NSView {
             }
         case 53: // escape
             wallPoints = []
+            strokePath = []
             model?.tool = .select
         case 36, 76: // return, enter
             if case .wall(let kind) = tool { finishWall(kind) }
+            if tool == .terrainLine { finishTerrainLine() }
         default:
             super.keyDown(with: event)
         }

@@ -56,12 +56,37 @@ enum ShapeKind: String, CaseIterable, Identifiable {
     }
 }
 
+enum SculptMode: String, CaseIterable, Identifiable {
+    case raise, lower, smooth, flatten
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .raise: "arrow.up.circle"
+        case .lower: "arrow.down.circle"
+        case .smooth: "water.waves"
+        case .flatten: "minus.circle"
+        }
+    }
+}
+
 enum Tool: Equatable {
     case select
     case rectangle(ShapeKind)
     case wall(WallKind)
     case plant(String)
     case item(String)
+    case sculpt(SculptMode)
+    case paint
+    case terrainPoint
+    case terrainLine
+
+    var isBrush: Bool {
+        switch self {
+        case .sculpt, .paint: true
+        default: false
+        }
+    }
 
     var hint: String {
         switch self {
@@ -70,6 +95,10 @@ enum Tool: Equatable {
         case .wall(let k): "Click to add points for the \(k.rawValue). Double-click or press Return to finish."
         case .plant: "Click to place the plant. Press Escape to stop."
         case .item: "Click to place the object. Press Escape to stop."
+        case .sculpt(let m): "Drag over the ground to \(m.rawValue) it. Brush size and strength are in the sidebar."
+        case .paint: "Drag to paint ground cover. Choose the material in the sidebar."
+        case .terrainPoint: "Click to add an elevation point, then set its height in the inspector."
+        case .terrainLine: "Click points for a terrain line; double-click or press Return to finish."
         }
     }
 }
@@ -84,5 +113,9 @@ final class EditorModel {
     var tool: Tool = .select
     /// Bumped to ask the plan to fit the site.
     var fitRequest = 0
+    /// Terrain brush settings (meters, 0 to 1, material id).
+    var brushRadius = 2.0
+    var brushStrength = 0.6
+    var paintMaterial = "mulch-brown"
     let undoBox = UndoBox()
 }

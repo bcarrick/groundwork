@@ -32,12 +32,14 @@ public struct Site: Codable, Equatable, Sendable {
 public struct SlopePoint: Codable, Equatable, Sendable {
     public var d: Double
     public var h: Double
+    public init(d: Double, h: Double) { self.d = d; self.h = h }
 }
 
 public struct TerrainSlope: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var angle: Double
     public var points: [SlopePoint]
+    public init(enabled: Bool, angle: Double, points: [SlopePoint]) { self.enabled = enabled; self.angle = angle; self.points = points }
 }
 
 public struct GridData: Codable, Equatable, Sendable {

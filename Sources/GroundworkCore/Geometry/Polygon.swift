@@ -90,7 +90,9 @@ public enum Polygon {
                 if cross(a, b, c) <= 1e-12 { continue }
                 var ear = true
                 for j in idx where j != ia && j != ib && j != ic {
-                    if inTri(input[j], a, b, c) { ear = false; break }
+                    let p = input[j]
+                    if (abs(p.x - a.x) < 1e-12 && abs(p.y - a.y) < 1e-12) || (abs(p.x - b.x) < 1e-12 && abs(p.y - b.y) < 1e-12) || (abs(p.x - c.x) < 1e-12 && abs(p.y - c.y) < 1e-12) { continue }
+                    if inTri(p, a, b, c) { ear = false; break }
                 }
                 if ear {
                     out += [ia, ib, ic]

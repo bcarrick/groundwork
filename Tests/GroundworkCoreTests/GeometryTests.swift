@@ -56,3 +56,31 @@ import Testing
         #expect(LengthFormat.format(3.81, units: .metric) == "3.81 m")
     }
 }
+
+@Suite struct HolesTests {
+    func triArea(_ r: (points: [Vec2], indices: [Int])) -> Double {
+        stride(from: 0, to: r.indices.count, by: 3).reduce(0) { $0 + Polygon.signedArea([r.points[r.indices[$1]], r.points[r.indices[$1 + 1]], r.points[r.indices[$1 + 2]]]) }
+    }
+    @Test func squareWithHole() {
+        let outer = [Vec2(0, 0), Vec2(10, 0), Vec2(10, 10), Vec2(0, 10)]
+        let hole = [Vec2(3, 3), Vec2(3, 7), Vec2(7, 7), Vec2(7, 3)]
+        let r = Polygon.triangulate(Shape2D(outer: outer, holes: [hole]))
+        #expect(abs(triArea(r) - 84) < 1e-9)
+    }
+    @Test func twoHolesAndGrouping() {
+        let outer = [Vec2(0, 0), Vec2(20, 0), Vec2(20, 10), Vec2(0, 10)]
+        let h1 = [Vec2(2, 2), Vec2(2, 8), Vec2(8, 8), Vec2(8, 2)]
+        let h2 = [Vec2(12, 2), Vec2(12, 8), Vec2(18, 8), Vec2(18, 2)]
+        let shapes = Polygon.group([h1, outer, h2])
+        #expect(shapes.count == 1 && shapes[0].holes.count == 2)
+        let r = Polygon.triangulate(shapes[0])
+        #expect(abs(triArea(r) - (200 - 72)) < 1e-9)
+    }
+    @Test func copingRingFromOffsets() {
+        let outer = PathMath.tessellate(Factory.rect(cx: 0, cy: 0, width: 6, depth: 4), closed: true)
+        let inner = Offset.polygon(outer, by: -0.3)
+        let ring = Polygon.group([outer] + inner.map { Array($0.reversed()) })
+        #expect(ring.count == 1 && ring[0].holes.count == 1)
+        #expect(abs(triArea(Polygon.triangulate(ring[0])) - (24 - 5.4 * 3.4)) < 1e-6)
+    }
+}

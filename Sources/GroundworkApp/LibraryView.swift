@@ -5,6 +5,7 @@ import SwiftUI
 
 struct LibraryView: View {
     @Bindable var model: EditorModel
+    var units: Units = .imperial
     @State private var search = ""
     @State private var section: Section = .draw
 
@@ -52,6 +53,32 @@ struct LibraryView: View {
             toolRow("Retaining Wall", "square.stack.3d.down.right", .wall(.retaining))
             toolRow("Fence", "rectangle.split.3x1", .wall(.fence))
             toolRow("Hedge", "leaf.fill", .wall(.hedge))
+        }
+        SwiftUI.Section("Terrain") {
+            ForEach(SculptMode.allCases) { m in toolRow(m.label, m.symbol, .sculpt(m)) }
+            toolRow("Paint Ground Cover", "paintbrush", .paint)
+            toolRow("Elevation Point", "mappin.and.ellipse", .terrainPoint)
+            toolRow("Terrain Line", "point.topleft.down.to.point.bottomright.curvepath", .terrainLine)
+        }
+        if model.tool.isBrush {
+            SwiftUI.Section("Brush") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Size: \(LengthFormat.format(model.brushRadius * 2, units: units)) across").font(.caption)
+                    Slider(value: $model.brushRadius, in: 0.3...8)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Strength: \(Int(model.brushStrength * 100))%").font(.caption)
+                    Slider(value: $model.brushStrength, in: 0.05...1)
+                }
+                if model.tool == .paint {
+                    Picker("Paint", selection: $model.paintMaterial) {
+                        Text("Erase paint").tag("__erase__")
+                        ForEach(Catalog.shared.materials.filter { ["grass", "gravel", "mulch", "sand", "soil"].contains($0.category) }) { m in
+                            Text(m.name).tag(m.id)
+                        }
+                    }
+                }
+            }
         }
     }
 
