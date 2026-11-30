@@ -15,8 +15,34 @@ struct SceneView: View {
         // Reading the revision makes SwiftUI update the view when the camera moves.
         _ = camera.revision
         return SceneContainer(project: project, camera: camera)
+            .overlay(alignment: .topLeading) { CameraModeBar(camera: camera) }
             .onAppear { camera.frame(project) }
             .onChange(of: project.id) { camera.frame(project) }
+    }
+}
+
+/// Orbit, Walk and Fly switch over the 3D view, with key hints for the first-person modes.
+struct CameraModeBar: View {
+    let camera: OrbitCamera
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Camera", selection: Binding(get: { camera.mode }, set: { camera.setMode($0) })) {
+                ForEach(CameraMode.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Orbit around the design, walk through it at eye level, or fly freely")
+            if camera.mode != .orbit {
+                Text(camera.mode.hint)
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .padding(10)
     }
 }
 
@@ -34,12 +60,26 @@ struct SceneContainer: NSViewRepresentable {
         v.camera = camera
         v.show(project)
         v.applyCamera()
+        if camera.focusRequest != v.focusRequestSeen {
+            v.focusRequestSeen = camera.focusRequest
+            v.window?.makeFirstResponder(v)
+        }
     }
 }
 
 /// ARView in non-AR mode with mouse, trackpad and scroll controls for the orbit camera.
 final class GroundworkARView: ARView {
-    var camera: OrbitCamera?
+    var camera: OrbitCamera? {
+        didSet {
+            guard camera !== oldValue else { return }
+            camera?.obstacles = built.map(WalkObstacles.init)
+            camera?.ground = { [weak self] p in
+                guard let self else { return 0 }
+                return Float(self.builder.site.surfaceAt(Double(p.x), Double(-p.z), counters: false))
+            }
+        }
+    }
+    var focusRequestSeen = 0
     private let builder = SceneBuilder()
     private var built: Project?
     private let world = AnchorEntity(world: .zero)
@@ -66,6 +106,7 @@ final class GroundworkARView: ARView {
         world.children.first { $0.name == "design" }?.removeFromParent()
         world.addChild(builder.build(project))
         built = project
+        camera?.obstacles = WalkObstacles(project)
         if skyKey != lastSkyKey {
             lastSkyKey = skyKey
             let state = builder.lighting
@@ -89,7 +130,9 @@ final class GroundworkARView: ARView {
 
     // MARK: - Input
 
+    override var acceptsFirstResponder: Bool { true }
     private var dragButtonIsPan = false
+    private var firstPerson: Bool { (camera?.mode ?? .orbit) != .orbit }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -97,14 +140,26 @@ final class GroundworkARView: ARView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if dragButtonIsPan { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
+        if firstPerson { camera?.look(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
+        else if dragButtonIsPan { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
         else { camera?.orbit(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
     }
 
-    override func rightMouseDragged(with event: NSEvent) { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
-    override func otherMouseDragged(with event: NSEvent) { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
+    override func rightMouseDragged(with event: NSEvent) {
+        if firstPerson { camera?.look(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
+        else { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
+    }
+
+    override func otherMouseDragged(with event: NSEvent) { rightMouseDragged(with: event) }
 
     override func scrollWheel(with event: NSEvent) {
+        if firstPerson {
+            // Scroll moves forward and back; a trackpad's sideways scroll turns.
+            let k: Float = event.hasPreciseScrollingDeltas ? 0.02 : 0.25
+            camera?.move(forward: Float(event.scrollingDeltaY) * k * speed, right: 0, up: 0, dt: 1.0 / 60)
+            if event.hasPreciseScrollingDeltas { camera?.turn(Float(-event.scrollingDeltaX) * 0.004) }
+            return
+        }
         if event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.command) {
             // Trackpad: two-finger scroll orbits; with Shift it pans.
             if event.modifierFlags.contains(.shift) { camera?.pan(dx: Float(event.scrollingDeltaX), dy: Float(event.scrollingDeltaY)) }
@@ -114,14 +169,102 @@ final class GroundworkARView: ARView {
         }
     }
 
-    override func magnify(with event: NSEvent) { camera?.zoom(Float(1 - event.magnification)) }
+    override func magnify(with event: NSEvent) {
+        if firstPerson { camera?.zoomFOV(Float(1 - event.magnification)) } else { camera?.zoom(Float(1 - event.magnification)) }
+    }
+
+    // MARK: Keyboard movement
+
+    private enum Key {
+        static let w: UInt16 = 13, a: UInt16 = 0, s: UInt16 = 1, d: UInt16 = 2, q: UInt16 = 12, e: UInt16 = 14, c: UInt16 = 8
+        static let space: UInt16 = 49, escape: UInt16 = 53, left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+        static let movement: Set<UInt16> = [w, a, s, d, q, e, c, space, left, right, down, up]
+    }
+
+    private var held: Set<UInt16> = []
+    private var moveTimer: Timer?
+    private var lastTick = Date()
+
+    /// Meters per second (walking pace, or a brisk flight), times 3 with Shift.
+    private var speed: Float {
+        let base: Float = camera?.mode == .fly ? 8 : 1.5
+        return NSEvent.modifierFlags.contains(.shift) ? base * 3 : base
+    }
 
     override func keyDown(with event: NSEvent) {
+        if firstPerson {
+            if event.keyCode == Key.escape { stopMoving(); camera?.setMode(.orbit); return }
+            if Key.movement.contains(event.keyCode), !event.modifierFlags.contains(.command) {
+                held.insert(event.keyCode)
+                startMoving()
+                return
+            }
+        }
         switch event.charactersIgnoringModifiers {
-        case "f": if let p = built { camera?.frame(p, force: true) }
+        case "f":
+            if let p = built { camera?.frame(p, force: true) }
         default: super.keyDown(with: event)
         }
     }
+
+    override func keyUp(with event: NSEvent) {
+        if held.remove(event.keyCode) == nil { super.keyUp(with: event) }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        held.removeAll()
+        return super.resignFirstResponder()
+    }
+
+    private func startMoving() {
+        guard moveTimer == nil else { return }
+        lastTick = Date()
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        moveTimer = t
+    }
+
+    private func stopMoving() {
+        moveTimer?.invalidate()
+        moveTimer = nil
+        held.removeAll()
+    }
+
+    private func tick() {
+        let now = Date()
+        let dt = Float(min(0.1, now.timeIntervalSince(lastTick)))
+        lastTick = now
+        guard let camera, camera.mode != .orbit else { stopMoving(); return }
+        // Keep ticking after the keys come up until walk mode has settled to standing height.
+        guard !held.isEmpty || camera.walkHeightError > 0.005 else { stopMoving(); return }
+        step(camera, dt: dt)
+    }
+
+    private func step(_ camera: OrbitCamera, dt: Float) {
+        func axis(_ plus: [UInt16], _ minus: [UInt16]) -> Float {
+            (plus.contains { held.contains($0) } ? 1 : 0) - (minus.contains { held.contains($0) } ? 1 : 0)
+        }
+        let v = speed * dt
+        let fwd = axis([Key.w, Key.up], [Key.s, Key.down])
+        let side = axis([Key.d], [Key.a])
+        let up = camera.mode == .fly ? axis([Key.e, Key.space], [Key.q, Key.c]) : 0
+        let turnAxis = axis([Key.right], [Key.left])
+        if turnAxis != 0 { camera.turn(turnAxis * 1.6 * dt) }
+        camera.move(forward: fwd * v, right: side * v, up: up * v, dt: dt)
+    }
+
+    /// Debug: simulates holding keys for a number of frames.
+    func simulate(keys: Set<UInt16>, frames: Int) {
+        guard let camera else { return }
+        held = keys
+        for _ in 0..<frames { step(camera, dt: 1.0 / 60) }
+        held.removeAll()
+    }
+
+    static let debugForwardKey = Key.w
+    static let debugUpKey = Key.e
 
     /// The current frame as an image (for debug snapshots).
     func snapshotImage() async -> NSImage? {

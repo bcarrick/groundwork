@@ -28,6 +28,7 @@ You can also open `Package.swift` in Xcode.
 - New, open, save and autosave projects, with undo and redo
 - Projects from the web app open unchanged, and saving keeps every field (tested against the web sample project)
 - 3D view: drag to orbit, Option-drag or right-drag to pan, scroll or pinch to zoom, F to frame the site
+- Walk and fly through the design (switch in the 3D view's corner): W A S D or arrow keys to move, drag to look, Shift to go faster. Walking keeps eye height over terrain, decks and patios, and stops at house walls and fences (gates open); flying goes anywhere above the ground
 - 2D plan: pan with two fingers, pinch or Command-scroll to zoom, click to select, drag to move, Delete to remove
 - Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas as rectangles; walls, retaining walls, fences and hedges as clicked lines
 - Place any of the 403 plants and 220 objects from the searchable library

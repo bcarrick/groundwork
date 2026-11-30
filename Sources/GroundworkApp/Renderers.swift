@@ -195,6 +195,22 @@ enum DebugSnapshots {
         if let live = EditorRegistry.shared.views.allObjects.first, let img = await live.snapshotImage(), let data = Renderers.png(img) {
             try? data.write(to: dir.appendingPathComponent("live.png"))
         }
+        if env["GROUNDWORK_DEBUG_WALK"] == "1", let live = EditorRegistry.shared.views.allObjects.first, let cam = live.camera {
+            // Walk north from the overview's center for 4 s, then rise up in fly mode.
+            cam.setMode(.walk)
+            live.simulate(keys: [GroundworkARView.debugForwardKey], frames: 240)
+            try? await Task.sleep(for: .seconds(1))
+            if let img = await live.snapshotImage() { try? Renderers.png(img)?.write(to: dir.appendingPathComponent("walk.png")) }
+            try? "walk eye \(cam.eye) ground \(cam.ground?(cam.eye) ?? -1)\n".appendLine(to: dir.appendingPathComponent("walk.txt"))
+            cam.setMode(.fly)
+            live.simulate(keys: [GroundworkARView.debugUpKey], frames: 90)
+            cam.look(dx: 0, dy: 120)
+            try? await Task.sleep(for: .seconds(1))
+            if let img = await live.snapshotImage() { try? Renderers.png(img)?.write(to: dir.appendingPathComponent("fly.png")) }
+            try? "fly eye \(cam.eye)\n".appendLine(to: dir.appendingPathComponent("walk.txt"))
+            cam.setMode(.orbit)
+            try? "orbit eye \(cam.eye) target \(cam.target)\n".appendLine(to: dir.appendingPathComponent("walk.txt"))
+        }
         do {
             let img = try await Renderers.scene(project, size: CGSize(width: 1280, height: 800))
             try Renderers.png(img)?.write(to: dir.appendingPathComponent("scene.png"))

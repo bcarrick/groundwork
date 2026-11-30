@@ -12,6 +12,7 @@ extension OrbitCamera {
     var targetArray: [Double] { [Double(target.x), Double(target.y), Double(target.z)] }
     func go(_ position: [Double], _ target: [Double], fov: Double) {
         guard position.count == 3, target.count == 3 else { return }
+        if mode == .walk { setMode(.orbit) }
         animate(to: SIMD3(position.map(Float.init)), target: SIMD3(target.map(Float.init)), fov: Float(fov))
     }
 }
