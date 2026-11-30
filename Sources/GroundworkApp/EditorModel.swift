@@ -106,8 +106,11 @@ enum Tool: Equatable {
 /// Box used as the undo manager's target (it needs a class instance).
 final class UndoBox {}
 
+@MainActor
 @Observable
 final class EditorModel {
+    /// The 3D view's camera.
+    let camera = OrbitCamera()
     var selection: String?
     var viewMode: ViewMode = .split
     var tool: Tool = .select

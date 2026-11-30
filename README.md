@@ -27,12 +27,14 @@ You can also open `Package.swift` in Xcode.
 
 - New, open, save and autosave projects, with undo and redo
 - Projects from the web app open unchanged, and saving keeps every field (tested against the web sample project)
+- 3D view: drag to orbit, Option-drag or right-drag to pan, scroll or pinch to zoom, F to frame the site
 - 2D plan: pan with two fingers, pinch or Command-scroll to zoom, click to select, drag to move, Delete to remove
 - Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas as rectangles; walls, retaining walls, fences and hedges as clicked lines
 - Place any of the 403 plants and 220 objects from the searchable library
 - 3D view with orbit controls: terrain, all 270 procedural materials, 33 plant forms with seasons, all 220 objects, skeleton roofs, doors and windows, fences, decks with framing, coping and curbs
 - Time of day with the real sun, dusk and night lighting (fixtures, fire, glowing windows), and surroundings
 - Terrain tools: sculpt brushes, ground-cover paint, elevation points and lines, overall slope, contours in the plan
+- Present menu: saved views, high-resolution photos with effects, and video tours rendered to MP4 with music
 - Smart Data: quantities, plant schedule and an editable cost estimate, with CSV export
 - Load Lot from Address: aerial imagery, terrain elevation and building footprints for a real property (the address is sent to OpenStreetMap)
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch

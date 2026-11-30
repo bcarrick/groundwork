@@ -45,3 +45,28 @@ import Testing
         #expect(csv.contains("\nTotal,,,,"))
     }
 }
+
+@Suite struct StoryboardTests {
+    @Test func timingAndTransitions() {
+        var s = Storyboard()
+        s.keys = [VideoKey(id: "a", position: [0, 10, 0], target: [0, 0, 0], fov: 50, duration: 4, hold: 1),
+                  VideoKey(id: "b", position: [10, 10, 0], target: [0, 0, 0], fov: 50, duration: 2, hold: 1, transition: "fade"),
+                  VideoKey(id: "c", position: [20, 10, 0], target: [0, 0, 0], fov: 50, hold: 2)]
+        #expect(s.duration == 1 + 4 + 1 + 2 + 2)
+        #expect(s.frame(at: 0.5)?.position[0] == 0)
+        #expect(abs((s.frame(at: 3)?.position[0] ?? 0) - 5) < 1e-9) // halfway through the smooth move
+        #expect(abs((s.frame(at: 7)?.fade ?? 0) - 1) < 1e-9)        // middle of the fade
+        #expect(s.frame(at: 9.5)?.position[0] == 20)
+    }
+
+    @Test func roundTripsThroughProject() throws {
+        var p = Project.new()
+        var sb = p.storyboardModel
+        sb.keys.append(VideoKey(id: "k", position: [1, 2, 3], target: [0, 0, 0], fov: 45))
+        p.storyboardModel = sb
+        p.savedCameras = [SavedCamera(id: "c", name: "Patio", position: [1, 2, 3], target: [0, 1, 0], fov: 50)]
+        let back = try Project.decode(try p.encoded())
+        #expect(back.storyboardModel.keys.count == 1)
+        #expect(back.savedCameras.first?.name == "Patio")
+    }
+}

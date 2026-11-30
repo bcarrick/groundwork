@@ -146,6 +146,12 @@ final class SceneBuilder {
         return e
     }
 
+    /// New lights for a different time of day (video keys with their own time), without rebuilding objects.
+    func relight(_ p: Project) -> Entity {
+        lighting = LightingState(p)
+        return lights(for: p)
+    }
+
     /// Height added to an object's entity so it sits on the terrain (builders work relative to
     /// the ground under the object).
     private func baseOffset(_ o: DesignObject) -> Double {

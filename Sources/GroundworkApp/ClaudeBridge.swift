@@ -21,6 +21,8 @@ final class EditorHandle {
 final class EditorRegistry {
     static let shared = EditorRegistry()
     private var handles: [WeakHandle] = []
+    /// Live 3D views (for debug snapshots).
+    let views = NSHashTable<GroundworkARView>.weakObjects()
     private weak var active: EditorHandle?
 
     private struct WeakHandle { weak var handle: EditorHandle? }

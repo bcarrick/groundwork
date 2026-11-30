@@ -10,6 +10,8 @@ struct EditorView: View {
     @State private var showInspector = true
     @State private var handle = EditorHandle()
     @State private var showData = false
+    @State private var showPhoto = false
+    @State private var showVideo = false
 
     var project: Project { document.project }
 
@@ -40,6 +42,9 @@ struct EditorView: View {
                 ClaudeButton()
             }
             ToolbarItem {
+                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo)
+            }
+            ToolbarItem {
                 Button { showData = true } label: { Label("Smart Data", systemImage: "tablecells") }
                     .help("Quantities, plant schedule and cost estimate")
             }
@@ -54,6 +59,8 @@ struct EditorView: View {
         }
         .navigationTitle(project.name)
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
+        .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
         .onDeleteCommand(perform: deleteSelection)
@@ -103,7 +110,7 @@ struct EditorView: View {
     }
 
     private var scene: some View {
-        SceneView(project: project, selection: model.selection)
+        SceneView(project: project, selection: model.selection, camera: model.camera)
     }
 
     // MARK: - Editing with undo

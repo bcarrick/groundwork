@@ -83,52 +83,14 @@ enum Renderers {
 
     /// Renders the 3D scene with RealityKit's offscreen renderer.
     static func scene(_ project: Project, size: CGSize, camera: Camera? = nil) async throws -> NSImage {
-        guard let device = MTLCreateSystemDefaultDevice() else { throw RenderError.noDevice }
-        let builder = SceneBuilder()
-        let renderer = try RealityRenderer()
+        let scene = try await OffscreenScene(project, size: size)
+        scene.setCamera(camera ?? .overview(project))
+        return NSImage(cgImage: try await scene.render(settle: 3), size: size)
+    }
 
-        let world = Entity()
-        let design = builder.build(project)
-        world.addChild(design)
-        if let env = await builder.sky(for: builder.lighting) {
-            world.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: builder.lighting.skyExposure))
-            func receive(_ e: Entity) {
-                if e is ModelEntity { e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: world)) }
-                e.children.forEach(receive)
-            }
-            receive(design)
-            renderer.lighting.resource = env
-            renderer.lighting.intensityExponent = builder.lighting.skyExposure
-        }
-        renderer.entities.append(world)
-        let (zenith, horizon, _) = builder.lighting.skyColors
-        renderer.cameraSettings.colorBackground = .color(zenith.mixed(with: horizon, 0.55).cgColor)
-
-        let cam = camera ?? .overview(project)
-        let camEntity = PerspectiveCamera()
-        camEntity.camera.fieldOfViewInDegrees = cam.fov
-        camEntity.camera.far = 2000
-        camEntity.look(at: cam.target, from: cam.eye, relativeTo: nil)
-        renderer.entities.append(camEntity)
-        renderer.activeCamera = camEntity
-
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: Int(size.width), height: Int(size.height), mipmapped: false)
-        desc.usage = [.renderTarget, .shaderRead]
-        desc.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: desc) else { throw RenderError.noTexture }
-
-        let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: texture))
-        // A few frames so materials, lighting and shadows settle.
-        for _ in 0..<3 {
-            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                do {
-                    try renderer.updateAndRender(deltaTime: 1.0 / 60, cameraOutput: output, whenScheduled: { _ in }, onComplete: { _ in cont.resume() })
-                } catch {
-                    cont.resume(throwing: error)
-                }
-            }
-        }
-        return try image(from: texture)
+    static func cgImage(from texture: MTLTexture) throws -> CGImage {
+        guard let cg = try image(from: texture).cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw RenderError.renderFailed }
+        return cg
     }
 
     private static func image(from texture: MTLTexture) throws -> NSImage {
@@ -163,6 +125,24 @@ enum DebugSnapshots {
 
     static func write(_ project: Project) async {
         guard let dir = directory else { return }
+        let env = ProcessInfo.processInfo.environment
+        if env["GROUNDWORK_DEBUG_PHOTO_EFFECTS"] == "1", let scene = try? await OffscreenScene(project, size: CGSize(width: 960, height: 540)) {
+            scene.setCamera(.overview(project))
+            if let img = try? await scene.render(settle: 4) {
+                for e in PhotoEffect.allCases {
+                    try? Renderers.png(NSImage(cgImage: e.apply(img), size: CGSize(width: 960, height: 540)))?.write(to: dir.appendingPathComponent("photo-\(e.rawValue).png"))
+                }
+            }
+        }
+        if env["GROUNDWORK_DEBUG_VIDEO"] == "1" {
+            let start = Date()
+            do {
+                try await VideoExport.render(project, to: dir.appendingPathComponent("tour.mp4"), progress: { _ in }, cancelled: { false })
+                try? "rendered in \(Date().timeIntervalSince(start)) s".write(to: dir.appendingPathComponent("video.txt"), atomically: true, encoding: .utf8)
+            } catch {
+                try? "video failed: \(error)".write(to: dir.appendingPathComponent("video.txt"), atomically: true, encoding: .utf8)
+            }
+        }
         try? await Task.sleep(for: .seconds(2))
         if let img = Renderers.plan(project, size: CGSize(width: 1200, height: 900)), let data = Renderers.png(img) {
             try? data.write(to: dir.appendingPathComponent("plan.png"))
@@ -171,6 +151,10 @@ enum DebugSnapshots {
            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("window.png"))
+        }
+        try? await Task.sleep(for: .seconds(2))
+        if let live = EditorRegistry.shared.views.allObjects.first, let img = await live.snapshotImage(), let data = Renderers.png(img) {
+            try? data.write(to: dir.appendingPathComponent("live.png"))
         }
         do {
             let img = try await Renderers.scene(project, size: CGSize(width: 1280, height: 800))
