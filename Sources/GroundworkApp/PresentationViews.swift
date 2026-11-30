@@ -23,6 +23,7 @@ struct PresentMenu: View {
     let edit: (String, (inout Project) -> Void) -> Void
     @Binding var showPhoto: Bool
     @Binding var showVideo: Bool
+    @Binding var showAR: Bool
 
     var body: some View {
         Menu {
@@ -45,10 +46,11 @@ struct PresentMenu: View {
             Divider()
             Button("Take Photo…") { showPhoto = true }
             Button("Video Storyboard…") { showVideo = true }
+            Button("View in AR…") { showAR = true }
         } label: {
             Label("Present", systemImage: "camera")
         }
-        .help("Saved views, photos and video")
+        .help("Saved views, photos, video and AR")
     }
 
     private func saveView() {

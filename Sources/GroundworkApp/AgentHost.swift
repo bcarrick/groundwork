@@ -21,6 +21,7 @@ enum AgentHost {
         case "render_plan": return try renderPlan(editor.project(), a)
         case "render_3d": return try await render3D(editor.project(), a)
         case "save_project": return try save(editor)
+        case "export_ar": return try await exportAR(editor, a)
         case "load_lot_from_address": return try await loadLot(editor, a)
         case "undo":
             let n = max(1, min(20, Int(a["steps"]?.doubleValue ?? 1)))
@@ -111,6 +112,29 @@ enum AgentHost {
         }
         doc.save(nil) // Shows the Save dialog for a new document.
         return AgentResult(text: JSONValue.object(["saving": .string(name), "note": .string("This design hasn't been saved before, so macOS is asking the user where to save it.")]).prettyJSON)
+    }
+
+    // MARK: - AR
+
+    private static func exportAR(_ editor: EditorHandle, _ a: [String: JSONValue]) async throws -> AgentResult {
+        let p = editor.project()
+        var o = ARExportOptions()
+        if a["scale"]?.stringValue == "tabletop" { o.scale = .tabletop }
+        if let v = a["include_house"]?.boolValue { o.includeHouse = v }
+        if let v = a["include_surroundings"]?.boolValue { o.includeSurroundings = v }
+        let docURL = (editor.window?.windowController?.document as? NSDocument)?.fileURL
+        let folder = docURL?.deletingLastPathComponent() ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        var name = ARExport.fileName(p)
+        if o.scale == .tabletop { name = name.replacingOccurrences(of: ".usdz", with: " (tabletop).usdz") }
+        let url = folder.appendingPathComponent(name)
+        let bytes = try await ARExport.write(p, to: url, options: o)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        return AgentResult(text: JSONValue.object([
+            "file": .string(url.path),
+            "size": .string(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)),
+            "scale": .string(o.scale == .fullSize ? "real-world size" : "tabletop, 1:\(Int((1 / ARExport.scaleFactor(p, o)).rounded()))"),
+            "note": .string("Shown in Finder. Send it to an iPhone or iPad with AirDrop, Messages or Mail and tap it to open in AR Quick Look."),
+        ]).prettyJSON)
     }
 
     // MARK: - Renders

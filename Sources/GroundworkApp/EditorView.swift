@@ -13,6 +13,7 @@ struct EditorView: View {
     @State private var showPhoto = false
     @State private var showVideo = false
     @State private var showConstruction = false
+    @State private var showAR = false
 
     var project: Project { document.project }
 
@@ -43,7 +44,7 @@ struct EditorView: View {
                 ClaudeButton()
             }
             ToolbarItem {
-                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo)
+                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo, showAR: $showAR)
             }
             ToolbarItem {
                 Button { showConstruction = true } label: { Label("Construction", systemImage: "doc.richtext") }
@@ -66,6 +67,7 @@ struct EditorView: View {
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
+        .sheet(isPresented: $showAR) { ARSheet(project: project) }
         .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
@@ -75,6 +77,10 @@ struct EditorView: View {
             if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" {
                 try? await Task.sleep(for: .seconds(1))
                 showConstruction = true
+            }
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_AR_SHEET"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showAR = true
             }
         }
         .task { await DebugSnapshots.write(project) }

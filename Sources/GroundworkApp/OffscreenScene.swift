@@ -19,12 +19,20 @@ final class OffscreenScene {
     private var project: Project
     private var skyKey = ""
 
-    init(_ project: Project, size: CGSize) async throws {
+    /// With `replacing`, renders that entity (in plan-aligned world space) under the project's
+    /// sky and sun instead of the project's own design. Used to check exported models.
+    init(_ project: Project, size: CGSize, replacing custom: Entity? = nil) async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw RenderError.noDevice }
         self.project = project
         self.size = size
         renderer = try RealityRenderer()
-        design = builder.build(project)
+        let built = builder.build(project)
+        if let custom {
+            design = custom
+            if let lights = built.children.first(where: { $0.name == "lights" }) { custom.addChild(lights) }
+        } else {
+            design = built
+        }
         world.addChild(design)
         renderer.entities.append(world)
         camEntity.camera.far = 3000
@@ -49,7 +57,7 @@ final class OffscreenScene {
         guard let env = await builder.sky(for: state) else { return }
         world.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: state.skyExposure))
         func receive(_ e: Entity) {
-            if e is ModelEntity { e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: world)) }
+            if e.components.has(ModelComponent.self) { e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: world)) }
             e.children.forEach(receive)
         }
         receive(world)

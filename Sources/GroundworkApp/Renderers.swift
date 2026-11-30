@@ -147,6 +147,31 @@ enum DebugSnapshots {
                 if let img = r.image(pg, dpi: 110) { try? Renderers.png(NSImage(cgImage: img, size: .zero))?.write(to: dir.appendingPathComponent("page-\(i + 1).png")) }
             }
         }
+        if env["GROUNDWORK_DEBUG_USDZ"] == "1" {
+            let start = Date()
+            for (name, o) in [("design.usdz", ARExportOptions()), ("tabletop.usdz", ARExportOptions(scale: .tabletop, includeSurroundings: true))] {
+                do {
+                    let bytes = try await ARExport.write(project, to: dir.appendingPathComponent(name), options: o)
+                    try? "\(name): \(bytes) bytes in \(Date().timeIntervalSince(start)) s\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
+                } catch {
+                    try? "\(name) failed: \(error)\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
+                }
+            }
+            // Load the full-size file back and render it from the overview camera.
+            do {
+                let loaded = try await Entity(contentsOf: dir.appendingPathComponent("design.usdz"))
+                let s = project.site
+                let cx = s.x + s.width / 2, cy = s.y + s.depth / 2
+                let holder = Entity()
+                holder.addChild(loaded)
+                holder.position = SIMD3(Float(cx), Float(SiteModel(project).terrain.heightAt(cx, cy)), Float(-cy))
+                let scene = try await OffscreenScene(project, size: CGSize(width: 1280, height: 800), replacing: holder)
+                scene.setCamera(.overview(project))
+                try Renderers.png(NSImage(cgImage: try await scene.render(settle: 4), size: .zero))?.write(to: dir.appendingPathComponent("usdz-render.png"))
+            } catch {
+                try? "reload failed: \(error)\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
+            }
+        }
         if env["GROUNDWORK_DEBUG_VIDEO"] == "1" {
             let start = Date()
             do {
@@ -175,6 +200,18 @@ enum DebugSnapshots {
             try Renderers.png(img)?.write(to: dir.appendingPathComponent("scene.png"))
         } catch {
             try? "scene render failed: \(error)".write(to: dir.appendingPathComponent("scene-error.txt"), atomically: true, encoding: .utf8)
+        }
+    }
+}
+
+private extension String {
+    func appendLine(to url: URL) throws {
+        if let h = try? FileHandle(forWritingTo: url) {
+            defer { try? h.close() }
+            h.seekToEndOfFile()
+            h.write(Data(utf8))
+        } else {
+            try write(to: url, atomically: true, encoding: .utf8)
         }
     }
 }

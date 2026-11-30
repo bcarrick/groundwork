@@ -191,6 +191,7 @@ final class SceneBuilder {
         let s = p.site
         let (mn, _) = site.terrain.minMax()
         let apron = ModelEntity(mesh: Mesh.box(SIMD3(Float(s.width + 600), 0.1, Float(s.depth + 600))), materials: [apronMaterial(p)])
+        apron.name = "apron"
         apron.position = SIMD3(Float(s.x + s.width / 2), Float(mn - 0.12), Float(-(s.y + s.depth / 2)))
         apron.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
         root.addChild(apron)
