@@ -122,18 +122,21 @@ enum AgentHost {
         if a["scale"]?.stringValue == "tabletop" { o.scale = .tabletop }
         if let v = a["include_house"]?.boolValue { o.includeHouse = v }
         if let v = a["include_surroundings"]?.boolValue { o.includeSurroundings = v }
+        let format: ModelFormat = a["format"]?.stringValue?.lowercased() == "glb" ? .glb : .usdz
         let docURL = (editor.window?.windowController?.document as? NSDocument)?.fileURL
         let folder = docURL?.deletingLastPathComponent() ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        var name = ARExport.fileName(p)
-        if o.scale == .tabletop { name = name.replacingOccurrences(of: ".usdz", with: " (tabletop).usdz") }
+        var name = ARExport.fileName(p, format: format)
+        if o.scale == .tabletop { name = name.replacingOccurrences(of: "." + format.fileExtension, with: " (tabletop)." + format.fileExtension) }
         let url = folder.appendingPathComponent(name)
-        let bytes = try await ARExport.write(p, to: url, options: o)
+        let bytes = try await ARExport.write(p, to: url, options: o, format: format)
         NSWorkspace.shared.activateFileViewerSelecting([url])
         return AgentResult(text: JSONValue.object([
             "file": .string(url.path),
             "size": .string(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)),
             "scale": .string(o.scale == .fullSize ? "real-world size" : "tabletop, 1:\(Int((1 / ARExport.scaleFactor(p, o)).rounded()))"),
-            "note": .string("Shown in Finder. Send it to an iPhone or iPad with AirDrop, Messages or Mail and tap it to open in AR Quick Look."),
+            "note": .string(format == .usdz
+                ? "Shown in Finder. Send it to an iPhone or iPad with AirDrop, Messages or Mail and tap it to open in AR Quick Look."
+                : "Shown in Finder. GLB opens in Android's Scene Viewer, web 3D viewers, Blender and most 3D apps."),
         ]).prettyJSON)
     }
 

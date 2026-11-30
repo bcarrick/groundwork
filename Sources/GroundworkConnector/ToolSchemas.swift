@@ -1083,10 +1083,11 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "export_ar",
-   "description": "Export the design as a USDZ file for AR Quick Look, so the user can place it in the real world on an iPhone, iPad or Apple Vision Pro. Lights, sky and the horizon are left out; the ground at the center of the site sits at the model's origin. The file is written next to the saved document (or to Downloads if the design hasn't been saved) and shown in Finder. Returns the file path and size.",
+   "description": "Export the design as a 3D model: USDZ for AR Quick Look, so the user can place it in the real world on an iPhone, iPad or Apple Vision Pro, or GLB for Android, the web and other 3D apps. Lights, sky and the horizon are left out; the ground at the center of the site sits at the model's origin. The file is written next to the saved document (or to Downloads if the design hasn't been saved) and shown in Finder. Returns the file path and size.",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "format": {"type": "string", "enum": ["usdz", "glb"], "description": "usdz (default) for AR Quick Look on Apple devices; glb for Android AR, the web, Blender and other 3D apps."},
      "scale": {"type": "string", "enum": ["full", "tabletop"], "description": "full = real-world size, for walking the actual site. tabletop = the whole site about 0.9 m across, for viewing on a table. Default full."},
      "include_house": {"type": "boolean", "description": "Include the house. Default true."},
      "include_surroundings": {"type": "boolean", "description": "Include neighboring houses and trees beyond the lot. Default false."}

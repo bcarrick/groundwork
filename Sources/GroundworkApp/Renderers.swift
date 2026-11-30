@@ -157,6 +157,9 @@ enum DebugSnapshots {
                     try? "\(name) failed: \(error)\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
                 }
             }
+            if let bytes = try? await ARExport.write(project, to: dir.appendingPathComponent("design.glb"), format: .glb) {
+                try? "design.glb: \(bytes) bytes\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
+            }
             // Load the full-size file back and render it from the overview camera.
             do {
                 let loaded = try await Entity(contentsOf: dir.appendingPathComponent("design.usdz"))

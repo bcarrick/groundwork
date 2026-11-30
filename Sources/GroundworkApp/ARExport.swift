@@ -1,5 +1,5 @@
-// Exports the design as USDZ for AR Quick Look on iPhone, iPad and Apple Vision Pro, and
-// previews the file on the Mac with Quick Look.
+// Exports the design as USDZ for AR Quick Look on iPhone, iPad and Apple Vision Pro (previewed
+// on the Mac with Quick Look), or as GLB for Android, the web and other 3D apps.
 
 import AppKit
 import Metal
@@ -7,6 +7,13 @@ import GroundworkCore
 import QuickLook
 import RealityKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+enum ModelFormat: String, CaseIterable {
+    case usdz, glb
+    var fileExtension: String { rawValue }
+    var contentType: UTType { self == .usdz ? .usdz : UTType(filenameExtension: "glb") ?? .data }
+}
 
 struct ARExportOptions: Equatable {
     enum Scale: String, CaseIterable, Identifiable {
@@ -59,10 +66,10 @@ enum ARExport {
 
     /// Writes the USDZ file and returns its size in bytes.
     @discardableResult
-    static func write(_ project: Project, to url: URL, options: ARExportOptions = .init()) async throws -> Int {
+    static func write(_ project: Project, to url: URL, options: ARExportOptions = .init(), format: ModelFormat = .usdz) async throws -> Int {
         let e = entity(project, options: options)
         let scene = await USDExtractor().scene(from: e, name: project.name.isEmpty ? "Design" : project.name)
-        let data = USDZ.package(scene)
+        let data = format == .usdz ? USDZ.package(scene) : GLB.package(scene)
         try data.write(to: url, options: .atomic)
         return data.count
     }
@@ -74,9 +81,9 @@ enum ARExport {
         return dir.appendingPathComponent(fileName(project))
     }
 
-    static func fileName(_ project: Project) -> String {
+    static func fileName(_ project: Project, format: ModelFormat = .usdz) -> String {
         let n = project.name.trimmingCharacters(in: .whitespaces)
-        return (n.isEmpty ? "Design" : n.replacingOccurrences(of: "/", with: "-")) + ".usdz"
+        return (n.isEmpty ? "Design" : n.replacingOccurrences(of: "/", with: "-")) + "." + format.fileExtension
     }
 
     /// USD prim names allow letters, digits and underscores, and can't start with a digit.
@@ -103,7 +110,7 @@ struct ARSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("View in AR").font(.title2.bold())
-            Text("Exports the design as a USDZ file. Open it on an iPhone, iPad or Apple Vision Pro to place the design in the real world with AR Quick Look. Send it with AirDrop, Messages or Mail.")
+            Text("Exports the design as a USDZ file. Open it on an iPhone, iPad or Apple Vision Pro to place the design in the real world with AR Quick Look. Send it with AirDrop, Messages or Mail. For Android, the web, Blender and other 3D apps, save a GLB instead.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Form {
@@ -135,6 +142,9 @@ struct ARSheet: View {
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save GLB…") { Task { await saveGLB() } }
+                    .disabled(working)
+                    .help("glTF binary for Android AR (Scene Viewer), the web, Blender and other 3D apps")
                 Button("Save USDZ…") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(working)
             }
         }
@@ -171,6 +181,22 @@ struct ARSheet: View {
         } catch {
             status = "Export failed: \(error.localizedDescription)"
             return nil
+        }
+    }
+
+    private func saveGLB() async {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [ModelFormat.glb.contentType]
+        panel.nameFieldStringValue = ARExport.fileName(project, format: .glb)
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        working = true
+        status = "Exporting…"
+        defer { working = false }
+        do {
+            let bytes = try await ARExport.write(project, to: dest, options: options, format: .glb)
+            status = "Saved \(dest.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))"
+        } catch {
+            status = "Export failed: \(error.localizedDescription)"
         }
     }
 

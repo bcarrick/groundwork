@@ -39,13 +39,13 @@ You can also open `Package.swift` in Xcode.
 - Smart Data: quantities, plant schedule and an editable cost estimate, with CSV export
 - Construction documents: markup and cross sections on the plan, sheets with title block, legends, quantities and 3D views, exported as vector PDF, PNG or DXF, or printed
 - Plot plan (image or PDF) and DXF import
-- View in AR: export a USDZ at real-world or tabletop size, preview it in Quick Look, and send it to an iPhone, iPad or Apple Vision Pro for AR Quick Look
+- View in AR: export a USDZ at real-world or tabletop size, preview it in Quick Look, and send it to an iPhone, iPad or Apple Vision Pro for AR Quick Look; or save a GLB for Android AR, the web, Blender and other 3D apps
 - Load Lot from Address: aerial imagery, terrain elevation and building footprints for a real property (the address is sent to OpenStreetMap)
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 
 ## Design with Claude
 
-Groundwork Native includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version plus `export_ar`, which saves a USDZ for AR Quick Look.
+Groundwork Native includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version plus `export_ar`, which saves a USDZ for AR Quick Look or a GLB.
 
 1. Choose **Groundwork Native > Add Connector to Claude Desktop**, then restart Claude Desktop. (For Claude Code: `claude mcp add groundwork-native -- "/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp"`.)
 2. Open or create a project and click **Connect to Claude** in the toolbar. The dot turns green once Claude's connector is running. Groundwork remembers this, so it reconnects next time.
