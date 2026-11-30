@@ -199,6 +199,14 @@ enum DebugSnapshots {
         if let live = EditorRegistry.shared.views.allObjects.first, let img = await live.snapshotImage(), let data = Renderers.png(img) {
             try? data.write(to: dir.appendingPathComponent("live.png"))
         }
+        if let amounts = env["GROUNDWORK_DEBUG_FOG"], let editor = EditorRegistry.shared.current, let live = EditorRegistry.shared.views.allObjects.first {
+            // Captures the live view at each fog amount, for example "0,0.25,1".
+            for a in amounts.split(separator: ",").compactMap({ Double($0) }) {
+                editor.apply("Fog") { $0.env.fog = a }
+                try? await Task.sleep(for: .seconds(1.5))
+                if let img = await live.snapshotImage() { try? Renderers.png(img)?.write(to: dir.appendingPathComponent("fog-\(a).png")) }
+            }
+        }
         if env["GROUNDWORK_DEBUG_WALK"] == "1", let live = EditorRegistry.shared.views.allObjects.first, let cam = live.camera {
             // Walk north from the overview's center for 4 s, then rise up in fly mode.
             cam.setMode(.walk)

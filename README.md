@@ -55,7 +55,7 @@ It finds the Developer ID certificate, builds with the hardened runtime, makes a
 - Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas as rectangles; walls, retaining walls, fences and hedges as clicked lines
 - Place any of the 403 plants and 220 objects from the searchable library
 - 3D view with orbit controls: terrain, all 270 procedural materials, 33 plant forms with seasons, all 220 objects, skeleton roofs, doors and windows, fences, decks with framing, coping and curbs
-- Time of day with the real sun, dusk and night lighting (fixtures, fire, glowing windows), and surroundings
+- Environment settings in the inspector (nothing selected): time of day, real sun position by date, season, surroundings, landscape lights, fire, and fog. Dusk and night lighting includes fixtures, fire and glowing windows. Fog shows in the live 3D view only, not in photos, video or other renders
 - Terrain tools: sculpt brushes, ground-cover paint, elevation points and lines, overall slope, contours in the plan
 - Present menu: saved views, high-resolution photos with effects, and video tours rendered to MP4 with music
 - Smart Data: quantities, plant schedule and an editable cost estimate, with CSV export

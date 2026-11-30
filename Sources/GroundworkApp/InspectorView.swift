@@ -126,8 +126,86 @@ struct ProjectInspector: View {
                     .disabled(project.terrain.paint.isEmpty)
             }
         }
+        EnvironmentSection(env: project.env, edit: edit)
         Section {
             Text("Select an object in the plan to edit it.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Time of day, sun, season, surroundings, lights, fire and fog.
+struct EnvironmentSection: View {
+    let env: ProjectEnvironment
+    let edit: (String, (inout Project) -> Void) -> Void
+
+    private static let dateFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    var body: some View {
+        Section("Environment") {
+            ReleaseSlider(label: { "Time: " + Self.clock($0) }, value: env.time, range: 0...24, step: 0.25) { v in
+                edit("Change Time of Day") { $0.env.time = v }
+            }
+            Toggle("Real sun position", isOn: Binding(get: { env.realSun }, set: { v in edit("Real Sun") { $0.env.realSun = v } }))
+                .help("Place the sun for the site's latitude and the date below instead of a typical summer day")
+            if env.realSun {
+                DatePicker("Date", selection: Binding(get: { Self.dateFormat.date(from: env.date) ?? Date() },
+                                                      set: { d in edit("Change Date") { $0.env.date = Self.dateFormat.string(from: d) } }),
+                           displayedComponents: .date)
+            }
+            Picker("Season", selection: Binding(get: { env.season }, set: { v in edit("Change Season") { $0.env.season = v } })) {
+                ForEach(["spring", "summer", "fall", "winter"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
+                ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            Picker("Landscape lights", selection: Binding(get: { env.lightsAuto ? "auto" : env.lightsOn ? "on" : "off" },
+                                                          set: { v in edit("Landscape Lights") { $0.env.lightsAuto = v == "auto"; $0.env.lightsOn = v == "on" } })) {
+                Text("Auto (on after dusk)").tag("auto")
+                Text("On").tag("on")
+                Text("Off").tag("off")
+            }
+            Toggle("Fire features lit", isOn: Binding(get: { env.fireOn }, set: { v in edit("Fire Features") { $0.env.fireOn = v } }))
+            ReleaseSlider(label: { $0 < 0.005 ? "Fog: none" : "Fog: \(Int(($0 * 100).rounded()))%" }, value: env.fog, range: 0...1, step: 0.05) { v in
+                edit("Change Fog") { $0.env.fog = v }
+            }
+            Text("Fog shows in the 3D view only, not in photos, video or other renders.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    static func clock(_ h: Double) -> String {
+        let total = Int((h * 60).rounded())
+        let hh = (total / 60) % 24, mm = total % 60
+        return String(format: "%d:%02d %@", hh % 12 == 0 ? 12 : hh % 12, mm, hh < 12 ? "AM" : "PM")
+    }
+}
+
+/// A slider that edits a local copy while dragging and commits once on release, so a drag is
+/// one undo step and one scene update.
+struct ReleaseSlider: View {
+    let label: (Double) -> String
+    let value: Double
+    let range: ClosedRange<Double>
+    var step: Double = 0.01
+    let commit: (Double) -> Void
+    @State private var draft: Double?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(label(draft ?? value)).monospacedDigit()
+            // Rounded here rather than with the slider's step, which would draw a tick per step.
+            Slider(value: Binding(get: { draft ?? value }, set: { draft = step > 0 ? ($0 / step).rounded() * step : $0 }), in: range) { editing in
+                if !editing, let d = draft {
+                    draft = nil
+                    if d != value { commit(d) }
+                }
+            }
         }
     }
 }

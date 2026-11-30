@@ -207,7 +207,7 @@ final class SceneBuilder {
             livePlacedGroup.name = "placed"
             root.addChild(livePlacedGroup)
         }
-        let key = WorldKey(site: project.site, terrain: project.terrain, background: project.background, env: project.env,
+        let key = WorldKey(site: project.site, terrain: project.terrain, background: project.background, env: project.env.sceneKey,
                            customMaterials: project.customMaterials,
                            objects: project.objects.filter { !Self.isPlaced($0) && Self.isDrawn($0) })
         let tk = Date()
@@ -220,7 +220,7 @@ final class SceneBuilder {
         lighting = LightingState(project)
         if worldChanged {
             // Plants follow the season; fixtures and fire follow the time and light settings.
-            if liveWorld?.env != project.env || liveWorld?.customMaterials != project.customMaterials {
+            if liveWorld?.env != project.env.sceneKey || liveWorld?.customMaterials != project.customMaterials {
                 livePlaced.removeAll()
                 livePlacedGroup.children.removeAll()
             }
@@ -382,7 +382,7 @@ final class SceneBuilder {
         root.addChild(apron)
         mark("apron")
         // The neighborhood depends only on these, so edits to the design reuse it.
-        let key = SurroundingsKey(env: p.env, site: p.site, material: p.terrain.material, groundY: mn - 0.07)
+        let key = SurroundingsKey(env: p.env.sceneKey, site: p.site, material: p.terrain.material, groundY: mn - 0.07)
         if let cached = surroundingsCache, cached.key == key {
             cached.entity.removeFromParent()
             root.addChild(cached.entity)
@@ -686,5 +686,17 @@ final class SceneBuilder {
         let e = extend / len
         let s0 = t0 - e, s1 = t1 + e
         return (Vec2(a.x + dx * s0, a.y + dy * s0), Vec2(a.x + dx * s1, a.y + dy * s1))
+    }
+}
+
+extension ProjectEnvironment {
+    /// The settings that change what the scene builder makes. Fog is a post-process in the
+    /// live view, and the sky type and exposure aren't drawn, so they don't trigger rebuilds.
+    var sceneKey: ProjectEnvironment {
+        var e = self
+        e.fog = 0
+        e.exposure = 1
+        e.sky = ""
+        return e
     }
 }

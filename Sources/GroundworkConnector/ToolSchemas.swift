@@ -2,7 +2,7 @@
 
 let toolSchemasJSON = #"""
 {
- "instructions": "Groundwork is a 3D landscape design app open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 \u2248 quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.\n\nNative app notes: fog isn't rendered. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.",
+ "instructions": "Groundwork is a 3D landscape design app open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 \u2248 quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.\n\nNative app notes: fog shows in the live 3D view only, not in render_3d images. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.",
  "tools": [
   {
    "name": "get_design",
@@ -936,7 +936,7 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "set_environment",
-   "description": "Time of day (0-24, e.g. 13 day, 19.6 dusk, 22 night), season, sky, surroundings, landscape lights, fire features.",
+   "description": "Time of day (0-24, e.g. 13 day, 19.6 dusk, 22 night), season, sky, surroundings, landscape lights, fire features, fog.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -982,6 +982,10 @@ let toolSchemasJSON = #"""
      },
      "fire": {
       "type": "boolean"
+     },
+     "fog": {
+      "type": "number",
+      "description": "Atmospheric haze, 0 (none) to 1 (thick). Default 0.25. Shows in the app's live 3D view only, not in render_3d images."
      }
     }
    }

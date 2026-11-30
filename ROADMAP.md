@@ -86,7 +86,8 @@ Rough sizes are relative, not dates.
 - [x] Time of day and real sun (date and location), warm low sun, dusk and night skies, fixture lights, fire light, glowing windows
 - [x] Seasons for plants (spring bloom, fall color, bare winter branches)
 - [x] Surroundings: suburban (neighbor houses and trees), forest, meadow, mountains, desert, ocean
-- [ ] Fog (RealityKit has no fog; would need a custom post-process)
+- [x] Fog in the live 3D view (a depth-based post-process with the horizon color). Photos, video and other offscreen renders have no fog: RealityKit's offscreen renderer doesn't expose depth, and a depth-pass material would need the Metal Toolchain at build time
+- [x] Environment controls in the inspector: time, real sun and date, season, surroundings, landscape lights, fire, fog
 
 ### Phase 3: finalize
 - [x] Smart Data: quantities for every category (with step code checks), plant schedule, editable cost estimate saved with the project, CSV export; Claude's get_quantities matches the web format

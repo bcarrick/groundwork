@@ -551,9 +551,10 @@ struct Context {
         if let s = a["surroundings"]?.stringValue { project.env.surroundings = s }
         if let l = a["lights"]?.stringValue { project.env.lightsAuto = l == "auto"; project.env.lightsOn = l == "on" }
         if case .bool(let f)? = a["fire"] { project.env.fireOn = f }
+        if let f = a["fog"]?.doubleValue { project.env.fog = max(0, min(1, f)) }
         let e = project.env
         return .object(["time": .number(e.time), "season": .string(e.season), "sky": .string(e.sky), "surroundings": .string(e.surroundings),
-                        "lights": .string(e.lightsAuto ? "auto" : e.lightsOn ? "on" : "off"), "fire": .bool(e.fireOn)])
+                        "lights": .string(e.lightsAuto ? "auto" : e.lightsOn ? "on" : "off"), "fire": .bool(e.fireOn), "fog": .number(e.fog)])
     }
 
     func quantities() -> JSONValue {

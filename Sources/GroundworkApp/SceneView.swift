@@ -80,6 +80,7 @@ final class GroundworkARView: ARView {
         }
     }
     var focusRequestSeen = 0
+    private let fog = LiveFog()
     private let builder = SceneBuilder()
     private var built: Project?
     private let world = AnchorEntity(world: .zero)
@@ -89,6 +90,11 @@ final class GroundworkARView: ARView {
 
     required init(frame: CGRect) {
         super.init(frame: frame)
+        // The fog post-process passes frames through while fog is off. It has to be installed
+        // before a camera entity joins the scene: RealityKit traps if it's set afterward.
+        let f = fog
+        let fogPass: @Sendable (ARView.PostProcessContext) -> Void = { ctx in f.process(ctx) }
+        renderCallbacks.postProcess = fogPass
         scene.addAnchor(world)
         let camAnchor = AnchorEntity(world: .zero)
         camAnchor.addChild(cameraEntity)
@@ -105,6 +111,7 @@ final class GroundworkARView: ARView {
         let skyKey = "\(project.env.time)|\(project.env.date)|\(project.env.realSun)|\(project.site.north)|\(project.site.lat ?? 0)"
         let design = builder.update(project)
         if design.parent == nil { world.addChild(design) }
+        updateFog(project)
         continuePendingWork()
         built = project
         camera?.obstacles = WalkObstacles(project)
@@ -121,6 +128,11 @@ final class GroundworkARView: ARView {
                 self.environment.background = .skybox(env)
             }
         }
+    }
+
+    /// Fog in the live view only (see LiveFog).
+    private func updateFog(_ project: Project) {
+        fog.configure(amount: project.env.fog, horizon: builder.lighting.skyColors.1)
     }
 
     private var pendingTask: Task<Void, Never>?
