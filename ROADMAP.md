@@ -72,14 +72,20 @@ Rough sizes are relative, not dates.
 - [x] Claude Desktop setup: Groundwork Native > Add Connector to Claude Desktop
 
 ### Phase 2: fidelity
-- [ ] Procedural materials (port of the 270 texture generators to Core Graphics or Metal)
-- [ ] Procedural plant models (21 forms) and item models (220 builders)
-- [ ] Terrain: slope, elevation points and lines, sculpt, paint, grading, contours, cut/fill
-- [ ] Polygon offsets and booleans (Clipper2) for walls, coping, curbs; holes in slabs
-- [ ] Roofs from a straight skeleton (hip, gable, shed, per-edge gables)
-- [ ] House openings: doors, windows, sliders, garage doors
-- [ ] Deck framing, boards, railings and stairs; fence styles; gates; pillars
-- [ ] Time of day, real sun, seasons, sky, surroundings; night lighting and fire
+- [x] Procedural materials: all 270 generators ported to Core Graphics, byte-identical to the web output (albedo, normal, roughness), about 21 ms each; applied at real-world scale in 3D
+- [x] Procedural plant models: all 33 web forms (trees, conifers, palms, shrubs, perennials, grasses, ferns, tropicals, succulents, cacti, yuccas, bamboo, vines, topiary), shared meshes per species and seed variant
+- [ ] Object models (220 builders: furniture, kitchen, fire, lights, play, vehicles...); objects are boxes for now
+- [x] Terrain: slope, elevation points and lines, sculpt and GIS grids (read from files), grading by houses, patios, decks and planters, retaining wall backfill, contours in the plan, cut/fill volumes; every object sits on the ground
+- [ ] Terrain editing tools in the app (sculpt brushes, paint, elevation point and line tools)
+- [x] Polygon offsets (miter, round, square joins), strokes and booleans in pure Swift; used for grading and planter insets
+- [ ] Use offsets for coping, curbs, wall corners and slab holes in 3D
+- [x] Roofs from a straight skeleton (hip, gable, shed, flat, per-edge gables and hips) for any simple outline, with gable walls and fascia
+- [x] House openings: doors, windows, picture windows, French doors, sliders, garage doors (framed panels on the wall face; windows glow at night)
+- [x] Deck stairs; railings that open at stairs and skip house walls; all 13 fence styles; gates; wall pillars with caps
+- [ ] Deck framing, board patterns, picture framing
+- [x] Time of day and real sun (date and location), warm low sun, dusk and night skies, fixture lights, fire light, glowing windows
+- [x] Seasons for plants (spring bloom, fall color, bare winter branches)
+- [ ] Surroundings (neighbor houses, trees), fog
 
 ### Phase 3: finalize
 - [ ] Smart Data: quantities, plant schedule, cost estimate, CSV

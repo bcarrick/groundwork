@@ -41,7 +41,7 @@ Groundwork Native includes a connector that lets Claude Desktop or Claude Code d
 2. Open or create a project and click **Connect to Claude** in the toolbar. The dot turns green once Claude's connector is running. Groundwork remembers this, so it reconnects next time.
 3. Ask Claude to design. If Groundwork is closed, the connector opens it.
 
-Claude works on the frontmost project window. Each change is one undo step named after the tool (for example "Claude: Add Object").
+Claude works on the project window it opened with new_project, or otherwise the frontmost project window. Each change is one undo step named after the tool (for example "Claude: Add Object").
 
 The connector listens only on your Mac (127.0.0.1, port 7521) and refuses connections from web pages. Set `GROUNDWORK_NATIVE_PORT` for both the app and the connector to use another port.
 

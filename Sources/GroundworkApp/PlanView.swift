@@ -44,6 +44,9 @@ final class PlanCanvas: NSView {
         case rect(start: Vec2, current: Vec2)
     }
     private var drag: Drag = .none
+    /// Contour lines, recomputed when the terrain or grading objects change.
+    private var contourKey: (TerrainData, Site, [DesignObject])?
+    private var contourLines: [(level: Double, segments: [(Vec2, Vec2)])] = []
     private var wallPoints: [Vec2] = []
     private var hover: Vec2?
 
@@ -58,6 +61,12 @@ final class PlanCanvas: NSView {
 
     func update(project: Project, selection: String?, tool: Tool, fitRequest: Int) {
         self.project = project
+        let grading = project.objects.filter { ["terrainPoint", "terrainLine", "house", "hardscape", "deck", "planter", "wall"].contains($0.type) }
+        if contourKey == nil || contourKey!.0 != project.terrain || contourKey!.1 != project.site || contourKey!.2 != grading {
+            contourKey = (project.terrain, project.site, grading)
+            let field = SiteModel(project).terrain
+            contourLines = field.isFlat ? [] : TerrainBuilder.contours(field, interval: project.units == .imperial ? FT : 0.25)
+        }
         self.selection = selection
         if tool != self.tool { wallPoints = []; drag = .none }
         self.tool = tool
@@ -128,6 +137,7 @@ final class PlanCanvas: NSView {
         ctx.setFillColor(Palette.outside.cgColor)
         ctx.fill(bounds)
         drawSiteAndGrid(ctx)
+        drawContours(ctx)
 
         let moving: (String, Double, Double)? = {
             if case .move(let id, let s, let c) = drag { return (id, c.x - s.x, c.y - s.y) }
@@ -166,6 +176,18 @@ final class PlanCanvas: NSView {
         ctx.setLineDash(phase: 0, lengths: [6, 4])
         ctx.stroke(site)
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    private func drawContours(_ ctx: CGContext) {
+        guard !contourLines.isEmpty else { return }
+        let major = project.units == .imperial ? 5 * FT : 1.0
+        for c in contourLines {
+            let isMajor = abs((c.level / major).rounded() * major - c.level) < 1e-6
+            ctx.setStrokeColor(NSColor(srgbRed: 0.35, green: 0.24, blue: 0.12, alpha: isMajor ? 0.6 : 0.3).cgColor)
+            ctx.setLineWidth(isMajor ? 1.2 : 0.7)
+            for (a, b) in c.segments { ctx.move(to: toView(a)); ctx.addLine(to: toView(b)) }
+            ctx.strokePath()
+        }
     }
 
     private func drawOrder(_ o: DesignObject) -> Int {

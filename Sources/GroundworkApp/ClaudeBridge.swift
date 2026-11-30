@@ -42,8 +42,19 @@ final class EditorRegistry {
 
     var all: [EditorHandle] { handles.compactMap(\.handle).filter { $0.window?.isVisible ?? true } }
 
-    /// The project Claude works on: the key window's, or the most recently opened.
+    /// A window Claude opened with new_project. Claude keeps working there while it's open, even if
+    /// another window (for example one macOS restored at launch) takes focus.
+    weak var pinned: EditorHandle?
+
+    func pin(_ h: EditorHandle) {
+        pinned = h
+        active = h
+        h.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The project Claude works on: the one it created, else the key window's, else the most recent.
     var current: EditorHandle? {
+        if let p = pinned, p.window?.isVisible ?? false { return p }
         if let a = active, a.window?.isVisible ?? true { return a }
         return all.last
     }

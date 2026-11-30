@@ -67,6 +67,7 @@ enum AgentHost {
             try await Task.sleep(for: .milliseconds(100))
         }
         guard let editor else { throw ToolError("Couldn't open a new project window.") }
+        EditorRegistry.shared.pin(editor)
         let project = p
         editor.apply("New Project") { $0 = project }
         var summary = p

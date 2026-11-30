@@ -88,25 +88,21 @@ enum Renderers {
         let renderer = try RealityRenderer()
 
         let world = Entity()
-        let sun = DirectionalLight()
-        sun.light.intensity = 3200
-        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 120, depthBias: 3)
-        sun.look(at: .zero, from: SIMD3(-30, 45, 25), relativeTo: nil)
-        world.addChild(sun)
         let design = builder.build(project)
         world.addChild(design)
-        if let env = await builder.skyEnvironment() {
-            world.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: 0.4))
+        if let env = await builder.sky(for: builder.lighting) {
+            world.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: builder.lighting.skyExposure))
             func receive(_ e: Entity) {
                 if e is ModelEntity { e.components.set(ImageBasedLightReceiverComponent(imageBasedLight: world)) }
                 e.children.forEach(receive)
             }
             receive(design)
             renderer.lighting.resource = env
-            renderer.lighting.intensityExponent = 0.4
+            renderer.lighting.intensityExponent = builder.lighting.skyExposure
         }
         renderer.entities.append(world)
-        renderer.cameraSettings.colorBackground = .color(NSColor(srgbRed: 0.70, green: 0.82, blue: 0.94, alpha: 1).cgColor)
+        let (zenith, horizon, _) = builder.lighting.skyColors
+        renderer.cameraSettings.colorBackground = .color(zenith.mixed(with: horizon, 0.55).cgColor)
 
         let cam = camera ?? .overview(project)
         let camEntity = PerspectiveCamera()

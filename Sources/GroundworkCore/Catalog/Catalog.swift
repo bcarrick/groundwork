@@ -20,6 +20,11 @@ public struct PlantDef: Codable, Sendable, Identifiable {
     public var flower: String?
     public var bark: String?
     public var tags: [String]?
+    /// Bloom months (1 to 12), fall color, and growing conditions. Used by the 3D plant models.
+    public var bloom: [Int]?
+    public var fall: String?
+    public var sun: String?
+    public var water: String?
 }
 
 public struct ContainerSize: Codable, Sendable, Identifiable {
