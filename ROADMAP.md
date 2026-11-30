@@ -16,7 +16,7 @@ Groundwork Native is a full rewrite of Groundwork as a Mac app in Swift, SwiftUI
 | Claude connector | A Swift helper (`groundwork-mcp`) inside the app bundle, on port 7521. No Node.js needed. The web connector keeps port 7520, so both can be installed |
 | Connecting | Manual: a **Connect to Claude** button in the app |
 | App closed | The connector launches Groundwork and waits for the user to connect |
-| Web app | Frozen. The WebKit Mac app stays installed until the native app reaches parity |
+| Web app | Frozen and kept as is (bcarrick/groundwork, hosted on Firebase). The WebKit Mac wrapper was removed on 2026-11-30 |
 
 ## Architecture
 
@@ -36,7 +36,7 @@ Sources/
 
 The connector and app talk the same way the web app does today, so the tool contract stays identical:
 
-1. Claude Desktop (or Claude Code) starts `Groundwork.app/Contents/Helpers/groundwork-mcp` over stdio.
+1. Claude Desktop (or Claude Code) starts `Groundwork Native.app/Contents/Helpers/groundwork-mcp` over stdio.
 2. The helper listens on `127.0.0.1:7521`, refuses connections from web pages, and launches Groundwork if it isn't running.
 3. The user clicks **Connect to Claude** in Groundwork. The app connects over a local WebSocket.
 4. The helper forwards each tool call to the app. The app runs it as one undoable edit on the open document and returns text and, for renders, an image.
@@ -107,7 +107,7 @@ Rough sizes are relative, not dates.
   - The neighborhood is cached, so full renders for photos, video and export are about 40% faster
   - Plan drawing (44 ms), loading and saving (11 to 12 ms), Smart Data (4 ms) were already fast
   - `GROUNDWORK_DEBUG_PERF=1` reruns the measurements and checks the live scene against a fresh build
-- [ ] Retire the WebKit Mac app
+- [x] Retire the WebKit Mac app: removed from bcarrick/groundwork (the web app itself is unchanged) and uninstalled
 
 ## Porting notes
 
