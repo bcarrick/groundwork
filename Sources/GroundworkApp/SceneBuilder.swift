@@ -16,6 +16,42 @@ final class SceneBuilder {
     var skyCache: [String: EnvironmentResource] = [:]
     private var environment: EnvironmentResource?
 
+    // Incremental updates for the live view.
+    private struct WorldKey: Equatable {
+        var site: Site
+        var terrain: TerrainData
+        var background: BackgroundImage?
+        var env: ProjectEnvironment
+        var customMaterials: JSONValue
+        var objects: [DesignObject]
+    }
+    private struct Placed {
+        var object: DesignObject
+        var entity: Entity
+        /// Height of the entity before it was lifted onto the surface under it.
+        var baseY: Float
+    }
+    private struct SurroundingsKey: Equatable {
+        var env: ProjectEnvironment
+        var site: Site
+        var material: MatRef
+        var groundY: Double
+    }
+    private var surroundingsCache: (key: SurroundingsKey, entity: Entity)?
+    private var liveRoot: Entity?
+    private var liveWorld: WorldKey?
+    private var liveWorldGroup = Entity()
+    private var livePlaced: [String: Placed] = [:]
+    private var livePlacedGroup = Entity()
+    /// True when the last live update ran out of time before building every plant and item.
+    /// Call `update` again (with the same project) on a later frame to continue.
+    private(set) var hasPendingWork = false
+    /// Time per live update for building new plants and items, so opening a large design
+    /// doesn't freeze the window. Plants and items fill in over the next frames.
+    var placedBudget: TimeInterval = 0.04
+    /// Debug: time spent per object type in live updates (seconds).
+    static var debugTimes: [String: Double] = [:]
+
     // MARK: - Materials
 
     func material(_ hex: String, roughness: Float = 0.85, metallic: Float = 0) -> PhysicallyBasedMaterial {
@@ -101,6 +137,151 @@ final class SceneBuilder {
         return root
     }
 
+    /// Plants and items: built on their own and lifted onto whatever surface is under them, so
+    /// they don't depend on each other.
+    private static func isPlaced(_ o: DesignObject) -> Bool {
+        switch o {
+        case .plant, .item: true
+        default: false
+        }
+    }
+
+    /// Areas whose surface height may have changed between two world states, or nil when
+    /// anything could have (terrain, site, environment, background, or sculpting objects).
+    private static func changedAreas(from old: WorldKey, to new: WorldKey) -> [Rect2]? {
+        guard old.site == new.site, old.terrain == new.terrain, old.background == new.background,
+              old.env == new.env, old.customMaterials == new.customMaterials else { return nil }
+        var before: [String: DesignObject] = [:]
+        for o in old.objects { before[o.id] = o }
+        var areas: [Rect2] = []
+        var after = Set<String>()
+        func add(_ o: DesignObject) -> Bool {
+            // Terrain points and lines reshape the ground well beyond their own bounds.
+            if o.type == "terrainPoint" || o.type == "terrainLine" { return false }
+            if let b = o.bounds { areas.append(Rect2(minX: b.minX - 3, minY: b.minY - 3, maxX: b.maxX + 3, maxY: b.maxY + 3)) }
+            return true
+        }
+        for o in new.objects {
+            after.insert(o.id)
+            if let prev = before[o.id] {
+                if prev != o { guard add(prev), add(o) else { return nil } }
+            } else {
+                guard add(o) else { return nil }
+            }
+        }
+        for o in old.objects where !after.contains(o.id) { guard add(o) else { return nil } }
+        return areas
+    }
+
+    private static func needsReseat(_ o: DesignObject, _ areas: [Rect2]?) -> Bool {
+        guard let areas else { return true }
+        let p: Vec2
+        switch o {
+        case .plant(let pl): p = Vec2(pl.x, pl.y)
+        case .item(let i): guard i.autoElevate else { return false }; p = Vec2(i.x, i.y)
+        default: return true
+        }
+        return areas.contains { p.x >= $0.minX && p.x <= $0.maxX && p.y >= $0.minY && p.y <= $0.maxY }
+    }
+
+    /// Objects with nothing to draw in 3D.
+    private static func isDrawn(_ o: DesignObject) -> Bool {
+        !["markup", "section", "label"].contains(o.type)
+    }
+
+    /// Updates the live scene for a changed project, rebuilding only what the change touches,
+    /// and returns the root (the same entity every time).
+    ///
+    /// - Terrain, site, environment, background or any non-plant, non-item object changed:
+    ///   the ground, lights and those objects are rebuilt (they depend on each other through
+    ///   grading and surface heights). Plants and items keep their entities and are re-seated.
+    /// - Otherwise only plants and items whose values changed are rebuilt.
+    func update(_ project: Project) -> Entity {
+        let root: Entity
+        if let r = liveRoot {
+            root = r
+        } else {
+            root = Entity()
+            root.name = "design"
+            liveRoot = root
+            livePlacedGroup.name = "placed"
+            root.addChild(livePlacedGroup)
+        }
+        let key = WorldKey(site: project.site, terrain: project.terrain, background: project.background, env: project.env,
+                           customMaterials: project.customMaterials,
+                           objects: project.objects.filter { !Self.isPlaced($0) && Self.isDrawn($0) })
+        let tk = Date()
+        let worldChanged = key != liveWorld
+        // Plants and items to re-seat on their surfaces: all of them, or only those near the
+        // objects that changed (nil means all).
+        let reseat: [Rect2]? = worldChanged ? liveWorld.flatMap { Self.changedAreas(from: $0, to: key) } : []
+        Self.debugTimes["compare", default: 0] += Date().timeIntervalSince(tk)
+        site = SiteModel(project)
+        lighting = LightingState(project)
+        if worldChanged {
+            // Plants follow the season; fixtures and fire follow the time and light settings.
+            if liveWorld?.env != project.env || liveWorld?.customMaterials != project.customMaterials {
+                livePlaced.removeAll()
+                livePlacedGroup.children.removeAll()
+            }
+            PlantModels.season = project.env.season
+            liveWorld = key
+            liveWorldGroup.removeFromParent()
+            let g = Entity()
+            g.name = "world"
+            var t0 = Date()
+            g.addChild(ground(project))
+            Self.debugTimes["ground", default: 0] += Date().timeIntervalSince(t0)
+            for o in key.objects where !o.isHidden {
+                t0 = Date()
+                defer { Self.debugTimes[o.type, default: 0] += Date().timeIntervalSince(t0) }
+                if let e = entity(for: o, project: project) {
+                    e.name = o.id
+                    e.position.y += Float(baseOffset(o))
+                    g.addChild(e)
+                }
+            }
+            liveWorldGroup = g
+            root.addChild(g)
+        }
+        let tl = Date()
+        root.children.first { $0.name == "lights" }?.removeFromParent()
+        root.addChild(lights(for: project))
+        Self.debugTimes["lights", default: 0] += Date().timeIntervalSince(tl)
+        // Plants and items.
+        let tp = Date()
+        defer { Self.debugTimes["placed", default: 0] += Date().timeIntervalSince(tp) }
+        var seen = Set<String>()
+        hasPendingWork = false
+        for o in project.objects where Self.isPlaced(o) && !o.isHidden {
+            seen.insert(o.id)
+            if var cached = livePlaced[o.id], cached.object == o {
+                if worldChanged, Self.needsReseat(o, reseat) {
+                    cached.entity.position.y = cached.baseY + Float(baseOffset(o))
+                    livePlaced[o.id] = cached
+                }
+                continue
+            }
+            if Date().timeIntervalSince(tp) > placedBudget {
+                hasPendingWork = true
+                continue
+            }
+            livePlaced[o.id]?.entity.removeFromParent()
+            livePlaced[o.id] = nil
+            guard let e = entity(for: o, project: project) else { continue }
+            e.name = o.id
+            let baseY = e.position.y
+            e.position.y = baseY + Float(baseOffset(o))
+            livePlacedGroup.addChild(e)
+            livePlaced[o.id] = Placed(object: o, entity: e, baseY: baseY)
+        }
+        for id in livePlaced.keys where !seen.contains(id) {
+            livePlaced[id]?.entity.removeFromParent()
+            livePlaced[id] = nil
+        }
+        return root
+    }
+
     /// The background image (aerial photo or plot plan) draped over the terrain.
     private func backgroundDrape(_ bg: BackgroundImage, terrain t: TerrainField) -> Entity? {
         guard let data = bg.imageData, let img = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
@@ -170,12 +351,15 @@ final class SceneBuilder {
 
     private func ground(_ p: Project) -> Entity {
         let root = Entity()
+        var t0 = Date()
+        func mark(_ k: String) { Self.debugTimes["ground." + k, default: 0] += Date().timeIntervalSince(t0); t0 = Date() }
         let mat = material(p.terrain.material)
         if let mesh = Mesh.terrain(site.terrain) {
             let e = ModelEntity(mesh: mesh, materials: [mat])
             e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
             root.addChild(e)
         }
+        mark("terrain mesh")
         let t = site.terrain
         if let bg = p.background, bg.visible, bg.show3d, let drape = backgroundDrape(bg, terrain: t) { root.addChild(drape) }
         // Painted ground cover, draped just above the terrain.
@@ -187,6 +371,7 @@ final class SceneBuilder {
                 root.addChild(e)
             }
         }
+        mark("paint")
         // A wide flat apron to the horizon, just under the terrain's lowest edge.
         let s = p.site
         let (mn, _) = site.terrain.minMax()
@@ -195,7 +380,18 @@ final class SceneBuilder {
         apron.position = SIMD3(Float(s.x + s.width / 2), Float(mn - 0.12), Float(-(s.y + s.depth / 2)))
         apron.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
         root.addChild(apron)
-        root.addChild(surroundings(p, groundY: mn - 0.07))
+        mark("apron")
+        // The neighborhood depends only on these, so edits to the design reuse it.
+        let key = SurroundingsKey(env: p.env, site: p.site, material: p.terrain.material, groundY: mn - 0.07)
+        if let cached = surroundingsCache, cached.key == key {
+            cached.entity.removeFromParent()
+            root.addChild(cached.entity)
+        } else {
+            let e = surroundings(p, groundY: mn - 0.07)
+            surroundingsCache = (key, e)
+            root.addChild(e)
+        }
+        mark("surroundings")
         return root
     }
 

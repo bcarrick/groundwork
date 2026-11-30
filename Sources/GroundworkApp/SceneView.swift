@@ -103,8 +103,9 @@ final class GroundworkARView: ARView {
     func show(_ project: Project) {
         guard built != project else { return }
         let skyKey = "\(project.env.time)|\(project.env.date)|\(project.env.realSun)|\(project.site.north)|\(project.site.lat ?? 0)"
-        world.children.first { $0.name == "design" }?.removeFromParent()
-        world.addChild(builder.build(project))
+        let design = builder.update(project)
+        if design.parent == nil { world.addChild(design) }
+        continuePendingWork()
         built = project
         camera?.obstacles = WalkObstacles(project)
         if skyKey != lastSkyKey {
@@ -118,6 +119,21 @@ final class GroundworkARView: ARView {
                 self.environment.lighting.resource = env
                 self.environment.lighting.intensityExponent = state.skyExposure
                 self.environment.background = .skybox(env)
+            }
+        }
+    }
+
+    private var pendingTask: Task<Void, Never>?
+
+    /// Keeps building plants and items over the next frames until the design is complete.
+    private func continuePendingWork() {
+        pendingTask?.cancel()
+        guard builder.hasPendingWork else { return }
+        pendingTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled, self.builder.hasPendingWork, let p = self.built {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+                _ = self.builder.update(p)
             }
         }
     }

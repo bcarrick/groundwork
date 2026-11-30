@@ -100,7 +100,12 @@ Rough sizes are relative, not dates.
 
 ### Phase 4: release
 - [ ] Developer ID signing and notarization
-- [ ] Performance pass on large projects
+- [x] Performance pass on large projects (stress test: 1,945 objects on a 300 by 400 ft lot, release build):
+  - The 3D view updates incrementally: moving a plant or item takes 3 ms (was 550 ms), moving a patio, wall or deck 90 ms (was 550 ms)
+  - Opening a large design shows the ground and structures in 0.3 s and fills in plants over the next frames instead of freezing for 2.8 s
+  - The neighborhood is cached, so full renders for photos, video and export are about 40% faster
+  - Plan drawing (44 ms), loading and saving (11 to 12 ms), Smart Data (4 ms) were already fast
+  - `GROUNDWORK_DEBUG_PERF=1` reruns the measurements and checks the live scene against a fresh build
 - [ ] Retire the WebKit Mac app
 
 ## Porting notes

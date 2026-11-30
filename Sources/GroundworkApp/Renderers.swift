@@ -134,6 +134,7 @@ enum DebugSnapshots {
                 }
             }
         }
+        if env["GROUNDWORK_DEBUG_PERF"] == "1" { await Perf.run(dir: dir) }
         if env["GROUNDWORK_DEBUG_PAGES"] == "1" {
             var p = project
             var pages = p.pageList
@@ -232,5 +233,78 @@ private extension String {
         } else {
             try write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+}
+
+/// Debug: times the expensive steps on the stress-test project and writes perf.txt.
+@MainActor
+enum Perf {
+    static func run(dir: URL) async {
+        var lines: [String] = []
+        func time<T>(_ label: String, repeat n: Int = 1, _ body: () throws -> T) rethrows -> T {
+            var result: T?
+            let start = Date()
+            for _ in 0..<n { result = try body() }
+            let ms = Date().timeIntervalSince(start) * 1000 / Double(n)
+            lines.append(String(format: "%-34@ %9.1f ms", label as NSString, ms))
+            return result!
+        }
+        let p = time("generate stress project") { StressProject.make() }
+        lines.append("objects: \(p.objects.count)")
+        let data = try! time("encode JSON") { try p.encoded() }
+        lines.append("file size: \(data.count / 1024) KB")
+        try? data.write(to: dir.appendingPathComponent("stress.groundwork.json"))
+        _ = try! time("decode JSON") { try Project.decode(data) }
+        let site = time("SiteModel") { SiteModel(p) }
+        _ = time("Smart Data compute") { SmartData.compute(p, site: site) }
+        _ = time("Smart Data estimate") { SmartData.estimate(p, site: site) }
+        _ = time("WalkObstacles") { WalkObstacles(p) }
+        _ = time("plan render 1200x900", repeat: 3) { Renderers.plan(p, size: CGSize(width: 1200, height: 900)) }
+        var moved = p
+        if let i = moved.objects.lastIndex(where: { $0.type == "plant" }), case .plant(var pl) = moved.objects[i] { pl.x += 1; moved.objects[i] = .plant(pl) }
+        let live = SceneBuilder()
+        _ = time("live update (first pass)") { live.update(p) }
+        var passes = 1
+        _ = time("live update (remaining passes)") { while live.hasPendingWork { _ = live.update(p); passes += 1 } }
+        lines.append("passes to finish: \(passes)")
+        _ = time("live update: move a plant") { live.update(moved) }
+        var patio = moved
+        if let i = patio.objects.firstIndex(where: { $0.type == "hardscape" }) { patio.objects[i] = patio.objects[i].translated(dx: 0.5, dy: 0) }
+        SceneBuilder.debugTimes = [:]
+        _ = time("SiteModel (stress)") { SiteModel(patio) }
+        _ = time("live update: move a patio") { live.update(patio) }
+        for (k, v) in SceneBuilder.debugTimes.sorted(by: { $0.value > $1.value }) { lines.append("    \(k): \(Int(v * 1000)) ms") }
+        var season = patio
+        season.env.season = "fall"
+        _ = time("live update: change season (1st pass)") { live.update(season) }
+        _ = time("live update: season (remaining)") { while live.hasPendingWork { _ = live.update(season) } }
+        _ = time("live update: no change") { live.update(season) }
+        // Edits that change surface heights under existing plants: raise a deck and move a
+        // patio under a plant. Then compare the live scene with a fresh full build.
+        var check = season
+        if let i = check.objects.firstIndex(where: { $0.type == "deck" }), case .deck(var d) = check.objects[i] { d.height += 0.5; check.objects[i] = .deck(d) }
+        if let pi = check.objects.firstIndex(where: { $0.type == "plant" }), case .plant(let pl) = check.objects[pi],
+           let hi = check.objects.firstIndex(where: { $0.type == "hardscape" }), case .hardscape(var h) = check.objects[hi] {
+            h.points = Factory.rect(cx: pl.x, cy: pl.y, width: 3, depth: 3)
+            h.height = 0.4
+            check.objects[hi] = .hardscape(h)
+        }
+        var liveRoot = live.update(check)
+        while live.hasPendingWork { liveRoot = live.update(check) }
+        let fresh = SceneBuilder().build(check)
+        var missing = 0, wrongHeight = 0, compared = 0
+        for o in check.objects where (o.type == "plant" || o.type == "item") && !o.isHidden {
+            guard let f = fresh.findEntity(named: o.id) else { continue }
+            guard let l = liveRoot.findEntity(named: o.id) else { missing += 1; continue }
+            compared += 1
+            if abs(l.position(relativeTo: nil).y - f.position(relativeTo: nil).y) > 0.001 { wrongHeight += 1 }
+        }
+        func count(_ e: Entity) -> Int { e.children.reduce(e.components.has(ModelComponent.self) ? 1 : 0) { $0 + count($1) } }
+        lines.append("consistency: compared \(compared), missing \(missing), wrong height \(wrongHeight), models live \(count(liveRoot)) fresh \(count(fresh))")
+        let builder = SceneBuilder()
+        _ = time("scene build (full, after live)") { builder.build(p) }
+        _ = time("scene build (warm)") { builder.build(p) }
+        _ = time("scene build after 1 edit") { builder.build(moved) }
+        try? (lines.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("perf.txt"), atomically: true, encoding: .utf8)
     }
 }
