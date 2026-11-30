@@ -38,10 +38,6 @@ npm run build
 
 Projects are saved in the browser (IndexedDB), with autosave revisions. They can be exported or imported as `.groundwork.json` files.
 
-## Mac app
-
-The `mac/` folder contains Groundwork for Mac, a native Swift app that runs this same web app in Apple's WebKit engine with a real menu bar, native Save and Open panels, and macOS printing. Build it with `mac/build.sh`. See [mac/README.md](mac/README.md).
-
 ## Design with Claude
 
 The `mcp/` folder contains a connector that lets Claude Desktop or Claude Code design in Groundwork. Claude adds houses, patios, plants and more in the live app, and renders views to check its work. See [mcp/README.md](mcp/README.md) for setup.

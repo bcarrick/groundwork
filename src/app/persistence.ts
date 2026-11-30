@@ -1,5 +1,4 @@
 // Local persistence (IndexedDB): projects, autosave revisions, and project media.
-import { isMacApp, nativeSave } from '../platform/mac';
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { Project } from '../model/types';
 import { store } from './store';
@@ -138,10 +137,6 @@ export async function deleteMedia(id: string) {
 
 // ------------------------------------------------------------------ files
 export function downloadBlob(blob: Blob, filename: string) {
-  if (isMacApp()) {
-    nativeSave(blob, filename).then((ok) => ok && store.toast(`Saved ${filename}`, 'success'));
-    return;
-  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

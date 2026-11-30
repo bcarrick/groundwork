@@ -8,7 +8,7 @@ This connector lets Claude design in Groundwork. It works with Claude Desktop, C
 2. The server serves the Groundwork app at http://localhost:7520 and waits there for it to connect.
 3. In Groundwork, you click **Connect to Claude** (top bar or home screen). The app connects and runs each tool call in the editor.
 
-The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: `http://localhost:7520`, the dev server at `http://localhost:5178`, the Mac app at `http://127.0.0.1:7531`, and the hosted site `https://groundwork-3d.web.app`.
+The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: `http://localhost:7520`, the dev server at `http://localhost:5178`, and the hosted site `https://groundwork-3d.web.app`.
 
 Use http://localhost:7520. The hosted site also works in Chrome if you allow its request to access apps on your device, but browsers increasingly block secure public sites from reaching local addresses. That hosted path hasn't been tested.
 
