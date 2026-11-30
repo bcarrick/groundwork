@@ -14,8 +14,8 @@ enum CameraMode: String, CaseIterable, Identifiable {
     var hint: String {
         switch self {
         case .orbit: ""
-        case .walk: "W A S D or arrow keys to walk · drag to look · Shift to run · Esc to orbit"
-        case .fly: "W A S D to fly · E or Space up, Q or C down · drag to look · Shift for speed · Esc to orbit"
+        case .walk: "W A S D or arrow keys to walk · Drag to look · Shift to run · Esc to orbit"
+        case .fly: "W A S D to fly · E or Space to rise · Q or C to descend · Drag to look · Shift for speed · Esc to orbit"
         }
     }
 }
@@ -46,6 +46,8 @@ final class OrbitCamera {
     private(set) var revision = 0
     @ObservationIgnored private var animation: Timer?
     @ObservationIgnored private var framedProject: String?
+    @ObservationIgnored private var viewportAspect: Float?
+    @ObservationIgnored private var overviewPose: Renderers.Camera?
 
     var eye: SIMD3<Float> {
         target + SIMD3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)) * distance
@@ -146,13 +148,57 @@ final class OrbitCamera {
         changed()
     }
 
+    func updateViewport(_ size: CGSize, project: Project) {
+        guard size.width > 0, size.height > 0 else { return }
+        let aspect = Float(size.width / size.height)
+        guard viewportAspect != aspect || framedProject != project.id else { return }
+        let followsOverview = overviewPose.map { overview in
+            mode == .orbit && fov == overview.fov && target == overview.target &&
+                simd_distance(eye, overview.eye) < max(0.01, distance * 0.0001)
+        } ?? false
+        viewportAspect = aspect
+        frame(project, force: followsOverview)
+    }
+
     /// Frames the whole site from the south-west, once per project (or when forced).
-    func frame(_ p: Project, force: Bool = false) {
+    func frame(_ p: Project, force: Bool = false, animated: Bool = false) {
         guard force || framedProject != p.id else { return }
         framedProject = p.id
+        let animateOverview = animated && mode == .orbit
         mode = .orbit
-        let cam = Renderers.Camera.overview(p)
-        set(eye: cam.eye, target: cam.target, fov: cam.fov)
+        var cam = Renderers.Camera.overview(p)
+        if let viewportAspect {
+            cam.eye = fittingEye(for: p, camera: cam, aspect: viewportAspect)
+        }
+        overviewPose = cam
+        if animateOverview {
+            animate(to: cam.eye, target: cam.target, fov: cam.fov, duration: 0.36)
+        } else {
+            set(eye: cam.eye, target: cam.target, fov: cam.fov)
+        }
+    }
+
+    /// Fits the site corners in the camera's horizontal and vertical fields of view.
+    private func fittingEye(for project: Project, camera: Renderers.Camera, aspect: Float) -> SIMD3<Float> {
+        let site = project.site
+        guard site.width > 0, site.depth > 0, aspect.isFinite, aspect > 0 else { return camera.eye }
+        let forward = simd_normalize(camera.target - camera.eye)
+        let right = simd_normalize(simd_cross(forward, SIMD3<Float>(0, 1, 0)))
+        let up = simd_cross(right, forward)
+        let vertical = tan(camera.fov * .pi / 360) * 0.86
+        let horizontal = vertical * aspect
+        var distance = simd_distance(camera.eye, camera.target)
+        for x in [site.x, site.x + site.width] {
+            for y in [site.y, site.y + site.depth] {
+                let corner = SIMD3<Float>(Float(x), Float(project.terrain.base), Float(-y))
+                let offset = corner - camera.target
+                let depth = simd_dot(offset, forward)
+                let required = max(abs(simd_dot(offset, right)) / horizontal,
+                                   abs(simd_dot(offset, up)) / vertical) - depth
+                distance = max(distance, required)
+            }
+        }
+        return camera.target - forward * distance
     }
 
     func set(eye: SIMD3<Float>, target t: SIMD3<Float>, fov f: Float? = nil) {

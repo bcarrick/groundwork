@@ -10,10 +10,16 @@ import UniformTypeIdentifiers
 extension OrbitCamera {
     var positionArray: [Double] { [Double(eye.x), Double(eye.y), Double(eye.z)] }
     var targetArray: [Double] { [Double(target.x), Double(target.y), Double(target.z)] }
-    func go(_ position: [Double], _ target: [Double], fov: Double) {
+    func go(_ position: [Double], _ target: [Double], fov: Double, animated: Bool) {
         guard position.count == 3, target.count == 3 else { return }
-        if mode == .walk { setMode(.orbit) }
-        animate(to: SIMD3(position.map(Float.init)), target: SIMD3(target.map(Float.init)), fov: Float(fov))
+        if mode != .orbit { setMode(.orbit) }
+        let eye = SIMD3(position.map(Float.init))
+        let destination = SIMD3(target.map(Float.init))
+        if animated {
+            animate(to: eye, target: destination, fov: Float(fov))
+        } else {
+            set(eye: eye, target: destination, fov: Float(fov))
+        }
     }
 }
 
@@ -22,19 +28,21 @@ struct PresentMenu: View {
     let project: Project
     let model: EditorModel
     let edit: (String, (inout Project) -> Void) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showPhoto: Bool
     @Binding var showVideo: Bool
     @Binding var showAR: Bool
 
     var body: some View {
         Menu {
-            Button("Save Current View…") { saveView() }
+            Button { saveView() } label: { Label("Save Current View…", systemImage: "bookmark") }
             if !project.savedCameras.isEmpty {
                 Section("Saved Views") {
                     ForEach(project.savedCameras) { c in
                         Button(c.name) {
+                            model.camera.frame(project)
                             model.viewMode = model.viewMode == .plan ? .split : model.viewMode
-                            model.camera.go(c.position, c.target, fov: c.fov)
+                            model.camera.go(c.position, c.target, fov: c.fov, animated: !reduceMotion)
                         }
                     }
                 }
@@ -45,16 +53,18 @@ struct PresentMenu: View {
                 }
             }
             Divider()
-            Button("Take Photo…") { showPhoto = true }
-            Button("Video Storyboard…") { showVideo = true }
-            Button("View in AR…") { showAR = true }
+            Button { showPhoto = true } label: { Label("Take Photo…", systemImage: "camera") }
+            Button { showVideo = true } label: { Label("Video Storyboard…", systemImage: "film") }
+            Button { showAR = true } label: { Label("View in AR…", systemImage: "arkit") }
         } label: {
             Label("Present", systemImage: "camera")
         }
+        .accessibilityLabel("Present")
         .help("Saved views, photos, video and AR")
     }
 
     private func saveView() {
+        model.camera.frame(project)
         let alert = NSAlert()
         alert.messageText = "Save Current View"
         alert.informativeText = "Name this camera view. You can return to it, use it in photos and video, and Claude can render it by name."
@@ -69,6 +79,28 @@ struct PresentMenu: View {
         let cam = SavedCamera(id: uid("cam"), name: name.isEmpty ? "View" : name, position: model.camera.positionArray, target: model.camera.targetArray,
                               fov: Double(model.camera.fov), time: project.env.time)
         edit("Save View") { $0.savedCameras.append(cam) }
+    }
+}
+
+struct WorkflowSheetHeader: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 42, height: 42)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -123,50 +155,145 @@ enum PhotoEffect: String, CaseIterable, Identifiable {
 }
 
 struct PhotoSheet: View {
+    private struct Settings: Equatable {
+        var size = 1
+        var effect = PhotoEffect.none
+        var caption = ""
+        var time: Double = 15
+    }
+
     let project: Project
     let camera: OrbitCamera
     @Environment(\.dismiss) private var dismiss
-    @State private var size = 1
-    @State private var effect = PhotoEffect.none
-    @State private var caption = ""
-    @State private var time: Double = 15
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settings = Settings()
+    @State private var previewSettings: Settings?
     @State private var preview: NSImage?
     @State private var busy = false
     @State private var status = ""
+    @State private var renderError: String?
+    @State private var renderTask: Task<Void, Never>?
 
     private let sizes: [(String, Int, Int)] = [("HD 1920 × 1080", 1920, 1080), ("4K 3840 × 2160", 3840, 2160), ("8K 7680 × 4320", 7680, 4320), ("Square 2048", 2048, 2048), ("Portrait 1600 × 2000", 1600, 2000)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Take Photo").font(.title2.bold())
-            Text("Renders the current 3D view at high resolution.").foregroundStyle(.secondary)
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.08))
-                if let preview { Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8)) }
-                else if busy { ProgressView() }
+        VStack(spacing: 0) {
+            WorkflowSheetHeader(title: "Take Photo", subtitle: "Export the current 3D view as a high-resolution image.", systemImage: "camera")
+                .padding(22)
+            Divider()
+            HStack(spacing: 0) {
+                previewPanel
+                    .padding(20)
+                Divider()
+                photoSettings
+                    .frame(width: 205)
+                    .padding(20)
             }
-            .frame(height: 260)
-            Form {
-                Picker("Size", selection: $size) { ForEach(sizes.indices, id: \.self) { Text(sizes[$0].0).tag($0) } }
-                Picker("Effect", selection: $effect) { ForEach(PhotoEffect.allCases) { Text($0.rawValue).tag($0) } }
-                VStack(alignment: .leading) {
-                    Text("Time of day: \(timeLabel(time))")
-                    Slider(value: $time, in: 5...23, step: 0.25)
-                }
-                TextField("Caption (optional)", text: $caption)
+            .frame(height: 338)
+            Divider()
+            footer
+                .padding(.horizontal, 22)
+                .padding(.vertical, 14)
+                .background(.bar)
+        }
+        .frame(width: 750)
+        .task {
+            settings.time = project.env.time
+            await render(preview: true)
+        }
+        .onDisappear { renderTask?.cancel() }
+        .alert("Couldn’t Render Photo", isPresented: Binding(get: { renderError != nil }, set: { if !$0 { renderError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(renderError ?? "")
+        }
+    }
+
+    private var previewPanel: some View {
+        ZStack {
+            if let preview {
+                Image(nsImage: preview)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .padding(12)
+                    .accessibilityLabel("Rendered photo preview")
+                    .transition(.opacity)
+            } else if !busy {
+                ContentUnavailableView("No Preview", systemImage: "photo", description: Text("Choose Update Preview to render this view."))
             }
-            .formStyle(.grouped)
-            HStack {
-                Text(status).foregroundStyle(.secondary).font(.callout)
-                Spacer()
-                Button("Preview") { Task { await render(preview: true) } }.disabled(busy)
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save Photo…") { Task { await render(preview: false) } }.keyboardShortcut(.defaultAction).disabled(busy)
+            if busy {
+                ProgressView(status)
+                    .controlSize(.small)
+                    .font(.callout)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(20)
-        .frame(width: 560)
-        .onAppear { time = project.env.time; Task { await render(preview: true) } }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .underPageBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)) }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: preview != nil)
+    }
+
+    private var photoSettings: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Photo Settings").font(.headline).accessibilityAddTraits(.isHeader)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Size").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Picker("Size", selection: $settings.size) {
+                        ForEach(sizes.indices, id: \.self) { Text(sizes[$0].0).tag($0) }
+                    }
+                    .labelsHidden()
+                }
+                GridRow {
+                    Text("Effect").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Picker("Effect", selection: $settings.effect) {
+                        ForEach(PhotoEffect.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .labelsHidden()
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Time of Day").foregroundStyle(.secondary)
+                    Spacer()
+                    Text(timeLabel(settings.time)).monospacedDigit()
+                }
+                .accessibilityHidden(true)
+                Slider(value: $settings.time, in: 5...23, step: 0.25) { Text("Time of Day") }
+                    .labelsHidden()
+                    .accessibilityValue(timeLabel(settings.time))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Caption").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Caption", text: $settings.caption, prompt: Text("Optional"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .disabled(busy)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if let previewSettings, previewSettings != settings {
+                Label("Preview needs updating", systemImage: "arrow.clockwise")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Update Preview") { renderTask = Task { await render(preview: true) } }.disabled(busy)
+            Button("Save Photo…") { renderTask = Task { await render(preview: false) } }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(busy)
+        }
     }
 
     private func timeLabel(_ h: Double) -> String {
@@ -175,31 +302,42 @@ struct PhotoSheet: View {
     }
 
     private func render(preview isPreview: Bool) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
+        let settings = self.settings
+        let renderCamera = camera.renderCamera
         var p = project
-        p.env.time = time
-        let (w, h) = (sizes[size].1, sizes[size].2)
+        p.env.time = settings.time
+        let (_, w, h) = sizes[settings.size]
         let scale = isPreview ? min(1, 900.0 / Double(max(w, h))) : 1
         let sz = CGSize(width: (Double(w) * scale).rounded(), height: (Double(h) * scale).rounded())
         status = isPreview ? "Rendering preview…" : "Rendering \(w) × \(h)…"
         do {
             let scene = try await OffscreenScene(p, size: sz)
-            scene.setCamera(camera.renderCamera)
-            var img = effect.apply(try await scene.render(settle: 4))
-            if !caption.isEmpty { img = captioned(img, caption) }
+            scene.setCamera(renderCamera)
+            var img = settings.effect.apply(try await scene.render(settle: 4))
+            try Task.checkCancellation()
+            if !settings.caption.isEmpty { img = captioned(img, settings.caption) }
             let ns = NSImage(cgImage: img, size: sz)
-            if isPreview { preview = ns; status = ""; return }
+            if isPreview {
+                preview = ns
+                previewSettings = settings
+                return
+            }
             let panel = NSSavePanel()
             panel.nameFieldStringValue = "\(project.name).jpg"
             panel.allowedContentTypes = [.jpeg, .png]
-            guard panel.runModal() == .OK, let url = panel.url else { status = ""; return }
-            let data = url.pathExtension.lowercased() == "png" ? Renderers.png(ns) : Renderers.jpeg(ns, quality: 0.92)
-            try data?.write(to: url)
-            status = "Saved \(url.lastPathComponent)"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            guard let data = url.pathExtension.lowercased() == "png" ? Renderers.png(ns) : Renderers.jpeg(ns, quality: 0.92) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: url, options: .atomic)
             dismiss()
+        } catch is CancellationError {
+            return
         } catch {
-            status = error.localizedDescription
+            if !Task.isCancelled { renderError = error.localizedDescription }
         }
     }
 
@@ -228,100 +366,220 @@ struct VideoSheet: View {
     let camera: OrbitCamera
     let edit: (String, (inout Project) -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rendering = false
     @State private var progress = 0.0
     @State private var status = ""
     @State private var cancel = false
     @State private var previewing = false
+    @State private var previewTimer: Timer?
+    @State private var addingView = false
 
     private var sb: Storyboard { project.storyboardModel }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Video Storyboard").font(.title2.bold())
-                Spacer()
-                Text(String(format: "%.0f s", sb.duration)).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Text("Add views in order. The camera holds at each view, then moves to the next.").foregroundStyle(.secondary)
-            List {
-                ForEach(Array(sb.keys.enumerated()), id: \.element.id) { i, k in keyRow(i, k) }
-                    .onMove { from, to in update("Reorder") { $0.keys.move(fromOffsets: from, toOffset: to) } }
-            }
-            .frame(minHeight: 240)
-            HStack {
-                Button { addKey() } label: { Label("Add Current View", systemImage: "plus") }
-                Menu("Add Saved View") {
-                    ForEach(project.savedCameras) { c in Button(c.name) { addKey(c.position, c.target, c.fov, time: c.time) } }
-                }
-                .disabled(project.savedCameras.isEmpty)
-                .fixedSize()
-                Spacer()
-            }
-            Form {
-                Picker("Resolution", selection: Binding(get: { sb.resolution }, set: { v in update("Video Resolution") { $0.resolution = v } })) {
-                    Text("720p").tag("720p"); Text("1080p").tag("1080p"); Text("1440p").tag("1440p")
-                }
-                Picker("Frame rate", selection: Binding(get: { sb.fps }, set: { v in update("Video Frame Rate") { $0.fps = v } })) {
-                    Text("24 fps").tag(24); Text("30 fps").tag(30); Text("60 fps").tag(60)
-                }
-                CommitTextField(label: "Title", value: sb.titleText ?? "") { v in update("Video Title") { $0.titleText = v.isEmpty ? nil : v } }
-                HStack {
-                    Text(sb.musicName.map { "Music: \($0)" } ?? "No music")
+        VStack(spacing: 0) {
+            WorkflowSheetHeader(title: "Video Storyboard", subtitle: "Arrange camera views and export them as a video tour.", systemImage: "film")
+                .padding(22)
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Text("Camera Views").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if sb.music != nil { Button("Remove") { update("Remove Music") { $0.music = nil; $0.musicName = nil } } }
-                    Button("Choose Music…") { chooseMusic() }
+                    if !sb.keys.isEmpty {
+                        Label("\(sb.duration.formatted(.number.precision(.fractionLength(0...1)))) sec", systemImage: "clock")
+                            .font(.callout)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Duration, \(sb.duration.formatted()) seconds")
+                    }
+                    Button { addKey() } label: { Label("Add Current View", systemImage: "plus") }
+                        .disabled(rendering || addingView)
+                    Menu("Add Saved View") {
+                        ForEach(project.savedCameras) { c in
+                            Button(c.name) { addKey(c.position, c.target, c.fov, time: c.time) }
+                        }
+                    }
+                    .disabled(project.savedCameras.isEmpty || rendering || addingView)
+                    .help("Choose from the camera views already saved in this project")
+                    .fixedSize()
                 }
+                sequence
+                videoSettings
+                    .disabled(rendering)
             }
-            .formStyle(.grouped)
-            .frame(height: 210)
-            if rendering { ProgressView(value: progress) { Text(status).font(.callout) } }
-            HStack {
-                if !rendering { Text(status).font(.callout).foregroundStyle(.secondary) }
-                Spacer()
-                Button(previewing ? "Stop Preview" : "Preview") { preview() }.disabled(sb.keys.isEmpty || rendering)
-                if rendering { Button("Cancel Render") { cancel = true } }
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(rendering)
-                Button("Render MP4…") { renderVideo() }.keyboardShortcut(.defaultAction).disabled(sb.keys.isEmpty || rendering)
+            .padding(22)
+            Divider()
+            footer
+                .padding(.horizontal, 22)
+                .padding(.vertical, 14)
+                .background(.bar)
+        }
+        .frame(width: 720, height: 650)
+        .onDisappear(perform: stopPreview)
+    }
+
+    private var sequence: some View {
+        ZStack {
+            if sb.keys.isEmpty {
+                ContentUnavailableView("No Camera Views", systemImage: "film.stack", description: Text("Add the current view or a saved view to start your tour."))
+                    .transition(.opacity)
+            } else {
+                List {
+                    ForEach(Array(sb.keys.enumerated()), id: \.element.id) { index, key in
+                        keyRow(index, key)
+                    }
+                    .onMove { from, to in update("Reorder Views") { $0.keys.move(fromOffsets: from, toOffset: to) } }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .disabled(rendering)
+                .transition(.opacity)
             }
         }
-        .padding(20)
-        .frame(width: 640, height: 720)
+        .frame(maxWidth: .infinity, minHeight: 210, maxHeight: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)).allowsHitTesting(false) }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: sb.keys.isEmpty)
+    }
+
+    private var videoSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Video Settings").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 18) {
+                Picker("Resolution", selection: Binding(get: { sb.resolution }, set: { value in update("Video Resolution") { $0.resolution = value } })) {
+                    Text("720p").tag("720p")
+                    Text("1080p").tag("1080p")
+                    Text("1440p").tag("1440p")
+                }
+                .fixedSize()
+                Picker("Frame Rate", selection: Binding(get: { sb.fps }, set: { value in update("Video Frame Rate") { $0.fps = value } })) {
+                    Text("24 fps").tag(24)
+                    Text("30 fps").tag(30)
+                    Text("60 fps").tag(60)
+                }
+                .fixedSize()
+                HStack(spacing: 6) {
+                    Text("Title").accessibilityHidden(true)
+                    CommitTextField(label: "Optional", value: sb.titleText ?? "") { value in
+                        update("Video Title") { $0.titleText = value.isEmpty ? nil : value }
+                    }
+                    .accessibilityLabel("Video Title")
+                }
+            }
+            HStack {
+                Label(sb.musicName ?? "No soundtrack", systemImage: "music.note")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if sb.music != nil {
+                    Button("Remove Music") {
+                        update("Remove Music") {
+                            $0.music = nil
+                            $0.musicName = nil
+                        }
+                    }
+                }
+                Button("Choose Music…", action: chooseMusic)
+            }
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 8) {
+            if rendering {
+                ProgressView(value: progress) { Text(status).font(.callout) }
+            }
+            HStack(spacing: 10) {
+                if addingView {
+                    ProgressView("Preparing camera view…").controlSize(.small).font(.callout)
+                } else if !rendering && !status.isEmpty {
+                    Text(status).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(previewing ? "Stop Preview" : "Preview", action: preview)
+                    .help("Play the storyboard in the workspace’s 3D view")
+                    .disabled(sb.keys.isEmpty || rendering)
+                if rendering {
+                    Button(cancel ? "Cancelling…" : "Cancel Render") { cancel = true }.disabled(cancel)
+                }
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(rendering)
+                Button("Render MP4…", action: renderVideo)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(sb.keys.isEmpty || rendering || addingView)
+            }
+        }
     }
 
     private func keyRow(_ i: Int, _ k: VideoKey) -> some View {
-        HStack(spacing: 10) {
-            thumb(k).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 4))
+        HStack(spacing: 14) {
+            thumb(k)
+                .frame(width: 112, height: 63)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("View \(i + 1)").bold()
+                    Text("View \(i + 1)").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button { camera.go(k.position, k.target, fov: k.fov) } label: { Image(systemName: "eye") }.buttonStyle(.borderless).help("Show this view")
-                    Button(role: .destructive) { update("Remove View") { $0.keys.removeAll { $0.id == k.id } } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                    Button {
+                        stopPreview()
+                        camera.go(k.position, k.target, fov: k.fov, animated: !reduceMotion)
+                    } label: {
+                        Label("Show View \(i + 1)", systemImage: "eye")
+                    }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Show this view in the 3D workspace")
+                    Button(role: .destructive) {
+                        update("Remove View") { $0.keys.removeAll { $0.id == k.id } }
+                    } label: {
+                        Label("Remove View \(i + 1)", systemImage: "trash")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Remove this view from the storyboard")
                 }
                 HStack {
                     Stepper("Hold \(Int(k.hold)) s", value: Binding(get: { k.hold }, set: { v in update("Hold") { sb in if let j = sb.keys.firstIndex(where: { $0.id == k.id }) { sb.keys[j].hold = max(0, v) } } }), in: 0...20)
                     if i < sb.keys.count - 1 {
                         Stepper("Move \(Int(k.duration)) s", value: Binding(get: { k.duration }, set: { v in update("Move") { sb in if let j = sb.keys.firstIndex(where: { $0.id == k.id }) { sb.keys[j].duration = max(1, v) } } }), in: 1...30)
-                        Picker("", selection: Binding(get: { k.transition }, set: { v in update("Transition") { sb in if let j = sb.keys.firstIndex(where: { $0.id == k.id }) { sb.keys[j].transition = v } } })) {
+                        Picker("Transition", selection: Binding(get: { k.transition }, set: { v in update("Transition") { sb in if let j = sb.keys.firstIndex(where: { $0.id == k.id }) { sb.keys[j].transition = v } } })) {
                             Text("Smooth").tag("smooth"); Text("Linear").tag("linear"); Text("Fade").tag("fade"); Text("Cut").tag("cut")
                         }
                         .labelsHidden().frame(width: 90)
                     }
                 }
                 .font(.callout)
-                CommitTextField(label: "Caption", value: k.text ?? "") { v in update("Caption") { sb in if let j = sb.keys.firstIndex(where: { $0.id == k.id }) { sb.keys[j].text = v.isEmpty ? nil : v } } }
-                    .font(.callout)
+                HStack(spacing: 6) {
+                    Text("Caption").foregroundStyle(.secondary).accessibilityHidden(true)
+                    CommitTextField(label: "Optional", value: k.text ?? "") { value in
+                        update("Caption") { storyboard in
+                            guard let index = storyboard.keys.firstIndex(where: { $0.id == k.id }) else { return }
+                            storyboard.keys[index].text = value.isEmpty ? nil : value
+                        }
+                    }
+                    .accessibilityLabel("Caption for View \(i + 1)")
+                }
+                .font(.callout)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+        .contextMenu {
+            Button("Move Up") { moveView(k.id, by: -1) }.disabled(i == 0)
+            Button("Move Down") { moveView(k.id, by: 1) }.disabled(i == sb.keys.count - 1)
+        }
     }
 
     @ViewBuilder private func thumb(_ k: VideoKey) -> some View {
         if let t = k.thumb, let comma = t.firstIndex(of: ","), let data = Data(base64Encoded: String(t[t.index(after: comma)...])), let img = NSImage(data: data) {
             Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
         } else {
-            RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.2))
+            Image(systemName: "photo")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .underPageBackgroundColor))
         }
     }
 
@@ -329,11 +587,23 @@ struct VideoSheet: View {
         edit(name) { p in var s = p.storyboardModel; change(&s); p.storyboardModel = s }
     }
 
+    private func moveView(_ id: String, by offset: Int) {
+        update("Reorder Views") { storyboard in
+            guard let origin = storyboard.keys.firstIndex(where: { $0.id == id }),
+                  storyboard.keys.indices.contains(origin + offset) else { return }
+            storyboard.keys.swapAt(origin, origin + offset)
+        }
+    }
+
     private func addKey(_ position: [Double]? = nil, _ target: [Double]? = nil, _ fov: Double? = nil, time: Double? = nil) {
+        guard !addingView else { return }
+        addingView = true
         let pos = position ?? camera.positionArray, tgt = target ?? camera.targetArray, f = fov ?? Double(camera.fov)
         var key = VideoKey(id: uid("vk"), position: pos, target: tgt, fov: f, time: time)
-        let p = project
+        var p = project
+        if let time { p.env.time = time }
         Task {
+            defer { addingView = false }
             // A small thumbnail for the list.
             if let scene = try? await OffscreenScene(p, size: CGSize(width: 320, height: 180)) {
                 scene.setCamera(Renderers.Camera(eye: SIMD3(pos.map(Float.init)), target: SIMD3(tgt.map(Float.init)), fov: Float(f)))
@@ -356,17 +626,29 @@ struct VideoSheet: View {
 
     /// Plays the storyboard on the live camera in real time.
     private func preview() {
-        if previewing { previewing = false; return }
+        if previewing {
+            stopPreview()
+            return
+        }
         previewing = true
         let s = sb
         let start = Date()
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let t = Date().timeIntervalSince(start)
-                guard previewing, t <= s.duration, let fr = s.frame(at: t) else { timer.invalidate(); previewing = false; return }
+                guard t <= s.duration, let fr = s.frame(at: t) else {
+                    stopPreview()
+                    return
+                }
                 camera.set(eye: SIMD3(fr.position.map(Float.init)), target: SIMD3(fr.target.map(Float.init)), fov: Float(fr.fov))
             }
         }
+    }
+
+    private func stopPreview() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        previewing = false
     }
 
     private func renderVideo() {
@@ -374,8 +656,11 @@ struct VideoSheet: View {
         panel.nameFieldStringValue = "\(project.name) tour.mp4"
         panel.allowedContentTypes = [.mpeg4Movie]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        stopPreview()
         rendering = true
         cancel = false
+        progress = 0
+        status = "Preparing the scene…"
         let p = project
         let started = Date()
         Task {

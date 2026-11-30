@@ -6,79 +6,159 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SmartDataView: View {
+    private enum Report: String, CaseIterable, Identifiable {
+        case quantities = "Quantities"
+        case estimate = "Estimate"
+
+        var id: Self { self }
+    }
+
     let project: Project
     let model: EditorModel
     let edit: (String, (inout Project) -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var tab = 0
+    @State private var report = Report.quantities
+    @State private var exportError: String?
 
     private var site: SiteModel { SiteModel(project) }
 
     var body: some View {
         let site = self.site
         VStack(spacing: 0) {
-            HStack {
-                Picker("", selection: $tab) {
-                    Text("Quantities").tag(0)
-                    Text("Estimate").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 260)
-                Spacer()
-                Button("Export CSV…") { exportCSV(site) }
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            .padding(12)
+            WorkflowSheetHeader(title: "Smart Data", subtitle: "Review material quantities, plant counts, and estimated costs.", systemImage: "tablecells")
+                .padding(22)
             Divider()
-            if tab == 0 { quantities(site) } else { estimate(site) }
+            HStack {
+                Picker("Report", selection: $report) {
+                    ForEach(Report.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 228)
+                Spacer()
+                if report == .quantities {
+                    Text(project.units == .imperial ? "Feet & Inches" : "Metric")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(project.units == .imperial ? "Project units, feet and inches" : "Project units, metric")
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            Divider()
+            switch report {
+            case .quantities: quantities(site)
+            case .estimate: estimate(site)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Spacer()
+                Button { exportCSV(site) } label: { Label("Export CSV…", systemImage: "square.and.arrow.up") }
+                    .help("Save the project’s quantities as a CSV file")
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
+            .background(.bar)
         }
-        .frame(minWidth: 860, minHeight: 600)
+        .frame(minWidth: 824, idealWidth: 920, minHeight: 560, idealHeight: 620)
+        .alert("Couldn’t Export CSV", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
+        }
     }
 
     // MARK: - Quantities
 
-    private func quantities(_ site: SiteModel) -> some View {
-        let cats = SmartData.compute(project, site: site)
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                if cats.isEmpty { Text("Nothing to measure yet. Draw a patio, deck, wall or plants.").foregroundStyle(.secondary).padding() }
-                ForEach(cats) { c in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(c.label).font(.headline)
-                        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 5) {
-                            GridRow {
-                                Text("Item").bold()
-                                ForEach(c.columns, id: \.key) { Text($0.label).bold().gridColumnAlignment(.trailing) }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            Divider()
-                            ForEach(c.rows) { r in
-                                GridRow {
-                                    HStack(spacing: 4) {
-                                        Text(r.label).lineLimit(1)
-                                        if let w = r.warning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(w) }
-                                    }
-                                    ForEach(c.columns, id: \.key) { col in Text(r.values[col.key]?.formatted(project.units) ?? "").monospacedDigit() }
-                                }
-                                .contentShape(Rectangle())
-                                .onTapGesture { if let id = r.ids.first { model.selection = id } }
-                            }
-                            if !c.totals.isEmpty {
-                                Divider()
-                                GridRow {
-                                    Text("Total").bold()
-                                    ForEach(c.columns, id: \.key) { col in Text(c.totals[col.key]?.formatted(project.units) ?? "").bold().monospacedDigit() }
-                                }
-                            }
+    @ViewBuilder private func quantities(_ site: SiteModel) -> some View {
+        let categories = SmartData.compute(project, site: site)
+        if categories.isEmpty {
+            ContentUnavailableView("No Quantities Yet", systemImage: "ruler", description: Text("Add plants or draw features such as patios, decks, or walls to see their quantities here."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(categories) { quantityCard($0) }
+                }
+                .padding(22)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+
+    private func quantityCard(_ category: DataCategory) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(category.label)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Item").frame(minWidth: 145, alignment: .leading)
+                        ForEach(category.columns, id: \.key) { column in
+                            Text(column.label).gridColumnAlignment(.trailing)
                         }
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    Divider()
+                    ForEach(category.rows) { row in
+                        GridRow {
+                            quantityItem(row)
+                            ForEach(category.columns, id: \.key) { column in
+                                Text(row.values[column.key]?.formatted(project.units) ?? "").monospacedDigit()
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { if let id = row.ids.first { model.selection = id } }
+                    }
+                    if !category.totals.isEmpty {
+                        Divider()
+                        GridRow {
+                            Text("Total")
+                            ForEach(category.columns, id: \.key) { column in
+                                Text(category.totals[column.key]?.formatted(project.units) ?? "").monospacedDigit()
+                            }
+                        }
+                        .fontWeight(.semibold)
+                    }
                 }
+                .font(.callout)
             }
-            .padding(16)
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)).allowsHitTesting(false) }
+    }
+
+    private func quantityItem(_ row: DataRow) -> some View {
+        HStack(spacing: 6) {
+            if let id = row.ids.first {
+                let isSelected = model.selection.map(row.ids.contains) ?? false
+                Button { model.selection = id } label: {
+                    Label(row.label, systemImage: isSelected ? "checkmark.circle.fill" : "scope")
+                        .lineLimit(1)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.borderless)
+                .help("Select \(row.label) in the workspace")
+                .accessibilityHint("Selects the item in the workspace")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            } else {
+                Text(row.label).lineLimit(1).help(row.label)
+            }
+            if let warning = row.warning {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(warning)
+                    .accessibilityLabel(warning)
+            }
+        }
+        .frame(maxWidth: 240, alignment: .leading)
     }
 
     // MARK: - Estimate
@@ -86,37 +166,58 @@ struct SmartDataView: View {
     private func estimate(_ site: SiteModel) -> some View {
         let lines = SmartData.estimate(project, site: site)
         let total = lines.reduce(0) { $0 + $1.total }
-        return VStack(alignment: .leading, spacing: 0) {
-            Table(lines) {
-                TableColumn("Item", value: \.label)
-                TableColumn("Quantity") { l in Text(DataValue.num(l.qty, l.unit == "ea" ? 0 : 1) + " " + unitLabel(l.unit)).monospacedDigit() }
-                    .width(min: 90, ideal: 110)
-                TableColumn("Unit price") { l in PriceField(value: l.unitPrice) { v in edit("Change Price") { $0.prices[l.key] = v } } }
-                    .width(min: 90, ideal: 110)
-                TableColumn("Total") { l in Text(currency(l.total)).monospacedDigit() }
-                    .width(min: 90, ideal: 110)
+        return VStack(spacing: 0) {
+            if lines.isEmpty {
+                ContentUnavailableView("No Estimate Yet", systemImage: "dollarsign.circle", description: Text("Add items with an installed cost to calculate an estimate."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Table(lines) {
+                    TableColumn("Item", value: \.label)
+                    TableColumn("Quantity") { line in
+                        Text(DataValue.num(line.qty, line.unit == "ea" ? 0 : 1) + " " + unitLabel(line.unit))
+                            .monospacedDigit()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .width(min: 92, ideal: 110)
+                    TableColumn("Unit Price (USD)") { line in
+                        PriceField(item: line.label, value: line.unitPrice) { value in
+                            edit("Change Price") { $0.prices[line.key] = value }
+                        }
+                    }
+                    .width(min: 108, ideal: 128)
+                    TableColumn("Total") { line in
+                        Text(currency(line.total)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .width(min: 92, ideal: 110)
+                }
+                .alternatingRowBackgrounds(.enabled)
             }
             Divider()
-            HStack {
-                Button("Reset Prices") { edit("Reset Prices") { $0.prices = [:] } }
-                    .disabled(project.prices.isEmpty)
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Prices start at industry averages and can be edited for this project.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Reset Prices") { edit("Reset Prices") { $0.prices = [:] } }
+                        .disabled(project.prices.isEmpty)
+                        .help("Restore the default prices for this project")
+                }
                 Spacer()
-                Text("Estimated installed cost").foregroundStyle(.secondary)
-                Text(currency(total)).font(.title3.bold()).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("Estimated Installed Cost").font(.callout).foregroundStyle(.secondary)
+                    Text(currency(total)).font(.title2.weight(.semibold)).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
             }
-            .padding(12)
-            Text("Rough industry averages in USD. Edit unit prices to match your pricing; they're saved with the project.")
-                .font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 12)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .background(Color(nsColor: .controlBackgroundColor))
         }
     }
 
     private func unitLabel(_ u: String) -> String { ["sqft": "sq ft", "lf": "LF", "cuyd": "cu yd", "ea": "ea"][u] ?? u }
     private func currency(_ v: Double) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = "USD"
-        f.maximumFractionDigits = 0
-        return f.string(from: NSNumber(value: v)) ?? "$\(Int(v))"
+        v.formatted(.currency(code: "USD").precision(.fractionLength(0)))
     }
 
     private func exportCSV(_ site: SiteModel) {
@@ -124,18 +225,26 @@ struct SmartDataView: View {
         panel.nameFieldStringValue = "\(project.name) quantities.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? SmartData.csv(project, site: site).write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try SmartData.csv(project, site: site).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            exportError = error.localizedDescription
+        }
     }
 }
 
 /// A currency field that commits on Return or focus loss.
-struct PriceField: View {
+private struct PriceField: View {
+    let item: String
     let value: Double
     let onCommit: (Double) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
     var body: some View {
-        TextField("", text: $text)
+        TextField("Unit price for \(item), US dollars", text: $text)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .focused($focused)
             .onAppear { text = String(format: "%.2f", value) }
@@ -144,7 +253,16 @@ struct PriceField: View {
             .onChange(of: focused) { if !focused { commit() } }
     }
     private func commit() {
-        if let v = Double(text.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")), abs(v - value) > 0.001 { onCommit(max(0, v)) }
-        text = String(format: "%.2f", Double(text.replacingOccurrences(of: "$", with: "")) ?? value)
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let entered = Double(normalized), entered.isFinite else {
+            text = String(format: "%.2f", value)
+            return
+        }
+        let price = max(0, entered)
+        if abs(price - value) > 0.001 { onCommit(price) }
+        text = String(format: "%.2f", price)
     }
 }

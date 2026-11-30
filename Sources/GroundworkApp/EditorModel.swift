@@ -4,8 +4,16 @@ import GroundworkCore
 import SwiftUI
 
 enum ViewMode: String, CaseIterable, Identifiable {
-    case plan = "2D", split = "2D | 3D", scene = "3D"
+    case plan = "Plan", split = "Split", scene = "3D"
     var id: String { rawValue }
+
+    var accessibilityTitle: String {
+        switch self {
+        case .plan: "2D site plan"
+        case .split: "Side-by-side plan and 3D"
+        case .scene: "3D preview"
+        }
+    }
 }
 
 enum ShapeKind: String, CaseIterable, Identifiable {
@@ -109,20 +117,55 @@ enum Tool: Equatable {
         }
     }
 
+    var label: String {
+        switch self {
+        case .select: "Select"
+        case .rectangle(let kind): kind.label
+        case .wall(.retaining): "Retaining Wall"
+        case .wall(let kind): kind.rawValue.capitalized
+        case .plant(let id): Catalog.shared.plant(id)?.common ?? "Place Plant"
+        case .item(let id): Catalog.shared.item(id)?.name ?? "Place Object"
+        case .sculpt(let mode): "\(mode.label) Terrain"
+        case .paint: "Paint Ground Cover"
+        case .terrainPoint: "Elevation Point"
+        case .terrainLine: "Elevation Line"
+        case .markup(let kind): kind.label
+        case .section: "Cross Section"
+        case .calibrate: "Calibrate Scale"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .select: "cursorarrow"
+        case .rectangle(let kind): kind.symbol
+        case .wall: "line.diagonal"
+        case .plant: "leaf"
+        case .item: "cube"
+        case .sculpt(let mode): mode.symbol
+        case .paint: "paintbrush"
+        case .terrainPoint: "mappin"
+        case .terrainLine: "point.topleft.down.to.point.bottomright.curvepath"
+        case .markup: "pencil.tip"
+        case .section: "scissors"
+        case .calibrate: "ruler"
+        }
+    }
+
     var hint: String {
         switch self {
-        case .select: "Click to select, drag to move. On a selected shape: drag corners, drag edge middles to curve, double-click an edge to add a point, Option-click a corner to delete it."
-        case .rectangle(let k): "Drag for a rectangular \(k.label.lowercased()), or click points for any shape; double-click, press Return or click the first point to finish."
-        case .wall(let k): "Click to add points for the \(k.rawValue). Double-click or press Return to finish."
+        case .select: "Click to select and drag to move. Drag corners or edge handles to reshape. Double-click an edge to add a point or Option-click a corner to remove it."
+        case .rectangle: "Drag a rectangle or click points. Finish with Return, a double-click, or a click on the first point."
+        case .wall: "Click to add points. Double-click or press Return to finish."
         case .plant: "Click to place the plant. Press Escape to stop."
         case .item: "Click to place the object. Press Escape to stop."
         case .sculpt(let m): "Drag over the ground to \(m.rawValue) it. Brush size and strength are in the sidebar."
         case .paint: "Drag to paint ground cover. Choose the material in the sidebar."
         case .terrainPoint: "Click to add an elevation point, then set its height in the inspector."
-        case .terrainLine: "Click points for a terrain line; double-click or press Return to finish."
+        case .terrainLine: "Click to add points. Double-click or press Return to finish."
         case .markup(let k):
             switch k {
-            case .line, .arrow: "Click points for the \(k.label.lowercased()); double-click or press Return to finish."
+            case .line, .arrow: "Click to add points. Double-click or press Return to finish."
             case .text, .symbol: "Click to place \(k.label.lowercased()), then edit it in the inspector."
             case .callout: "Drag from the point you're calling out to where the note goes."
             case .cloud, .rect: "Drag a rectangle."
@@ -148,6 +191,8 @@ final class EditorModel {
     var tool: Tool = .select
     /// Bumped to ask the plan to fit the site.
     var fitRequest = 0
+    /// Cumulative steps from the plan toolbar's zoom buttons.
+    var planZoomSteps = 0
     /// Terrain brush settings (meters, 0 to 1, material id).
     var brushRadius = 2.0
     var brushStrength = 0.6

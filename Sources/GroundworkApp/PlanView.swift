@@ -13,6 +13,10 @@ struct PlanView: NSViewRepresentable {
     func makeNSView(context: Context) -> PlanCanvas {
         let v = PlanCanvas()
         v.model = model
+        v.showsWorkspaceGuides = true
+        v.zoomRequest = model.planZoomSteps
+        v.setAccessibilityLabel("2D site plan")
+        v.setAccessibilityHelp("Click to select. Use the plan toolbar to zoom or fit the site.")
         return v
     }
 
@@ -20,6 +24,7 @@ struct PlanView: NSViewRepresentable {
         v.edit = edit
         v.model = model
         v.update(project: project, selection: model.selection, tool: model.tool, fitRequest: model.fitRequest)
+        v.applyZoomRequest(model.planZoomSteps)
     }
 }
 
@@ -32,6 +37,12 @@ final class PlanCanvas: NSView {
     var showLabels = false
     var plantTags = false
     var showBackground = true
+    var showsWorkspaceGuides = false
+    var zoomRequest = 0
+
+    private static let draftingPaper = NSColor(hex: "#EAEFE3")
+    private static let draftingMargin = NSColor(hex: "#DCE4D9")
+    private static let draftingInk = NSColor(hex: "#35443B")
 
     /// Sets the view exactly (pages at a fixed scale).
     func setView(center c: Vec2, scale s: CGFloat) {
@@ -171,7 +182,7 @@ final class PlanCanvas: NSView {
             ctx.fill(bounds)
             if showBackground { drawBackground(ctx) }
         } else {
-            ctx.setFillColor(Palette.outside.cgColor)
+            ctx.setFillColor((showsWorkspaceGuides ? Self.draftingMargin : Palette.outside).cgColor)
             ctx.fill(bounds)
             drawSiteAndGrid(ctx)
             drawBackground(ctx)
@@ -197,18 +208,21 @@ final class PlanCanvas: NSView {
             if plantTags { drawPlantTags(ctx) }
         }
         drawToolPreview(ctx)
+        if showsWorkspaceGuides, !printMode { drawScreenScale(ctx) }
     }
 
     private func drawSiteAndGrid(_ ctx: CGContext) {
         let s = project.site
         let site = CGRect(origin: toView(Vec2(s.x, s.y)), size: CGSize(width: CGFloat(s.width) * scale, height: CGFloat(s.depth) * scale))
-        ctx.setFillColor(Palette.siteFill.cgColor)
+        ctx.setFillColor((showsWorkspaceGuides ? Self.draftingPaper : Palette.siteFill).cgColor)
         ctx.fill(site)
         // Grid: 1 ft / 10 ft (imperial) or 1 m / 5 m (metric).
         let minor = project.units == .imperial ? FT : 1.0
         let majorEvery = project.units == .imperial ? 10 : 5
         let tl = toPlan(.zero), br = toPlan(CGPoint(x: bounds.maxX, y: bounds.maxY))
-        for (step, color, width) in [(minor, NSColor.white.withAlphaComponent(0.07), 0.5), (minor * Double(majorEvery), NSColor.white.withAlphaComponent(0.16), 1.0)] {
+        let gridInk = showsWorkspaceGuides ? Self.draftingInk : NSColor.white
+        let gridColors = (gridInk.withAlphaComponent(0.07), gridInk.withAlphaComponent(0.16))
+        for (step, color, width) in [(minor, gridColors.0, 0.5), (minor * Double(majorEvery), gridColors.1, 1.0)] {
             guard CGFloat(step) * scale > 5 else { continue }
             ctx.setStrokeColor(color.cgColor)
             ctx.setLineWidth(width)
@@ -218,11 +232,51 @@ final class PlanCanvas: NSView {
             while y <= max(tl.y, br.y) { let v = toView(Vec2(0, y)).y; ctx.move(to: CGPoint(x: 0, y: v)); ctx.addLine(to: CGPoint(x: bounds.maxX, y: v)); y += step }
             ctx.strokePath()
         }
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.5).cgColor)
+        ctx.setStrokeColor(gridInk.withAlphaComponent(showsWorkspaceGuides ? 0.46 : 0.5).cgColor)
         ctx.setLineWidth(1)
         ctx.setLineDash(phase: 0, lengths: [6, 4])
         ctx.stroke(site)
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    /// The longest standard scale that fits the view, measured at the current zoom.
+    private func drawScreenScale(_ ctx: CGContext) {
+        guard bounds.width > 140, bounds.height > 52, scale.isFinite, scale > 0 else { return }
+        let metric = project.units == .metric
+        let unit = metric ? 1.0 : IN
+        let lengths: [Double] = metric
+            ? [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+            : [3, 6, 12, 24, 60, 120, 240, 600, 1200, 2400, 6000, 12000, 24000, 60000]
+        guard let length = lengths.last(where: { $0 * unit * Double(scale) <= 76 }) else { return }
+        let width = CGFloat(length * unit) * scale
+        let label: String
+        if metric {
+            label = "\(length.formatted()) m"
+        } else if length < 12 {
+            label = "\(Int(length)) in"
+        } else {
+            label = "\(Int(length / 12)) ft"
+        }
+        let ink = Self.draftingInk
+        let caption = NSAttributedString(string: label, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: ink,
+        ])
+        let labelSize = caption.size()
+        let plate = CGRect(x: 12, y: 12, width: max(width, labelSize.width) + 18, height: 32)
+        let outline = CGPath(roundedRect: plate, cornerWidth: 7, cornerHeight: 7, transform: nil)
+        ctx.setFillColor(NSColor(hex: "#F9FAF5", alpha: 0.94).cgColor)
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.10).cgColor)
+        ctx.setLineWidth(1)
+        ctx.addPath(outline)
+        ctx.drawPath(using: .fillStroke)
+        caption.draw(at: CGPoint(x: plate.midX - labelSize.width / 2, y: plate.minY + 13))
+
+        let bar = CGRect(x: plate.midX - width / 2, y: plate.minY + 7.5, width: width, height: 4)
+        ctx.setFillColor(ink.cgColor)
+        ctx.fill(CGRect(x: bar.minX, y: bar.minY, width: bar.width / 2, height: bar.height))
+        ctx.setStrokeColor(ink.cgColor)
+        ctx.stroke(bar, width: 0.8)
     }
 
     private func drawBackground(_ ctx: CGContext) {
@@ -503,7 +557,7 @@ final class PlanCanvas: NSView {
             }
             if let c = hover ?? strokePath.last {
                 let v = toView(c)
-                ctx.setStrokeColor(NSColor.white.cgColor)
+                ctx.setStrokeColor((showsWorkspaceGuides ? Self.draftingInk : NSColor.white).cgColor)
                 ctx.strokeEllipse(in: CGRect(x: v.x - r, y: v.y - r, width: 2 * r, height: 2 * r))
             }
             ctx.setStrokeColor(Palette.selection.cgColor)
@@ -1036,6 +1090,13 @@ final class PlanCanvas: NSView {
 
     override func magnify(with event: NSEvent) {
         zoom(by: 1 + event.magnification, at: convert(event.locationInWindow, from: nil))
+    }
+
+    func applyZoomRequest(_ steps: Int) {
+        guard steps != zoomRequest else { return }
+        let delta = CGFloat(steps - zoomRequest)
+        zoomRequest = steps
+        zoom(by: pow(1.25, delta), at: CGPoint(x: bounds.midX, y: bounds.midY))
     }
 
     private func zoom(by factor: CGFloat, at vp: CGPoint) {

@@ -6,6 +6,7 @@ import SwiftUI
 struct EditorView: View {
     @Binding var document: ProjectDocument
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = EditorModel()
     @State private var showInspector = true
     @State private var handle = EditorHandle()
@@ -24,8 +25,7 @@ struct EditorView: View {
         } detail: {
             VStack(spacing: 0) {
                 content
-                Divider()
-                StatusBar(project: project, model: model)
+                StatusBar(project: project, model: model, showPlan: { model.viewMode = .split })
             }
         }
         .inspector(isPresented: $showInspector) {
@@ -34,11 +34,17 @@ struct EditorView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("View", selection: $model.viewMode) {
-                    ForEach(ViewMode.allCases) { Text($0.rawValue).tag($0) }
+                Picker("Workspace layout", selection: $model.viewMode) {
+                    ForEach(ViewMode.allCases) { mode in
+                        Text(mode.rawValue)
+                            .accessibilityLabel(mode.accessibilityTitle)
+                            .tag(mode)
+                    }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 220)
+                .labelsHidden()
+                .frame(width: 174)
+                .help("Switch between the site plan, split view, and 3D preview")
             }
             ToolbarItem(placement: .navigation) {
                 ClaudeButton()
@@ -55,14 +61,13 @@ struct EditorView: View {
                     .help("Quantities, plant schedule and cost estimate")
             }
             ToolbarItem {
-                Button { model.fitRequest += 1 } label: { Label("Fit Site", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
-                    .help("Fit the site in the plan view")
-            }
-            ToolbarItem {
                 Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
-                    .help("Show or hide the inspector")
+                    .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
+                    .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+        .tint(GroundworkStyle.accent)
+        .accentColor(GroundworkStyle.accent)
         .navigationTitle(project.name)
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
@@ -70,7 +75,7 @@ struct EditorView: View {
         .sheet(isPresented: $showAR) { ARSheet(project: project) }
         .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
-        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
+        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite))
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { model.tool = .select }
         .task {
@@ -117,18 +122,62 @@ struct EditorView: View {
         case .scene: scene
         case .split:
             HSplitView {
-                plan.frame(minWidth: 300)
-                scene.frame(minWidth: 300)
+                plan.frame(minWidth: 250)
+                scene.frame(minWidth: 285)
             }
         }
     }
 
     private var plan: some View {
-        PlanView(project: project, model: model, edit: edit)
+        VStack(spacing: 0) {
+            WorkspaceHeader(title: "Site plan", symbol: "map") {
+                HStack(spacing: 2) {
+                    WorkspaceIconButton(title: "Zoom Out", symbol: "minus") { model.planZoomSteps -= 1 }
+                    WorkspaceIconButton(title: "Zoom In", symbol: "plus") { model.planZoomSteps += 1 }
+                    Divider().frame(height: 16).padding(.horizontal, 4)
+                    WorkspaceIconButton(title: "Fit Site in Plan", symbol: "viewfinder") { model.fitRequest += 1 }
+                }
+            }
+            PlanView(project: project, model: model, edit: edit)
+                .overlay(alignment: .bottomTrailing) { northArrow }
+        }
     }
 
     private var scene: some View {
-        SceneView(project: project, selection: model.selection, camera: model.camera)
+        VStack(spacing: 0) {
+            WorkspaceHeader(title: "3D preview", symbol: "cube") {
+                CameraModePicker(camera: model.camera)
+                WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
+            }
+            SceneView(project: project, camera: model.camera)
+        }
+    }
+
+    private var northArrow: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "location.north.fill")
+                .rotationEffect(.degrees(project.site.north))
+                .accessibilityHidden(true)
+            Text("N")
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(Color(nsColor: NSColor(hex: "#35443B")))
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(Color(nsColor: NSColor(hex: "#F9FAF5")).opacity(0.94), in: .capsule)
+        .overlay { Capsule().strokeBorder(.black.opacity(0.10)) }
+        .padding(12)
+        .accessibilityLabel("True north")
+        .allowsHitTesting(false)
+    }
+
+    private func frameScene() {
+        model.camera.frame(project, force: true, animated: !reduceMotion)
+    }
+
+    private func fitSite() {
+        if model.viewMode != .scene { model.fitRequest += 1 }
+        if model.viewMode != .plan { frameScene() }
     }
 
     // MARK: - Editing with undo
@@ -160,19 +209,53 @@ struct EditorView: View {
 struct StatusBar: View {
     let project: Project
     let model: EditorModel
+    let showPlan: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hint: String {
+        if model.viewMode == .scene {
+            if model.tool != .select { return "Use the site plan to place or draw." }
+            if model.camera.mode == .orbit { return "Drag to orbit. Pinch or scroll to zoom." }
+            return model.camera.mode.hint
+        }
+        if model.tool == .select {
+            return project.objects.isEmpty
+                ? "Choose a shape in the library to start drawing."
+                : "Click to select. Drag to move or reshape."
+        }
+        return model.tool.hint
+    }
 
     var body: some View {
-        HStack {
-            Text(model.tool.hint)
-            Spacer()
-            Text("\(project.objects.count) objects")
-            Text(project.units == .imperial ? "Feet & inches" : "Meters")
+        HStack(spacing: 9) {
+            Label(model.viewMode == .scene && model.tool == .select ? model.camera.mode.rawValue : model.tool.label,
+                  systemImage: model.viewMode == .scene && model.tool == .select ? "camera" : model.tool.symbol)
+                .fontWeight(.semibold)
+                .foregroundStyle(GroundworkStyle.accent)
+                .lineLimit(1)
+                .help(model.viewMode == .scene ? hint : model.tool.hint)
+            Text(hint)
+                .lineLimit(1)
+                .help(model.viewMode == .scene ? hint : model.tool.hint)
+            Spacer(minLength: 4)
+            if model.viewMode == .scene && model.tool != .select {
+                Button("Show Plan", action: showPlan)
+                    .controlSize(.small)
+            }
+            Text(project.objects.count == 1 ? "1 object" : "\(project.objects.count) objects")
+                .monospacedDigit()
+                .fixedSize()
+            Divider().frame(height: 12)
+            Label(project.units == .imperial ? "Feet & inches" : "Meters", systemImage: "ruler")
+                .fixedSize()
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.bar)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .top) { Divider() }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.tool)
     }
 }
 
@@ -180,6 +263,7 @@ struct StatusBar: View {
 
 struct EditorActions {
     var deleteSelection: () -> Void
+    var fitSite: () -> Void
 }
 
 extension FocusedValues {
@@ -189,6 +273,7 @@ extension FocusedValues {
 
 struct EditorCommands: Commands {
     @FocusedValue(\.editorModel) private var model
+    @FocusedValue(\.editorActions) private var actions
 
     var body: some Commands {
         CommandMenu("View Mode") {
@@ -198,9 +283,9 @@ struct EditorCommands: Commands {
                     .disabled(model == nil)
             }
             Divider()
-            Button("Fit Site") { model?.fitRequest += 1 }
+            Button("Fit Site") { actions?.fitSite() }
                 .keyboardShortcut("0", modifiers: .command)
-                .disabled(model == nil)
+                .disabled(actions == nil)
         }
     }
 }

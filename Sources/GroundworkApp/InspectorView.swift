@@ -8,27 +8,138 @@ struct InspectorView: View {
     let model: EditorModel
     let edit: (String, (inout Project) -> Void) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page: ProjectInspectorPage = .site
+
+    private var selection: DesignObject? {
+        model.selection.flatMap { project.object(id: $0) }
+    }
+
     var body: some View {
-        Form {
-            if let id = model.selection, let obj = project.object(id: id) {
-                ObjectInspector(obj: obj, units: project.units, layers: project.markupLayers) { name, change in
-                    edit(name) { p in
-                        if let i = p.index(of: id) { change(&p.objects[i]) }
+        let object = selection
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                heading(for: object)
+                if object == nil {
+                    Picker("Project settings", selection: $page) {
+                        ForEach(ProjectInspectorPage.allCases) { page in
+                            Text(page.rawValue).tag(page)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-            } else {
-                ProjectInspector(project: project, model: model, edit: edit)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(Color(nsColor: .windowBackgroundColor))
+
+            Divider()
+
+            Form {
+                if let object {
+                    ObjectInspector(obj: object, units: project.units, layers: project.markupLayers) { name, change in
+                        edit(name) { project in
+                            if let index = project.index(of: object.id) { change(&project.objects[index]) }
+                        }
+                    }
+                } else {
+                    ProjectInspector(project: project, model: model, page: page, edit: edit)
+                }
+            }
+            .formStyle(.grouped)
+            .id(object.map { Context.object($0.id) } ?? .project(page))
+            .transition(.opacity)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)
+    }
+
+    private func heading(for object: DesignObject?) -> some View {
+        let title = object.map(objectTitle) ?? "Project Settings"
+        let subtitle = object.flatMap { $0.typeLabel == title ? nil : $0.typeLabel }
+
+        return HStack(spacing: 10) {
+            Image(systemName: object?.inspectorSymbol ?? "slider.horizontal.3")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.tint)
+                .frame(width: 34, height: 34)
+                .background(.tint.opacity(0.12), in: .rect(cornerRadius: 9))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .help(title)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if object != nil {
+                Button {
+                    model.selection = nil
+                } label: {
+                    Label("Deselect object", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.accessoryBar)
+                .accessibilityLabel("Deselect object")
+                .help("Deselect and show project settings")
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private func objectTitle(_ object: DesignObject) -> String {
+        if let name = object.name, !name.isEmpty { return name }
+        switch object {
+        case .hardscape(let hardscape): return hardscape.kind.rawValue.capitalized
+        case .wall(let wall): return wall.kind.rawValue.capitalized
+        case .plant(let plant): return Catalog.shared.plant(plant.species)?.common ?? object.typeLabel
+        case .item(let item): return Catalog.shared.item(item.item)?.name ?? object.typeLabel
+        case .other("markup", let raw): return MarkupKind(rawValue: raw["kind"]?.stringValue ?? "")?.label ?? object.typeLabel
+        default: return object.typeLabel
+        }
+    }
+
+    private enum Context: Hashable {
+        case object(String)
+        case project(ProjectInspectorPage)
+    }
+}
+
+private enum ProjectInspectorPage: String, CaseIterable, Identifiable {
+    case site = "Site"
+    case environment = "Environment"
+    case details = "Details"
+
+    var id: Self { self }
+}
+
+private extension DesignObject {
+    var inspectorSymbol: String {
+        switch self {
+        case .house: "house"
+        case .wall, .propertyLine: "line.diagonal"
+        case .hardscape, .deck: "square.grid.2x2"
+        case .plant, .planter: "leaf"
+        case .terrainPoint, .terrainLine: "mountain.2"
+        case .label, .other("markup", _): "pencil.line"
+        case .other("section", _): "scissors"
+        default: "cube"
+        }
     }
 }
 
 // MARK: - Project
 
-struct ProjectInspector: View {
+private struct ProjectInspector: View {
     let project: Project
-    var model: EditorModel?
+    let model: EditorModel
+    let page: ProjectInspectorPage
     let edit: (String, (inout Project) -> Void) -> Void
     @State private var showLoadLot = false
     @State private var showPlotPlan = false
@@ -54,13 +165,30 @@ struct ProjectInspector: View {
     }
 
     var body: some View {
-        Section("Project") {
+        switch page {
+        case .site:
+            site
+            source
+            background
+            terrain
+        case .environment:
+            EnvironmentSection(env: project.env, edit: edit)
+        case .details:
+            details
+        }
+    }
+
+    private var details: some View {
+        Section("Project Details") {
             CommitTextField(label: "Name", value: project.name) { v in edit("Rename Project") { $0.name = v } }
             CommitTextField(label: "Client", value: project.info.client) { v in edit("Change Client") { $0.info.client = v } }
             CommitTextField(label: "Address", value: project.info.address) { v in edit("Change Address") { $0.info.address = v } }
             CommitTextField(label: "Designer", value: project.info.designer) { v in edit("Change Designer") { $0.info.designer = v } }
         }
-        Section("Site") {
+    }
+
+    private var site: some View {
+        Section("Dimensions") {
             Picker("Units", selection: Binding(get: { project.units }, set: { v in edit("Change Units") { $0.units = v } })) {
                 Text("Feet & inches").tag(Units.imperial)
                 Text("Meters").tag(Units.metric)
@@ -71,34 +199,48 @@ struct ProjectInspector: View {
             LengthField(label: "Depth", value: project.site.depth, units: project.units) { v in
                 edit("Change Site Depth") { p in let c = p.site.y + p.site.depth / 2; p.site.depth = max(3, v); p.site.y = c - p.site.depth / 2 }
             }
-            MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
-            Button("Load Lot from Address…") { showLoadLot = true }
-                .sheet(isPresented: $showLoadLot) { LoadLotView(project: project, edit: edit) }
-            Button("Import Plot Plan…") { showPlotPlan = true }
-                .sheet(isPresented: $showPlotPlan) { PlotPlanSheet(project: project, model: model, edit: edit) }
-            Button("Import DXF…") { showDXF = true }
-                .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
         }
+    }
+
+    private var source: some View {
+        Section("Site Source") {
+            Button { showLoadLot = true } label: {
+                Label("Load Lot from Address…", systemImage: "map")
+            }
+            .sheet(isPresented: $showLoadLot) { LoadLotView(project: project, edit: edit) }
+            Button { showPlotPlan = true } label: {
+                Label("Import Plot Plan…", systemImage: "photo.on.rectangle")
+            }
+            .sheet(isPresented: $showPlotPlan) { PlotPlanSheet(project: project, model: model, edit: edit) }
+            Button { showDXF = true } label: {
+                Label("Import DXF…", systemImage: "doc.badge.plus")
+            }
+            .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var background: some View {
         if let bg = project.background {
             Section("Background Image") {
                 if let src = bg.source { LabeledContent("Source", value: src) }
                 Toggle("Show in plan", isOn: Binding(get: { bg.visible }, set: { v in edit("Show Background") { $0.background?.visible = v } }))
                 Toggle("Drape on 3D terrain", isOn: Binding(get: { bg.show3d }, set: { v in edit("Background in 3D") { $0.background?.show3d = v } }))
-                VStack(alignment: .leading) {
-                    Text("Opacity: \(Int(bg.opacity * 100))%")
-                    Slider(value: Binding(get: { bg.opacity }, set: { v in edit("Background Opacity") { $0.background?.opacity = v } }), in: 0.1...1)
-                }
-                VStack(alignment: .leading) {
-                    Text("Rotation: \(Int(bg.rotation))°")
-                    Slider(value: Binding(get: { bg.rotation }, set: { v in edit("Rotate Background") { $0.background?.rotation = v } }), in: -180...180)
-                }
+                InspectorSliderRow(title: "Opacity", valueText: "\(Int(bg.opacity * 100))%",
+                                   value: Binding(get: { bg.opacity }, set: { v in edit("Background Opacity") { $0.background?.opacity = v } }), range: 0.1...1)
+                InspectorSliderRow(title: "Rotation", valueText: "\(Int(bg.rotation))°",
+                                   value: Binding(get: { bg.rotation }, set: { v in edit("Rotate Background") { $0.background?.rotation = v } }), range: -180...180)
                 LabeledContent("Image width", value: LengthFormat.format(Double(NSImage(data: bg.imageData ?? Data())?.representations.first?.pixelsWide ?? 0) * bg.scale, units: project.units))
-                Button("Calibrate Scale…") { model?.tool = .calibrate }
+                Button("Calibrate Scale…") { model.tool = .calibrate }
                     .help("Click two points on the plan whose real distance you know")
-                                Button("Remove Background", role: .destructive) { edit("Remove Background") { $0.background = nil } }
+                Button("Remove Background", role: .destructive) { edit("Remove Background") { $0.background = nil } }
             }
         }
+    }
+
+    private var terrain: some View {
         Section("Terrain") {
+            MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
             let slope = project.terrain.slope
             Toggle("Overall slope", isOn: Binding(get: { slope.enabled }, set: { on in
                 edit(on ? "Add Slope" : "Remove Slope") { p in
@@ -126,15 +268,11 @@ struct ProjectInspector: View {
                     .disabled(project.terrain.paint.isEmpty)
             }
         }
-        EnvironmentSection(env: project.env, edit: edit)
-        Section {
-            Text("Select an object in the plan to edit it.").foregroundStyle(.secondary)
-        }
     }
 }
 
 /// Time of day, sun, season, surroundings, lights, fire and fog.
-struct EnvironmentSection: View {
+private struct EnvironmentSection: View {
     let env: ProjectEnvironment
     let edit: (String, (inout Project) -> Void) -> Void
 
@@ -146,8 +284,8 @@ struct EnvironmentSection: View {
     }()
 
     var body: some View {
-        Section("Environment") {
-            ReleaseSlider(label: { "Time: " + Self.clock($0) }, value: env.time, range: 0...24, step: 0.25) { v in
+        Section("Sun & Season") {
+            ReleaseSlider(title: "Time of day", format: Self.clock, value: env.time, range: 0...24, step: 0.25) { v in
                 edit("Change Time of Day") { $0.env.time = v }
             }
             Toggle("Real sun position", isOn: Binding(get: { env.realSun }, set: { v in edit("Real Sun") { $0.env.realSun = v } }))
@@ -160,9 +298,19 @@ struct EnvironmentSection: View {
             Picker("Season", selection: Binding(get: { env.season }, set: { v in edit("Change Season") { $0.env.season = v } })) {
                 ForEach(["spring", "summer", "fall", "winter"], id: \.self) { Text($0.capitalized).tag($0) }
             }
+        }
+        Section("Atmosphere") {
             Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
                 ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
             }
+            ReleaseSlider(title: "Fog", format: { $0 < 0.005 ? "None" : "\(Int(($0 * 100).rounded()))%" }, value: env.fog, range: 0...1, step: 0.05) { v in
+                edit("Change Fog") { $0.env.fog = v }
+            }
+            Text("Visible in the live 3D view.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        Section("Lighting") {
             Picker("Landscape lights", selection: Binding(get: { env.lightsAuto ? "auto" : env.lightsOn ? "on" : "off" },
                                                           set: { v in edit("Landscape Lights") { $0.env.lightsAuto = v == "auto"; $0.env.lightsOn = v == "on" } })) {
                 Text("Auto (on after dusk)").tag("auto")
@@ -170,12 +318,6 @@ struct EnvironmentSection: View {
                 Text("Off").tag("off")
             }
             Toggle("Fire features lit", isOn: Binding(get: { env.fireOn }, set: { v in edit("Fire Features") { $0.env.fireOn = v } }))
-            ReleaseSlider(label: { $0 < 0.005 ? "Fog: none" : "Fog: \(Int(($0 * 100).rounded()))%" }, value: env.fog, range: 0...1, step: 0.05) { v in
-                edit("Change Fog") { $0.env.fog = v }
-            }
-            Text("Fog shows in the 3D view only, not in photos, video or other renders.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -186,27 +328,59 @@ struct EnvironmentSection: View {
     }
 }
 
-/// A slider that edits a local copy while dragging and commits once on release, so a drag is
-/// one undo step and one scene update.
-struct ReleaseSlider: View {
-    let label: (Double) -> String
-    let value: Double
+private struct InspectorSliderRow: View {
+    let title: String
+    let valueText: String
+    @Binding var value: Double
     let range: ClosedRange<Double>
-    var step: Double = 0.01
-    let commit: (Double) -> Void
-    @State private var draft: Double?
+    var onEditingChanged: (Bool) -> Void = { _ in }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(label(draft ?? value)).monospacedDigit()
-            // Rounded here rather than with the slider's step, which would draw a tick per step.
-            Slider(value: Binding(get: { draft ?? value }, set: { draft = step > 0 ? ($0 / step).rounded() * step : $0 }), in: range) { editing in
-                if !editing, let d = draft {
-                    draft = nil
-                    if d != value { commit(d) }
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer(minLength: 8)
+                Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .accessibilityHidden(true)
+            Slider(value: $value, in: range, label: { Text(title) }, onEditingChanged: onEditingChanged)
+                .labelsHidden()
+                .accessibilityValue(valueText)
+        }
+    }
+}
+
+/// A slider that commits once on release, so a drag is one undo step and one scene update.
+private struct ReleaseSlider: View {
+    let title: String
+    let format: (Double) -> String
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let commit: (Double) -> Void
+    @State private var draft: Double?
+    @State private var isEditing = false
+
+    var body: some View {
+        InspectorSliderRow(title: title, valueText: format(draft ?? value), value: sliderValue, range: range) { editing in
+            isEditing = editing
+            if !editing, let draft {
+                self.draft = nil
+                if draft != value { commit(draft) }
             }
         }
+    }
+
+    private var sliderValue: Binding<Double> {
+        Binding(get: { draft ?? value }, set: { raw in
+            // Round without rendering a tick for each step.
+            let rounded = min(range.upperBound, max(range.lowerBound, (raw / step).rounded() * step))
+            if isEditing {
+                draft = rounded
+            } else if rounded != value {
+                commit(rounded)
+            }
+        })
     }
 }
 
@@ -273,7 +447,7 @@ struct ObjectInspector: View {
     }
 
     @ViewBuilder private var standard: some View {
-        Section(obj.typeLabel) {
+        Section {
             CommitTextField(label: "Name", value: obj.name ?? "") { v in update("Rename") { o in o = o.renamed(v.isEmpty ? nil : v) } }
         }
         switch obj {
@@ -420,10 +594,8 @@ struct ObjectInspector: View {
             LabeledContent("Species", value: def?.common ?? p.species)
             if let def { LabeledContent("Botanical", value: def.botanical) }
             if let def { LabeledContent("Mature size", value: "\(LengthFormat.format(def.height, units: units)) × \(LengthFormat.format(def.spread, units: units))") }
-            VStack(alignment: .leading) {
-                Text("Size: \(Int((p.scale * 100).rounded()))% of mature")
-                Slider(value: Binding(get: { p.scale }, set: { v in update("Change Size") { if case .plant(var x) = $0 { x.scale = v; $0 = .plant(x) } } }), in: 0.05...1.5)
-            }
+            InspectorSliderRow(title: "Size", valueText: "\(Int((p.scale * 100).rounded()))% of mature",
+                               value: Binding(get: { p.scale }, set: { v in update("Change Size") { if case .plant(var x) = $0 { x.scale = v; $0 = .plant(x) } } }), range: 0.05...1.5)
             Picker("Container", selection: Binding(get: { p.container }, set: { v in update("Change Container") { if case .plant(var x) = $0 { x.container = v; $0 = .plant(x) } } })) {
                 ForEach(Catalog.shared.containers) { Text($0.label).tag($0.id) }
             }
@@ -435,10 +607,8 @@ struct ObjectInspector: View {
         Section("Object") {
             LabeledContent("Object", value: def?.name ?? i.item)
             Stepper("Rotation \(Int((i.rotation * 180 / .pi).rounded()))°", value: Binding(get: { (i.rotation * 180 / .pi).rounded() }, set: { v in update("Rotate") { if case .item(var x) = $0 { x.rotation = v * .pi / 180; $0 = .item(x) } } }), in: -360...360, step: 15)
-            VStack(alignment: .leading) {
-                Text("Scale: \(Int((i.scale * 100).rounded()))%")
-                Slider(value: Binding(get: { i.scale }, set: { v in update("Change Scale") { if case .item(var x) = $0 { x.scale = v; $0 = .item(x) } } }), in: 0.25...3)
-            }
+            InspectorSliderRow(title: "Scale", valueText: "\(Int((i.scale * 100).rounded()))%",
+                               value: Binding(get: { i.scale }, set: { v in update("Change Scale") { if case .item(var x) = $0 { x.scale = v; $0 = .item(x) } } }), range: 0.25...3)
             ForEach(def?.colorSlots ?? [], id: \.key) { slot in
                 ColorPicker(slot.label, selection: Binding(get: { Color(nsColor: NSColor(hex: i.colors[slot.key] ?? slot.default)) }, set: { c in
                     update("Change Color") { if case .item(var x) = $0 { x.colors[slot.key] = NSColor(c).hexString; $0 = .item(x) } }
@@ -512,23 +682,40 @@ struct MaterialMenu: View {
     let onPick: (MatRef) -> Void
 
     var body: some View {
+        let name = Catalog.shared.material(ref.id)?.name ?? ref.id
         let cats = Dictionary(grouping: Catalog.shared.materials, by: \.category)
         LabeledContent(label) {
             Menu {
                 ForEach(cats.keys.sorted(), id: \.self) { cat in
                     Menu(cat.replacingOccurrences(of: "-", with: " ").capitalized) {
-                        ForEach(cats[cat] ?? []) { m in
-                            Button(m.name) { var r = ref; r.id = m.id; onPick(r) }
+                        ForEach(cats[cat] ?? []) { material in
+                            Button {
+                                var picked = ref
+                                picked.id = material.id
+                                onPick(picked)
+                            } label: {
+                                if material.id == ref.id {
+                                    Label(material.name, systemImage: "checkmark")
+                                } else {
+                                    Text(material.name)
+                                }
+                            }
                         }
                     }
                 }
             } label: {
                 HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: Palette.material(ref))).frame(width: 14, height: 14)
-                    Text(Catalog.shared.material(ref.id)?.name ?? ref.id).lineLimit(1)
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color(nsColor: Palette.material(ref)))
+                        .strokeBorder(.primary.opacity(0.18), lineWidth: 1)
+                        .frame(width: 14, height: 14)
+                        .accessibilityHidden(true)
+                    Text(name).lineLimit(1)
                 }
             }
-            .fixedSize()
+            .help(name)
+            .accessibilityLabel(label)
+            .accessibilityValue(name)
         }
     }
 }

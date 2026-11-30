@@ -8,41 +8,50 @@ import SwiftUI
 
 struct SceneView: View {
     let project: Project
-    let selection: String?
     let camera: OrbitCamera
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Reading the revision makes SwiftUI update the view when the camera moves.
         _ = camera.revision
         return SceneContainer(project: project, camera: camera)
-            .overlay(alignment: .topLeading) { CameraModeBar(camera: camera) }
-            .onAppear { camera.frame(project) }
+            .overlay(alignment: .bottomLeading) { cameraGuide }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { camera.updateViewport($0, project: project) }
             .onChange(of: project.id) { camera.frame(project) }
+    }
+
+    private var cameraGuide: some View {
+        ZStack(alignment: .bottomLeading) {
+            if camera.mode != .orbit {
+                Label(camera.mode.hint, systemImage: "keyboard")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.10)) }
+                    .id(camera.mode)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: camera.mode)
+        .padding(12)
+        .allowsHitTesting(false)
     }
 }
 
-/// Orbit, Walk and Fly switch over the 3D view, with key hints for the first-person modes.
-struct CameraModeBar: View {
+struct CameraModePicker: View {
     let camera: OrbitCamera
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Camera", selection: Binding(get: { camera.mode }, set: { camera.setMode($0) })) {
-                ForEach(CameraMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Orbit around the design, walk through it at eye level, or fly freely")
-            if camera.mode != .orbit {
-                Text(camera.mode.hint)
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-            }
+        Picker("Camera navigation", selection: Binding(get: { camera.mode }, set: { camera.setMode($0) })) {
+            ForEach(CameraMode.allCases) { Text($0.rawValue).tag($0) }
         }
-        .padding(10)
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .labelsHidden()
+        .fixedSize()
+        .help("Orbit around the design, walk through it at eye level, or fly freely")
     }
 }
 
@@ -52,6 +61,8 @@ struct SceneContainer: NSViewRepresentable {
 
     func makeNSView(context: Context) -> GroundworkARView {
         let v = GroundworkARView(frame: .zero)
+        v.setAccessibilityLabel("3D design viewport")
+        v.setAccessibilityHelp("Drag to orbit, Option-drag to pan, and pinch or scroll to zoom.")
         v.camera = camera
         return v
     }

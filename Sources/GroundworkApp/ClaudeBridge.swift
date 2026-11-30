@@ -195,9 +195,10 @@ struct ClaudeButton: View {
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(color).frame(width: 8, height: 8)
-                Text(label)
+                Text("Claude")
             }
         }
+        .accessibilityLabel(label)
         .help(help)
     }
 
