@@ -1,8 +1,10 @@
 // groundwork-mcp: the Claude connector for Groundwork Native.
 //
 // Claude Desktop or Claude Code starts this program and talks MCP (JSON-RPC 2.0, one message per
-// line) over stdin/stdout. The program also listens on ws://127.0.0.1:7521 for the Groundwork app,
-// which connects when the user clicks Connect to Claude. Each tool call is forwarded to the app,
+// line) over stdin/stdout. The program also listens on ws://127.0.0.1 for the Groundwork app,
+// which connects when the user clicks Connect to Claude. Claude can start several copies (for
+// example one for chat and one for Claude Code), so each takes the first free port from 7521 to
+// 7530, and the app connects to all of them. Each tool call is forwarded to the app,
 // which runs it on the open design and returns text and, for renders, an image.
 //
 // Only local, non-browser clients may connect: the listener is bound to 127.0.0.1 and refuses any
@@ -12,7 +14,9 @@ import AppKit
 import Foundation
 import Network
 
-let port = UInt16(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
+/// First port of the range the app watches; GROUNDWORK_NATIVE_PORT overrides it for testing.
+let basePort = UInt16(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
+let portCount: UInt16 = 10
 let bundleID = "app.groundwork.native"
 
 func log(_ s: String) {
@@ -41,7 +45,15 @@ final class Bridge: @unchecked Sendable {
 
     var isConnected: Bool { queue.sync { app != nil } }
 
-    func start() {
+    func start() { queue.async { self.listen(on: basePort) } }
+
+    /// Listens on `port`, moving to the next port in the range if another connector has it.
+    private func listen(on port: UInt16) {
+        guard port < basePort + portCount else {
+            listenError = "Couldn't listen on any port from \(basePort) to \(basePort + portCount - 1). Too many Groundwork connectors may be running."
+            log(listenError!)
+            return
+        }
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
         ws.maximumMessageSize = 64 * 1024 * 1024
@@ -51,17 +63,18 @@ final class Bridge: @unchecked Sendable {
             return NWProtocolWebSocket.Response(status: fromBrowser ? .reject : .accept, subprotocol: nil)
         }
         let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
         params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
         do {
             let l = try NWListener(using: params)
-            l.stateUpdateHandler = { [weak self] state in
+            l.stateUpdateHandler = { [weak self, weak l] state in
+                guard let self else { return }
                 switch state {
                 case .ready: log("waiting for Groundwork on ws://127.0.0.1:\(port)")
                 case .failed(let e):
-                    self?.listenError = "Couldn't listen on port \(port) (\(e)). Another Groundwork connector may already be running, for example in a second Claude app."
-                    log(self?.listenError ?? "")
+                    log("port \(port) unavailable (\(e)); trying the next one")
+                    l?.cancel()
+                    self.listen(on: port + 1)
                 default: break
                 }
             }
@@ -69,8 +82,7 @@ final class Bridge: @unchecked Sendable {
             l.start(queue: queue)
             listener = l
         } catch {
-            listenError = "Couldn't start the connector: \(error)"
-            log(listenError!)
+            listen(on: port + 1)
         }
     }
 

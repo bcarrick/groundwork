@@ -77,20 +77,36 @@ struct WindowReader: NSViewRepresentable {
 
 // MARK: - Connection to the connector
 
+/// Links the app to every running groundwork-mcp connector. Claude can start several (one per
+/// chat or Claude Code session); each listens on the first free port from 7521 to 7530, and the
+/// app keeps a link to each one, so tool calls from any of them run here.
 @MainActor
 @Observable
 final class ClaudeBridge {
     static let shared = ClaudeBridge()
-    static let port = Int(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
+    static let basePort = Int(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
+    static let ports = basePort..<(basePort + 10)
 
     enum Status { case off, connecting, connected }
 
     private(set) var enabled = UserDefaults.standard.bool(forKey: "claudeBridgeEnabled")
-    private(set) var status: Status = .off
+    /// Ports with a connected connector.
+    private(set) var connectedPorts: Set<Int> = []
     private(set) var lastTool: String?
     private(set) var calls = 0
 
-    @ObservationIgnored private var task: URLSessionWebSocketTask?
+    var status: Status { !enabled ? .off : connectedPorts.isEmpty ? .connecting : .connected }
+
+    @ObservationIgnored private var tasks: [Int: URLSessionWebSocketTask] = [:]
+    /// Own session: the shared one allows only a few connections per host, which made links to
+    /// later ports wait behind failing attempts on empty ones.
+    @ObservationIgnored private let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpMaximumConnectionsPerHost = 32
+        c.timeoutIntervalForRequest = 4
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
     @ObservationIgnored private var generation = 0
 
     private init() {}
@@ -106,36 +122,41 @@ final class ClaudeBridge {
 
     private func disconnect() {
         generation += 1
-        task?.cancel(with: .goingAway, reason: nil)
-        task = nil
-        status = .off
+        for t in tasks.values { t.cancel(with: .goingAway, reason: nil) }
+        tasks = [:]
+        connectedPorts = []
     }
 
     private func connect() {
-        generation += 1
+        disconnect()
         let gen = generation
-        task?.cancel()
-        status = .connecting
-        let t = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(Self.port)")!)
+        for port in Self.ports { link(port, gen) }
+    }
+
+    /// Keeps one port linked: connects, serves calls until the connector goes away, then retries.
+    private func link(_ port: Int, _ gen: Int) {
+        guard gen == generation, enabled else { return }
+        let t = session.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
         t.maximumMessageSize = 64 * 1024 * 1024
-        task = t
+        tasks[port] = t
         t.resume()
         Task {
             do {
                 let hello: [String: Any] = ["type": "hello", "app": "groundwork-native", "project": EditorRegistry.shared.current?.project().name ?? ""]
                 try await t.send(.string(String(decoding: try JSONSerialization.data(withJSONObject: hello), as: UTF8.self)))
                 guard gen == generation else { return }
-                status = .connected
+                connectedPorts.insert(port)
                 while gen == generation {
                     let msg = try await t.receive()
                     if case .string(let s) = msg { handle(s, on: t) }
                 }
             } catch {
+                connectedPorts.remove(port)
+                t.cancel()
                 guard gen == generation else { return }
-                status = .connecting
-                // The connector isn't running yet (Claude starts it). Try again shortly.
+                // No connector on this port yet (Claude starts them). Try again shortly.
                 try? await Task.sleep(for: .seconds(2.5))
-                if gen == generation, enabled { connect() }
+                link(port, gen)
             }
         }
     }
@@ -198,7 +219,7 @@ struct ClaudeButton: View {
 
     private var help: String {
         switch bridge.status {
-        case .connected: "Claude can design in the frontmost project. \(bridge.calls) actions so far. Click to disconnect."
+        case .connected: "Claude can design in the frontmost project (\(bridge.connectedPorts.count) Claude \(bridge.connectedPorts.count == 1 ? "session" : "sessions") connected). \(bridge.calls) actions so far. Click to disconnect."
         case .connecting: "Waiting for the Groundwork connector. Open a chat in Claude Desktop with the Groundwork Native connector enabled. Click to stop."
         case .off: "Let Claude Desktop or Claude Code design in this app through the Groundwork Native connector."
         }
