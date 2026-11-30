@@ -2,7 +2,7 @@
 
 A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It opens and saves the same `.groundwork.json` project files as the web version.
 
-Phases 1, 1b and 2 are done: the core design loop, Claude support, and 3D fidelity (terrain, materials, plants, objects, roofs, lighting). See [ROADMAP.md](ROADMAP.md). See [ROADMAP.md](ROADMAP.md) for decisions, architecture and what's done.
+Groundwork Native supports the full design workflow and connects to ChatGPT, Claude Desktop, and Claude Code. See [ROADMAP.md](ROADMAP.md) for architecture and project history.
 
 ## Build and run
 
@@ -66,25 +66,66 @@ It finds the Developer ID certificate, builds with the hardened runtime, makes a
 - Load Lot from Address: aerial imagery, terrain elevation and building footprints for a real property (the address is sent to OpenStreetMap)
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 
+## Design with ChatGPT
+
+Connect Groundwork to ChatGPT through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). ChatGPT can inspect the project you share, search the catalog, report quantities, and request plan and 3D images. With write access it can also edit that project. Edits appear in Groundwork's undo history and use the existing project file format.
+
+### Set up once
+
+You need a ChatGPT workspace that allows custom MCP servers, a private tunnel associated with that workspace, and a tunnel runtime key with **Tunnels Read + Use**. Whoever creates the tunnel needs **Tunnels Read + Manage**. Full read and write access is available on eligible Business, Enterprise, and Edu workspaces. Pro custom servers have read and fetch access. [ChatGPT workspace requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
+1. Install [OpenAI's tunnel client](https://github.com/openai/tunnel-client#install-with-homebrew) on the Mac running Groundwork. Create or select a private tunnel in [OpenAI Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels) and associate it with your ChatGPT workspace.
+2. In Groundwork, open **Assistants → ChatGPT…**. **Copy Tunnel Setup Command** uses the installed app's helper path. The example below assumes the app is in Applications and Terminal is using zsh.
+
+   ```zsh
+   read -r 'CONTROL_PLANE_TUNNEL_ID?Tunnel ID: '
+   read -rs 'CONTROL_PLANE_API_KEY?Tunnel runtime key: '
+   printf '\n'
+   export CONTROL_PLANE_API_KEY
+
+   groundwork_helper='/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp'
+   tunnel-client init --sample sample_mcp_stdio_local --profile groundwork \
+     --tunnel-id "$CONTROL_PLANE_TUNNEL_ID" \
+     --mcp-command "'$groundwork_helper' --client chatgpt"
+   tunnel-client doctor --profile groundwork --explain
+   tunnel-client run --profile groundwork
+   ```
+
+3. While the tunnel is running, open [ChatGPT Plugins](https://chatgpt.com/plugins) on the web. Select **+ → Add custom MCP server**. Name it **Groundwork Native**, choose **Tunnel**, and select your private tunnel. For this local stdio setup select **No authentication** for the server connection. The tunnel runtime uses its OpenAI key. Create and install the plugin for your use. [ChatGPT custom MCP setup](https://developers.openai.com/api/docs/guides/custom-mcp-server)
+
+On later sessions, load the runtime key into `CONTROL_PLANE_API_KEY` in the current terminal and run `tunnel-client run --profile groundwork`.
+
+### Share and verify a project
+
+1. Open a project in Groundwork and select **Assistants → ChatGPT… → Share This Project**. ChatGPT stays on that project while you work in other windows. If you ask ChatGPT to create a project, sharing moves to the new project.
+2. Start a chat, mention **@Groundwork Native**, and ask “Summarize the current site and show me the plan.” Check the project name and plan image. On a disposable project with write access, ask it to add a small patio, then undo the edit in Groundwork.
+3. Select **Stop Sharing** or close the shared project to end Groundwork's session. Keep one tunnel client running per tunnel ID while you use ChatGPT. Stop it with Control-C when you're done.
+
+The helper runs over stdio and Groundwork communicates with it over loopback. The private tunnel reaches OpenAI over an outbound connection. For local troubleshooting, the [tunnel client's development proxy](https://github.com/openai/tunnel-client/blob/master/docs/development.md#mcp-tunnel-proxy-test-patterns) can verify the helper with `tunnel-client dev proxy --mcp-command "'$groundwork_helper' --client chatgpt" --print-json`. A successful local test verifies the connector independently of ChatGPT workspace access.
+
+### Use Codex locally in the ChatGPT desktop app
+
+For a local Codex chat, add a server under **Settings → MCP servers → Add server** and choose **STDIO**. Name it `groundwork-native`, set the command to `/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp`, and add `--client` and `chatgpt` as two arguments. Save and restart when prompted. Share a project in Groundwork, then use `/mcp` to check the connection in a new local Codex chat. Hosted ChatGPT Chat and Work use the private tunnel setup above. [Local MCP settings](https://learn.chatgpt.com/docs/extend/mcp)
+
 ## Design with Claude
 
 Groundwork Native includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version plus `export_ar`, which saves a USDZ for AR Quick Look or a GLB.
 
 1. Choose **Groundwork Native > Add Connector to Claude Desktop**, then restart Claude Desktop. (For Claude Code: `claude mcp add groundwork-native -- "/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp"`.)
-2. Open or create a project and click **Connect to Claude** in the toolbar. The dot turns green once Claude's connector is running. Groundwork remembers this, so it reconnects next time.
+2. Open or create a project and choose **Assistants → Connect Claude** in the toolbar. The Assistants button shows connection status. Groundwork remembers the Claude setting and reconnects next time.
 3. Ask Claude to design. If Groundwork is closed, the connector opens it.
 
 Claude works on the project window it opened with new_project, or otherwise the frontmost project window. Each change is one undo step named after the tool (for example "Claude: Add Object").
 
-The connector listens only on your Mac (127.0.0.1, port 7521) and refuses connections from web pages. Set `GROUNDWORK_NATIVE_PORT` for both the app and the connector to use another port.
+Both connectors listen only on your Mac (127.0.0.1) and reject browser connections. Claude uses ports 7521–7530 and ChatGPT uses 7531–7540. For local testing, set `GROUNDWORK_NATIVE_PORT` on both the app and helper to shift the starting port for both ranges.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `Sources/GroundworkCore` | Model, geometry, catalogs, units, Claude tool logic. No UI; unit tested |
-| `Sources/GroundworkApp` | SwiftUI app: documents, plan canvas (AppKit), RealityKit scene, inspector, renderers, Claude bridge |
-| `Sources/GroundworkConnector` | `groundwork-mcp`, the MCP server Claude starts; bundled in the app's Helpers folder |
+| `Sources/GroundworkCore` | Model, geometry, catalogs, units, and shared assistant tools |
+| `Sources/GroundworkApp` | SwiftUI documents, plan canvas, RealityKit scene, inspector, renderers, and assistant bridge |
+| `Sources/GroundworkConnector` | `groundwork-mcp`, the stdio server bundled in the app's Helpers folder |
 | `Tests/GroundworkCoreTests` | Tests, including a lossless round trip of a web project |
 | `App/Info.plist` | App bundle settings |
 | `scripts/` | Build script and icon generator |

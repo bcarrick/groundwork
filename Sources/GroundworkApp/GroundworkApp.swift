@@ -6,7 +6,7 @@ import SwiftUI
 @main
 struct GroundworkApp: App {
     init() {
-        MainActor.assumeIsolated { ClaudeBridge.shared.start() }
+        MainActor.assumeIsolated { AssistantBridge.claude.start() }
     }
 
     var body: some Scene {

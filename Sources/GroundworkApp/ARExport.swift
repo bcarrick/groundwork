@@ -69,6 +69,7 @@ enum ARExport {
     static func write(_ project: Project, to url: URL, options: ARExportOptions = .init(), format: ModelFormat = .usdz) async throws -> Int {
         let e = entity(project, options: options)
         let scene = await USDExtractor().scene(from: e, name: project.name.isEmpty ? "Design" : project.name)
+        try Task.checkCancellation()
         let data = format == .usdz ? USDZ.package(scene) : GLB.package(scene)
         try data.write(to: url, options: .atomic)
         return data.count

@@ -1,11 +1,8 @@
-// groundwork-mcp: the Claude connector for Groundwork Native.
+// groundwork-mcp: the stdio MCP connector for Groundwork Native.
 //
-// Claude Desktop or Claude Code starts this program and talks MCP (JSON-RPC 2.0, one message per
-// line) over stdin/stdout. The program also listens on ws://127.0.0.1 for the Groundwork app,
-// which connects when the user clicks Connect to Claude. Claude can start several copies (for
-// example one for chat and one for Claude Code), so each takes the first free port from 7521 to
-// 7530, and the app connects to all of them. Each tool call is forwarded to the app,
-// which runs it on the open design and returns text and, for renders, an image.
+// Claude Desktop, Claude Code, or OpenAI's Secure MCP Tunnel starts this program and exchanges
+// newline-delimited JSON-RPC over stdin/stdout. Tool calls reach the app over a loopback
+// WebSocket. Each client uses a separate bank of ports so the app can grant access independently.
 //
 // Only local, non-browser clients may connect: the listener is bound to 127.0.0.1 and refuses any
 // WebSocket handshake that carries an Origin header (browsers always send one).
@@ -14,10 +11,46 @@ import AppKit
 import Foundation
 import Network
 
-/// First port of the range the app watches; GROUNDWORK_NATIVE_PORT overrides it for testing.
-let basePort = UInt16(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
-let portCount: UInt16 = 10
 let bundleID = "app.groundwork.native"
+private let portsPerClient = 10
+
+enum ConnectorClient: String {
+    case claude, chatgpt
+
+    var name: String { self == .chatgpt ? "ChatGPT" : "Claude" }
+    var portOffset: Int { self == .chatgpt ? portsPerClient : 0 }
+    var connectInstructions: String {
+        switch self {
+        case .claude: "In Groundwork, choose Assistants > Connect Claude."
+        case .chatgpt: "Open the project you want to use, then choose Assistants > ChatGPT… > Share This Project in Groundwork."
+        }
+    }
+}
+
+func selectedClient(_ arguments: [String]) -> ConnectorClient {
+    if arguments.isEmpty { return .claude }
+    if arguments.count == 2, arguments[0] == "--client", let client = ConnectorClient(rawValue: arguments[1]) {
+        return client
+    }
+    log("Usage: groundwork-mcp [--client claude|chatgpt]")
+    exit(arguments == ["--help"] || arguments == ["-h"] ? 0 : 64)
+}
+
+let client = selectedClient(Array(CommandLine.arguments.dropFirst()))
+
+private func configuredBasePort() -> Int {
+    let defaultPort = 7521
+    let highestBase = Int(UInt16.max) - (2 * portsPerClient - 1)
+    guard let value = ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] else { return defaultPort }
+    guard let port = Int(value), (1...highestBase).contains(port) else {
+        log("GROUNDWORK_NATIVE_PORT must be a port from 1 to \(highestBase). Using \(defaultPort).")
+        return defaultPort
+    }
+    return port
+}
+
+private let firstPort = configuredBasePort() + client.portOffset
+private let ports = firstPort..<(firstPort + portsPerClient)
 
 func log(_ s: String) {
     FileHandle.standardError.write(Data("[groundwork-mcp] \(s)\n".utf8))
@@ -26,8 +59,13 @@ func log(_ s: String) {
 // MARK: - stdout (MCP messages only)
 
 let stdoutQueue = DispatchQueue(label: "stdout")
-func send(_ obj: [String: Any]) {
-    guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
+func send(_ obj: [String: Any], oversizedResponse: [String: Any]? = nil) {
+    guard var data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
+    // Leave room for the hosted tunnel's envelope around the 10 MiB response.
+    if client == .chatgpt, data.count > 8 * 1024 * 1024, let oversizedResponse,
+       let fallback = try? JSONSerialization.data(withJSONObject: oversizedResponse, options: [.withoutEscapingSlashes]) {
+        data = fallback
+    }
     stdoutQueue.sync {
         FileHandle.standardOutput.write(data)
         FileHandle.standardOutput.write(Data("\n".utf8))
@@ -41,17 +79,19 @@ final class Bridge: @unchecked Sendable {
     private var listener: NWListener?
     private var app: NWConnection?
     private var pending: [String: (Result<[String: Any], Error>) -> Void] = [:]
-    private(set) var listenError: String?
+    private var listenerError: String?
 
     var isConnected: Bool { queue.sync { app != nil } }
+    var listenError: String? { queue.sync { listenerError } }
 
-    func start() { queue.async { self.listen(on: basePort) } }
+    func start() { queue.async { self.listen(on: ports.lowerBound) } }
 
     /// Listens on `port`, moving to the next port in the range if another connector has it.
-    private func listen(on port: UInt16) {
-        guard port < basePort + portCount else {
-            listenError = "Couldn't listen on any port from \(basePort) to \(basePort + portCount - 1). Too many Groundwork connectors may be running."
-            log(listenError!)
+    private func listen(on port: Int) {
+        guard ports.contains(port) else {
+            let error = "Couldn't find a free local port from \(ports.lowerBound) to \(ports.upperBound - 1) for \(client.name)."
+            listenerError = error
+            log(error)
             return
         }
         let ws = NWProtocolWebSocket.Options()
@@ -63,7 +103,7 @@ final class Bridge: @unchecked Sendable {
             return NWProtocolWebSocket.Response(status: fromBrowser ? .reject : .accept, subprotocol: nil)
         }
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(port))!)
         params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
         do {
             let l = try NWListener(using: params)
@@ -115,8 +155,6 @@ final class Bridge: @unchecked Sendable {
                 if msg["type"] as? String == "result", let id = msg["id"] as? String, let done = self.pending.removeValue(forKey: id) {
                     if msg["ok"] as? Bool == true { done(.success(msg["result"] as? [String: Any] ?? [:])) }
                     else { done(.failure(ToolFailure(msg["error"] as? String ?? "The tool failed in Groundwork."))) }
-                } else if msg["type"] as? String == "hello" {
-                    log("app hello: \(msg["project"] as? String ?? "no project")")
                 }
             }
             if error == nil, self.app === c { self.receive(c) }
@@ -125,27 +163,34 @@ final class Bridge: @unchecked Sendable {
 
     /// Sends a tool call to the app and waits for its result.
     func call(_ tool: String, _ args: Any, timeout: TimeInterval) async throws -> [String: Any] {
-        try await withCheckedThrowingContinuation { cont in
-            queue.async {
-                guard let c = self.app else { cont.resume(throwing: ToolFailure("Groundwork isn't connected.")); return }
-                let id = UUID().uuidString
-                var finished = false
-                let done: (Result<[String: Any], Error>) -> Void = { r in
-                    guard !finished else { return }
-                    finished = true
-                    cont.resume(with: r)
-                }
-                self.pending[id] = done
-                self.queue.asyncAfter(deadline: .now() + timeout) {
-                    if self.pending.removeValue(forKey: id) != nil {
-                        done(.failure(ToolFailure("Groundwork didn't answer \(tool) within \(Int(timeout)) seconds.")))
+        let id = UUID().uuidString
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                queue.async {
+                    guard let c = self.app else {
+                        cont.resume(throwing: ToolFailure("Groundwork disconnected. \(client.connectInstructions)"))
+                        return
                     }
+                    let payload: [String: Any] = ["type": "call", "id": id, "tool": tool, "args": args]
+                    guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
+                        cont.resume(throwing: ToolFailure("The tool arguments could not be read."))
+                        return
+                    }
+                    self.pending[id] = { cont.resume(with: $0) }
+                    self.queue.asyncAfter(deadline: .now() + timeout) {
+                        self.pending.removeValue(forKey: id)?(.failure(ToolFailure("Groundwork didn't answer \(tool) within \(Int(timeout)) seconds.")))
+                    }
+                    let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+                    let ctx = NWConnection.ContentContext(identifier: "call", metadata: [meta])
+                    c.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { error in
+                        if let error { self.pending.removeValue(forKey: id)?(.failure(error)) }
+                    })
                 }
-                let payload: [String: Any] = ["type": "call", "id": id, "tool": tool, "args": args]
-                guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-                let meta = NWProtocolWebSocket.Metadata(opcode: .text)
-                let ctx = NWConnection.ContentContext(identifier: "call", metadata: [meta])
-                c.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in })
+            }
+        } onCancel: {
+            self.queue.async {
+                self.pending.removeValue(forKey: id)?(.failure(CancellationError()))
             }
         }
     }
@@ -172,93 +217,43 @@ func containingApp() -> URL? {
 func ensureConnected() async throws {
     if bridge.isConnected { return }
     if let err = bridge.listenError { throw ToolFailure(err) }
-    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    let installedApp = containingApp() ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    let installedBundleID = installedApp.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? bundleID
+    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: installedBundleID).isEmpty
     if !running {
         log("launching Groundwork")
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        if let app = containingApp() {
+        if let app = installedApp {
             _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: config)
-        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
         } else {
             throw ToolFailure("Groundwork Native isn't installed. Ask the user to install it in the Applications folder.")
         }
     }
-    // If the user turned Connect to Claude on before, the app reconnects by itself within a few seconds.
+    // Give the app time to resume a previously authorized local connection.
     for _ in 0..<(running ? 12 : 60) {
         if bridge.isConnected { return }
         try await Task.sleep(for: .milliseconds(250))
     }
-    throw ToolFailure(running
-        ? "Groundwork is open but not connected. Ask the user to click Connect to Claude in the Groundwork toolbar, then try again."
-        : "Groundwork has been opened. Ask the user to open or create a project and click Connect to Claude in the toolbar, then try again.")
-}
-
-// MARK: - MCP
-
-let schemas = try! JSONSerialization.jsonObject(with: Data(toolSchemasJSON.utf8)) as! [String: Any]
-let tools = schemas["tools"] as! [[String: Any]]
-let instructions = schemas["instructions"] as! String
-let slowTools: Set<String> = ["render_3d", "render_plan", "new_project"]
-
-func handle(_ msg: [String: Any]) async {
-    let id = msg["id"]
-    let method = msg["method"] as? String ?? ""
-    let params = msg["params"] as? [String: Any] ?? [:]
-    func reply(_ result: [String: Any]) { if let id { send(["jsonrpc": "2.0", "id": id, "result": result]) } }
-    func fail(_ code: Int, _ message: String) { if let id { send(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]) } }
-
-    switch method {
-    case "initialize":
-        let version = params["protocolVersion"] as? String ?? "2025-06-18"
-        reply([
-            "protocolVersion": version,
-            "capabilities": ["tools": ["listChanged": false]],
-            "serverInfo": ["name": "groundwork-native", "title": "Groundwork Native", "version": "0.1.0"],
-            "instructions": instructions,
-        ])
-    case "ping":
-        reply([:])
-    case "tools/list":
-        reply(["tools": tools])
-    case "tools/call":
-        let name = params["name"] as? String ?? ""
-        let args = params["arguments"] ?? [String: Any]()
-        guard tools.contains(where: { $0["name"] as? String == name }) else { fail(-32602, "Unknown tool \(name)"); return }
-        do {
-            try await ensureConnected()
-            let result = try await bridge.call(name, args, timeout: slowTools.contains(name) ? 120 : 60)
-            var content: [[String: Any]] = [["type": "text", "text": result["text"] as? String ?? ""]]
-            if let image = result["image"] as? [String: Any], let data = image["data"] as? String {
-                content.append(["type": "image", "data": data, "mimeType": image["mimeType"] as? String ?? "image/jpeg"])
-            }
-            reply(["content": content])
-        } catch {
-            reply(["content": [["type": "text", "text": "Error: \(error.localizedDescription)"]], "isError": true])
-        }
-    default:
-        if method.hasPrefix("notifications/") { return }
-        fail(-32601, "Method not found: \(method)")
-    }
+    let status = running ? "Groundwork is open but not connected to \(client.name)." : "Groundwork has been opened."
+    throw ToolFailure("\(status) Ask the user to connect, then try again. \(client.connectInstructions)")
 }
 
 bridge.start()
-log("MCP server ready (stdio)")
+log("MCP server ready (stdio, \(client.name))")
 
 Task {
-    var inFlight: [Task<Void, Never>] = []
+    let requests = MCPRequests()
     do {
         for try await line in FileHandle.standardInput.bytes.lines {
             guard !line.isEmpty, let data = line.data(using: .utf8),
                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            inFlight.append(Task { await handle(msg) })
+            await requests.receive(msg)
         }
     } catch {
         log("stdin error: \(error)")
     }
-    // Claude closed the connection: finish answering, then quit.
-    for t in inFlight { await t.value }
+    await requests.finish()
     exit(0)
 }
 

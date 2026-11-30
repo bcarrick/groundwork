@@ -10,6 +10,7 @@ struct EditorView: View {
     @State private var model = EditorModel()
     @State private var showInspector = true
     @State private var handle = EditorHandle()
+    @State private var showChatGPT = false
     @State private var showData = false
     @State private var showPhoto = false
     @State private var showVideo = false
@@ -47,7 +48,7 @@ struct EditorView: View {
                 .help("Switch between the site plan, split view, and 3D preview")
             }
             ToolbarItem(placement: .navigation) {
-                ClaudeButton()
+                AssistantsButton { showChatGPT = true }
             }
             ToolbarItem {
                 PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo, showAR: $showAR)
@@ -69,6 +70,7 @@ struct EditorView: View {
         .tint(GroundworkStyle.accent)
         .accentColor(GroundworkStyle.accent)
         .navigationTitle(project.name)
+        .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
@@ -97,7 +99,7 @@ struct EditorView: View {
         .onChange(of: undoManager) { connectHandle() }
     }
 
-    /// Lets Claude's tools read and edit this window's project.
+    /// Exposes this project to the assistant bridge when authorized.
     private func connectHandle() {
         let doc = $document
         let um = undoManager

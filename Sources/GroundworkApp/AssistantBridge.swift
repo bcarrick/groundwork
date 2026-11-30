@@ -1,5 +1,4 @@
-// Claude integration on the app side: tracks the open project windows, connects to the bundled
-// groundwork-mcp connector, and runs Claude's tool calls on the frontmost project.
+// Tracks open project windows and forwards local connector requests to the editor.
 
 import AppKit
 import GroundworkCore
@@ -7,7 +6,7 @@ import SwiftUI
 
 // MARK: - Open editors
 
-/// What a project window exposes to Claude's tools.
+/// What a project window exposes to assistant tools.
 @MainActor
 final class EditorHandle {
     var project: () -> Project = { .new() }
@@ -77,27 +76,45 @@ struct WindowReader: NSViewRepresentable {
 
 // MARK: - Connection to the connector
 
-/// Links the app to every running groundwork-mcp connector. Claude can start several (one per
-/// chat or Claude Code session); each listens on the first free port from 7521 to 7530, and the
-/// app keeps a link to each one, so tool calls from any of them run here.
+enum AssistantClient {
+    case claude
+    case chatGPT
+
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .chatGPT: "ChatGPT"
+        }
+    }
+
+    var portOffset: Int { self == .claude ? 0 : 10 }
+}
+
 @MainActor
 @Observable
-final class ClaudeBridge {
-    static let shared = ClaudeBridge()
-    static let basePort = Int(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? "") ?? 7521
-    static let ports = basePort..<(basePort + 10)
+final class AssistantBridge {
+    static let claude = AssistantBridge(.claude)
+    static let chatGPT = AssistantBridge(.chatGPT)
+    private static let basePort = {
+        guard let port = Int(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? ""),
+              (1...65516).contains(port) else { return 7521 }
+        return port
+    }()
 
     enum Status { case off, connecting, connected }
 
-    private(set) var enabled = UserDefaults.standard.bool(forKey: "claudeBridgeEnabled")
+    private let client: AssistantClient
+    private(set) var enabled: Bool
     /// Ports with a connected connector.
     private(set) var connectedPorts: Set<Int> = []
     private(set) var lastTool: String?
-    private(set) var calls = 0
 
     var status: Status { !enabled ? .off : connectedPorts.isEmpty ? .connecting : .connected }
+    var sharedProjectName: String? { enabled ? sharedEditor?.project().name : nil }
 
+    private var sharedEditor: EditorHandle?
     @ObservationIgnored private var tasks: [Int: URLSessionWebSocketTask] = [:]
+    @ObservationIgnored private var callsInFlight: [UUID: Task<Void, Never>] = [:]
     /// Own session: the shared one allows only a few connections per host, which made links to
     /// later ports wait behind failing attempts on empty ones.
     @ObservationIgnored private let session: URLSession = {
@@ -109,28 +126,62 @@ final class ClaudeBridge {
     }()
     @ObservationIgnored private var generation = 0
 
-    private init() {}
+    private init(_ client: AssistantClient) {
+        self.client = client
+        enabled = client == .claude && UserDefaults.standard.bool(forKey: "claudeBridgeEnabled")
+        if client == .chatGPT {
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+                let window = note.object as? NSWindow
+                MainActor.assumeIsolated {
+                    guard let self, let window, self.sharedEditor?.window === window else { return }
+                    self.stopSharing()
+                }
+            }
+        }
+    }
 
     /// Called at launch: reconnects if the user turned the connection on before.
     func start() { if enabled { connect() } }
 
-    func setEnabled(_ on: Bool) {
+    func setClaudeEnabled(_ on: Bool) {
+        guard client == .claude else { return }
         enabled = on
         UserDefaults.standard.set(on, forKey: "claudeBridgeEnabled")
         if on { connect() } else { disconnect() }
+    }
+
+    func isSharing(_ editor: EditorHandle) -> Bool { sharedEditor === editor }
+
+    func share(_ editor: EditorHandle) {
+        guard client == .chatGPT, editor.window != nil, !isSharing(editor) else { return }
+        sharedEditor = editor
+        enabled = true
+        lastTool = nil
+        connect()
+    }
+
+    func stopSharing() {
+        guard client == .chatGPT else { return }
+        enabled = false
+        sharedEditor = nil
+        lastTool = nil
+        disconnect()
     }
 
     private func disconnect() {
         generation += 1
         for t in tasks.values { t.cancel(with: .goingAway, reason: nil) }
         tasks = [:]
+        for task in callsInFlight.values { task.cancel() }
+        callsInFlight = [:]
         connectedPorts = []
     }
 
     private func connect() {
         disconnect()
         let gen = generation
-        for port in Self.ports { link(port, gen) }
+        let first = Self.basePort + client.portOffset
+        for port in first..<(first + 10) { link(port, gen) }
     }
 
     /// Keeps one port linked: connects, serves calls until the connector goes away, then retries.
@@ -142,34 +193,38 @@ final class ClaudeBridge {
         t.resume()
         Task {
             do {
-                let hello: [String: Any] = ["type": "hello", "app": "groundwork-native", "project": EditorRegistry.shared.current?.project().name ?? ""]
+                let hello: [String: Any] = ["type": "hello", "app": "groundwork-native"]
                 try await t.send(.string(String(decoding: try JSONSerialization.data(withJSONObject: hello), as: UTF8.self)))
                 guard gen == generation else { return }
                 connectedPorts.insert(port)
                 while gen == generation {
                     let msg = try await t.receive()
-                    if case .string(let s) = msg { handle(s, on: t) }
+                    if case .string(let s) = msg { handle(s, on: t, generation: gen) }
                 }
             } catch {
-                connectedPorts.remove(port)
                 t.cancel()
                 guard gen == generation else { return }
-                // No connector on this port yet (Claude starts them). Try again shortly.
+                connectedPorts.remove(port)
                 try? await Task.sleep(for: .seconds(2.5))
                 link(port, gen)
             }
         }
     }
 
-    private func handle(_ text: String, on t: URLSessionWebSocketTask) {
-        guard let msg = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), msg["type"]?.stringValue == "call",
+    private func handle(_ text: String, on t: URLSessionWebSocketTask, generation gen: Int) {
+        guard enabled, gen == generation,
+              let msg = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), msg["type"]?.stringValue == "call",
               let id = msg["id"]?.stringValue, let tool = msg["tool"]?.stringValue else { return }
         lastTool = tool
-        calls += 1
-        Task {
+        let request = UUID()
+        callsInFlight[request] = Task {
+            defer { callsInFlight.removeValue(forKey: request) }
             var reply: [String: Any] = ["type": "result", "id": id]
             do {
-                let r = try await AgentHost.run(tool, args: msg["args"] ?? .object([:]))
+                try Task.checkCancellation()
+                let r = try await AgentHost.run(tool, args: msg["args"] ?? .object([:]), client: client, sharedEditor: sharedEditor) { editor in
+                    if gen == self.generation { self.sharedEditor = editor }
+                }
                 var result: [String: Any] = ["text": r.text]
                 if let img = r.image { result["image"] = ["data": img.base64EncodedString(), "mimeType": r.imageMime] }
                 reply["ok"] = true
@@ -178,51 +233,9 @@ final class ClaudeBridge {
                 reply["ok"] = false
                 reply["error"] = error.localizedDescription
             }
-            if let data = try? JSONSerialization.data(withJSONObject: reply) {
+            if enabled, gen == generation, let data = try? JSONSerialization.data(withJSONObject: reply) {
                 try? await t.send(.string(String(decoding: data, as: UTF8.self)))
             }
-        }
-    }
-}
-
-/// Toolbar control: Connect to Claude, with a status dot.
-struct ClaudeButton: View {
-    @State private var bridge = ClaudeBridge.shared
-
-    var body: some View {
-        Button {
-            bridge.setEnabled(!bridge.enabled)
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text("Claude")
-            }
-        }
-        .accessibilityLabel(label)
-        .help(help)
-    }
-
-    private var color: Color {
-        switch bridge.status {
-        case .connected: .green
-        case .connecting: .orange
-        case .off: .gray
-        }
-    }
-
-    private var label: String {
-        switch bridge.status {
-        case .connected: bridge.lastTool.map { "Claude: \($0.replacingOccurrences(of: "_", with: " "))" } ?? "Connected to Claude"
-        case .connecting: "Waiting for Claude…"
-        case .off: "Connect to Claude"
-        }
-    }
-
-    private var help: String {
-        switch bridge.status {
-        case .connected: "Claude can design in the frontmost project (\(bridge.connectedPorts.count) Claude \(bridge.connectedPorts.count == 1 ? "session" : "sessions") connected). \(bridge.calls) actions so far. Click to disconnect."
-        case .connecting: "Waiting for the Groundwork connector. Open a chat in Claude Desktop with the Groundwork Native connector enabled. Click to stop."
-        case .off: "Let Claude Desktop or Claude Code design in this app through the Groundwork Native connector."
         }
     }
 }
@@ -259,7 +272,7 @@ enum ClaudeDesktopSetup {
             try out.write(to: configURL, options: .atomic)
             let done = NSAlert()
             done.messageText = "Connector added"
-            done.informativeText = "Restart Claude Desktop. Then click Connect to Claude in Groundwork and ask Claude to design."
+            done.informativeText = "Restart Claude Desktop. In Groundwork, open Assistants and choose Connect Claude."
             done.runModal()
         } catch {
             NSAlert(error: error).runModal()

@@ -1,4 +1,4 @@
-// Runs Claude's tool calls. Design edits go through GroundworkCore's AgentTools as one undoable
+// Runs assistant tool calls. Design edits go through GroundworkCore's AgentTools as one undoable
 // step; rendering, new windows, saving and undo are handled here.
 
 import AppKit
@@ -6,15 +6,19 @@ import GroundworkCore
 
 @MainActor
 enum AgentHost {
-    static func run(_ tool: String, args: JSONValue) async throws -> AgentResult {
-        let a = args.objectValue ?? [:]
-        switch tool {
-        case "new_project":
-            return try await newProject(a)
-        default:
-            break
+    private static var openingProject = false
+
+    static func run(_ tool: String, args: JSONValue, client: AssistantClient, sharedEditor: EditorHandle?,
+                    didCreateProject: (EditorHandle) -> Void) async throws -> AgentResult {
+        try Task.checkCancellation()
+        if client == .chatGPT && sharedEditor?.window == nil {
+            throw ToolError("Open Assistants > ChatGPT in Groundwork and choose Share This Project.")
         }
-        guard let editor = EditorRegistry.shared.current else {
+        let a = args.objectValue ?? [:]
+        if tool == "new_project" {
+            return try await newProject(a, client: client, didCreateProject: didCreateProject)
+        }
+        guard let editor = client == .chatGPT ? sharedEditor : EditorRegistry.shared.current else {
             throw ToolError("No project is open. Call new_project first (template \"empty\" or \"sample\").")
         }
         switch tool {
@@ -22,7 +26,7 @@ enum AgentHost {
         case "render_3d": return try await render3D(editor.project(), a)
         case "save_project": return try save(editor)
         case "export_ar": return try await exportAR(editor, a)
-        case "load_lot_from_address": return try await loadLot(editor, a)
+        case "load_lot_from_address": return try await loadLot(editor, a, client: client)
         case "undo":
             let n = max(1, min(20, Int(a["steps"]?.doubleValue ?? 1)))
             var done = 0
@@ -34,7 +38,8 @@ enum AgentHost {
             var p = before
             let result = try AgentTools.run(tool, args: args, project: &p)
             if p != before {
-                editor.apply("Claude: " + tool.split(separator: "_").map { $0.capitalized }.joined(separator: " ")) { $0 = p }
+                let action = tool.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+                editor.apply("\(client.name): \(action)") { $0 = p }
             }
             return result
         }
@@ -42,7 +47,11 @@ enum AgentHost {
 
     // MARK: - New project
 
-    private static func newProject(_ a: [String: JSONValue]) async throws -> AgentResult {
+    private static func newProject(_ a: [String: JSONValue], client: AssistantClient,
+                                   didCreateProject: (EditorHandle) -> Void) async throws -> AgentResult {
+        guard !openingProject else { throw ToolError("A new project is already opening. Try again in a moment.") }
+        openingProject = true
+        defer { openingProject = false }
         let before = Set(EditorRegistry.shared.all.map(ObjectIdentifier.init))
         var p: Project
         if a["template"]?.stringValue == "sample" {
@@ -51,11 +60,11 @@ enum AgentHost {
             }
             p = try Project.decode(data)
             p.id = uid("prj")
-            // The sample keeps its design, but takes the name and display units Claude asked for.
+            // Preserve the sample design while applying the requested name and display units.
             if let n = a["name"]?.stringValue?.trimmingCharacters(in: .whitespaces), !n.isEmpty { p.name = n }
             if let u = a["units"]?.stringValue, let units = Units(rawValue: u) { p.units = units }
         } else {
-            p = Project.new(name: a["name"]?.stringValue ?? "Claude Design")
+            p = Project.new(name: a["name"]?.stringValue ?? "\(client.name) Design")
             if let u = a["units"]?.stringValue, let units = Units(rawValue: u) { p.units = units }
             if let w = try AgentTools.length(a["width"], units: p.units, what: "width") { p.site.width = w; p.site.x = -w / 2 }
             if let d = try AgentTools.length(a["depth"], units: p.units, what: "depth") { p.site.depth = d; p.site.y = -d / 2 }
@@ -65,14 +74,20 @@ enum AgentHost {
         // Wait for the new window's editor to appear.
         var editor: EditorHandle?
         for _ in 0..<40 {
-            editor = EditorRegistry.shared.all.first { !before.contains(ObjectIdentifier($0)) }
+            editor = EditorRegistry.shared.all.first { $0.window != nil && !before.contains(ObjectIdentifier($0)) }
             if editor != nil { break }
             try await Task.sleep(for: .milliseconds(100))
         }
         guard let editor else { throw ToolError("Couldn't open a new project window.") }
-        EditorRegistry.shared.pin(editor)
+        try Task.checkCancellation()
+        if client == .claude {
+            EditorRegistry.shared.pin(editor)
+        } else {
+            editor.window?.makeKeyAndOrderFront(nil)
+            didCreateProject(editor)
+        }
         let project = p
-        editor.apply("New Project") { $0 = project }
+        editor.apply(client == .claude ? "New Project" : "ChatGPT: New Project") { $0 = project }
         var summary = p
         let design = try AgentTools.run("get_design", args: .object([:]), project: &summary)
         let site = (try? JSONDecoder().decode(JSONValue.self, from: Data(design.text.utf8)))?["site"] ?? .null
@@ -84,7 +99,7 @@ enum AgentHost {
 
     // MARK: - GIS
 
-    private static func loadLot(_ editor: EditorHandle, _ a: [String: JSONValue]) async throws -> AgentResult {
+    private static func loadLot(_ editor: EditorHandle, _ a: [String: JSONValue], client: AssistantClient) async throws -> AgentResult {
         guard let address = a["address"]?.stringValue, !address.isEmpty else { throw ToolError("address is required.") }
         guard let geo = try await GIS.geocode(address).first else { throw ToolError("No location found for \"\(address)\".") }
         var o = GISOptions()
@@ -92,7 +107,8 @@ enum AgentHost {
         o.terrain = a["terrain"] != .bool(false)
         o.buildings = a["buildings"] != .bool(false)
         let r = await GIS.load(editor.project(), geo, options: o)
-        editor.apply("Claude: Load Lot") { GIS.apply(r, to: &$0) }
+        try Task.checkCancellation()
+        editor.apply("\(client.name): Load Lot") { GIS.apply(r, to: &$0) }
         let p = editor.project()
         return AgentResult(text: JSONValue.object([
             "location": .string(geo.label),
