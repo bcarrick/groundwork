@@ -59,6 +59,9 @@ public enum AgentTools {
         return try Context(project: .new()).withUnits(units).len(v, what)
     }
 
+    /// The same object summary get_design returns.
+    public static func describe(_ o: DesignObject, project: Project) -> JSONValue { Context(project: project).describe(o) }
+
     /// Meters to project units, rounded to 0.01.
     public static func out(_ m: Double, units: Units) -> Double {
         ((m / (units == .metric ? 1 : FT)) * 100).rounded() / 100
@@ -554,51 +557,29 @@ struct Context {
     }
 
     func quantities() -> JSONValue {
-        func matName(_ id: String) -> String { Catalog.shared.material(id)?.name ?? id }
-        var hardscape: [String: Double] = [:], decks: [String: Double] = [:], walls: [String: (Double, Double)] = [:]
-        var planters = 0, planterArea = 0.0, houses = 0.0
-        var plants: [String: Int] = [:], items: [String: Int] = [:]
-        for o in project.objects where !o.isHidden {
-            switch o {
-            case .hardscape(let h): hardscape["\(h.kind.rawValue.capitalized): \(matName(h.surface.id))", default: 0] += PathOps.area(h.points, holes: h.holes)
-            case .deck(let d): decks[matName(d.boards.material.id), default: 0] += PathOps.area(d.points, holes: d.holes)
-            case .wall(let w):
-                let key = w.kind == .fence || w.kind == .railing ? "\(w.kind.rawValue.capitalized): \(w.fence.style)" : "\(w.kind.rawValue.capitalized): \(matName(w.material.id))"
-                let l = PathMath.length(w.points, closed: w.closed)
-                let cur = walls[key] ?? (0, 0)
-                walls[key] = (cur.0 + l, cur.1 + l * w.height)
-            case .planter(let p): planters += 1; planterArea += PathOps.area(p.points, holes: p.holes)
-            case .house(let h): houses += PathOps.area(h.points)
-            case .plant(let p): plants["\(Catalog.shared.plant(p.species)?.common ?? p.species) (\(Catalog.shared.container(p.container)?.label ?? p.container))", default: 0] += 1
-            case .item(let i): items[Catalog.shared.item(i.item)?.name ?? i.item, default: 0] += 1
-            default: break
-            }
-        }
-        let field = SiteModel(project).terrain
-        let (lo, hi) = field.minMax()
-        let cf = field.cutFill()
-        let yd3 = 0.764555
-        func vol(_ m3: Double) -> JSONValue { .string(project.units == .imperial ? String(format: "%.1f cu yd", m3 / yd3) : String(format: "%.2f m³", m3)) }
-        func rows(_ d: [String: Double], _ col: String) -> JSONValue { .array(d.keys.sorted().map { .object(["item": .string($0), col: fmtArea(d[$0]!)]) }) }
+        let site = SiteModel(project)
+        let cats = SmartData.compute(project, site: site)
+        let est = SmartData.estimate(project, site: site)
         return .object([
-            "categories": .array([
-                .object(["category": .string("Hardscape"), "rows": rows(hardscape, "Area"), "totals": .object(["Area": fmtArea(hardscape.values.reduce(0, +))])]),
-                .object(["category": .string("Decks"), "rows": rows(decks, "Area"), "totals": .object(["Area": fmtArea(decks.values.reduce(0, +))])]),
-                .object(["category": .string("Walls & Fences"), "rows": .array(walls.keys.sorted().map { k in
-                    .object(["item": .string(k), "Length": fmt(walls[k]!.0), "Face area": fmtArea(walls[k]!.1)]) })]),
-                .object(["category": .string("Planters"), "rows": .array([.object(["item": .string("Planters"), "Count": .number(Double(planters)), "Area": fmtArea(planterArea)])])]),
-                .object(["category": .string("House"), "rows": .array([.object(["item": .string("Footprint"), "Area": fmtArea(houses)])])]),
-                .object(["category": .string("Plants"), "rows": .array(plants.keys.sorted().map { .object(["item": .string($0), "Count": .number(Double(plants[$0]!))]) }),
-                         "totals": .object(["Count": .number(Double(plants.values.reduce(0, +)))])]),
-                .object(["category": .string("Objects"), "rows": .array(items.keys.sorted().map { .object(["item": .string($0), "Count": .number(Double(items[$0]!))]) })]),
-                .object(["category": .string("Terrain"), "rows": .array([
-                    .object(["item": .string("Elevation range"), "Low": fmt(lo), "High": fmt(hi)]),
-                    .object(["item": .string("Earthwork"), "Cut": vol(cf.cut), "Fill": vol(cf.fill)]),
-                ])]),
+            "categories": .array(cats.map { c in
+                .object([
+                    "category": .string(c.label),
+                    "rows": .array(c.rows.prefix(25).map { r in
+                        var o: [String: JSONValue] = ["item": .string(r.label)]
+                        for col in c.columns { if let v = r.values[col.key] { o[col.label] = .string(v.formatted(project.units)) } }
+                        if let w = r.warning { o["warning"] = .string(w) }
+                        return .object(o)
+                    }),
+                    "totals": .object(Dictionary(uniqueKeysWithValues: c.columns.compactMap { col in c.totals[col.key].map { (col.label, JSONValue.string($0.formatted(project.units))) } })),
+                ])
+            }),
+            "estimate": .object([
+                "lines": .array(est.map { .object(["item": .string($0.label), "qty": .number($0.qty), "unit": .string($0.unit), "unit_price": .number($0.unitPrice), "total": .number($0.total.rounded())]) }),
+                "total_usd": .number(est.reduce(0) { $0 + $1.total }.rounded()),
             ]),
-            "note": .string("The cost estimate isn't available in Groundwork Native yet."),
         ])
     }
+
 }
 
 // MARK: - JSON helpers

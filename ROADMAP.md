@@ -89,11 +89,11 @@ Rough sizes are relative, not dates.
 - [ ] Fog (RealityKit has no fog; would need a custom post-process)
 
 ### Phase 3: finalize
-- [ ] Smart Data: quantities, plant schedule, cost estimate, CSV
+- [x] Smart Data: quantities for every category (with step code checks), plant schedule, editable cost estimate saved with the project, CSV export; Claude's get_quantities matches the web format
 - [ ] Construction: markup layers, dimensions, callouts, symbols, cross sections, pages, PDF and DXF export, printing
 - [ ] Presentation: saved cameras, high-resolution photos, video storyboard to MP4 (AVFoundation), walk and fly
 - [ ] AR: USDZ export and Quick Look; GLB export
-- [ ] GIS: address lookup, aerial imagery, elevation, building footprints
+- [x] GIS: address lookup (OpenStreetMap), aerial imagery (Esri or USGS) in the plan and draped on the 3D terrain, elevation (Terrarium tiles, bilinear), building footprints (Overpass, with a mirror fallback); Claude's load_lot_from_address works natively
 - [ ] Plot plan and DXF import
 
 ### Phase 4: release

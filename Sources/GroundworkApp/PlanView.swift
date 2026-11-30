@@ -53,6 +53,9 @@ final class PlanCanvas: NSView {
     private var strokePath: [Vec2] = []
     private var strokeField: TerrainField?
     private var flattenTarget = 0.0
+    /// Decoded background (aerial or plot plan) image.
+    private var backgroundKey: String?
+    private var backgroundImage: CGImage?
     /// Painted ground cover, recomputed when the paint strokes change.
     private var paintKey: [PaintStroke]?
     private var paintShapes: [(material: String, rings: [[Vec2]])] = []
@@ -148,6 +151,7 @@ final class PlanCanvas: NSView {
         ctx.setFillColor(Palette.outside.cgColor)
         ctx.fill(bounds)
         drawSiteAndGrid(ctx)
+        drawBackground(ctx)
         drawPaint(ctx)
         drawContours(ctx)
 
@@ -188,6 +192,25 @@ final class PlanCanvas: NSView {
         ctx.setLineDash(phase: 0, lengths: [6, 4])
         ctx.stroke(site)
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    private func drawBackground(_ ctx: CGContext) {
+        guard let bg = project.background, bg.visible else { return }
+        let key = String(bg.image.count) + String(bg.image.prefix(64)) + String(bg.image.suffix(64))
+        if key != backgroundKey {
+            backgroundKey = key
+            backgroundImage = bg.imageData.flatMap { NSImage(data: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
+        }
+        guard let img = backgroundImage else { return }
+        let w = CGFloat(Double(img.width) * bg.scale) * scale, h = CGFloat(Double(img.height) * bg.scale) * scale
+        let tl = toView(Vec2(bg.x, bg.y))
+        ctx.saveGState()
+        ctx.setAlpha(CGFloat(bg.opacity))
+        ctx.translateBy(x: tl.x, y: tl.y)
+        ctx.rotate(by: CGFloat(bg.rotation * .pi / 180))
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(x: 0, y: -h, width: w, height: h))
+        ctx.restoreGState()
     }
 
     private func drawPaint(_ ctx: CGContext) {

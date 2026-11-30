@@ -9,6 +9,7 @@ struct EditorView: View {
     @State private var model = EditorModel()
     @State private var showInspector = true
     @State private var handle = EditorHandle()
+    @State private var showData = false
 
     var project: Project { document.project }
 
@@ -39,6 +40,10 @@ struct EditorView: View {
                 ClaudeButton()
             }
             ToolbarItem {
+                Button { showData = true } label: { Label("Smart Data", systemImage: "tablecells") }
+                    .help("Quantities, plant schedule and cost estimate")
+            }
+            ToolbarItem {
                 Button { model.fitRequest += 1 } label: { Label("Fit Site", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
                     .help("Fit the site in the plan view")
             }
@@ -48,6 +53,7 @@ struct EditorView: View {
             }
         }
         .navigationTitle(project.name)
+        .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
         .onDeleteCommand(perform: deleteSelection)

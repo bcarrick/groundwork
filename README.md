@@ -33,6 +33,8 @@ You can also open `Package.swift` in Xcode.
 - 3D view with orbit controls: terrain, all 270 procedural materials, 33 plant forms with seasons, all 220 objects, skeleton roofs, doors and windows, fences, decks with framing, coping and curbs
 - Time of day with the real sun, dusk and night lighting (fixtures, fire, glowing windows), and surroundings
 - Terrain tools: sculpt brushes, ground-cover paint, elevation points and lines, overall slope, contours in the plan
+- Smart Data: quantities, plant schedule and an editable cost estimate, with CSV export
+- Load Lot from Address: aerial imagery, terrain elevation and building footprints for a real property (the address is sent to OpenStreetMap)
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 
 ## Design with Claude

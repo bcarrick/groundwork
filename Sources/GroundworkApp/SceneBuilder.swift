@@ -101,6 +101,51 @@ final class SceneBuilder {
         return root
     }
 
+    /// The background image (aerial photo or plot plan) draped over the terrain.
+    private func backgroundDrape(_ bg: BackgroundImage, terrain t: TerrainField) -> Entity? {
+        guard let data = bg.imageData, let img = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let tex = try? TextureResource.generate(from: img, options: .init(semantic: .color, mipmapsMode: .allocateAndGenerateAll)) else { return nil }
+        let w = Double(img.width) * bg.scale, h = Double(img.height) * bg.scale
+        let ang = bg.rotation * .pi / 180
+        // Image coordinates (0...1) of a plan point, measured from the top-left corner.
+        func uv(_ x: Double, _ y: Double) -> (Double, Double) {
+            let dx = x - bg.x, dy = y - bg.y
+            let lx = dx * cos(ang) + dy * sin(ang), ly = -dx * sin(ang) + dy * cos(ang)
+            return (lx / w, -ly / h)
+        }
+        // Reuse the terrain grid's own vertices so the photo follows the ground exactly.
+        let g = t.grid
+        var m = MeshData()
+        var index: [Int: UInt32] = [:]
+        func vertex(_ i: Int, _ j: Int) -> UInt32 {
+            let k = j * g.nx + i
+            if let v = index[k] { return v }
+            let x = t.xAt(i), y = t.yAt(j)
+            let (u, v) = uv(x, y)
+            m.positions.append(SIMD3(Float(x), Float(Double(t.h[t.idx(i, j)]) + 0.01), Float(-y)))
+            m.normals.append([0, 1, 0])
+            m.uvs.append(SIMD2(Float(u), Float(1 - v)))
+            index[k] = UInt32(m.positions.count - 1)
+            return UInt32(m.positions.count - 1)
+        }
+        for j in 0..<(g.ny - 1) {
+            for i in 0..<(g.nx - 1) {
+                let (u0, v0) = uv(t.xAt(i), t.yAt(j)), (u1, v1) = uv(t.xAt(i + 1), t.yAt(j + 1))
+                guard min(u0, u1) >= 0, max(u0, u1) <= 1, min(v0, v1) >= 0, max(v0, v1) <= 1 else { continue }
+                let a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i + 1, j + 1), d = vertex(i, j + 1)
+                m.indices += [a, b, c, a, c, d]
+            }
+        }
+        guard let mesh = m.resource() else { return nil }
+        var mat = PhysicallyBasedMaterial()
+        mat.baseColor = .init(tint: NSColor(white: 1, alpha: CGFloat(bg.opacity)), texture: .init(tex))
+        mat.roughness = .init(floatLiteral: 1)
+        if bg.opacity < 0.99 { mat.blending = .transparent(opacity: .init(floatLiteral: Float(bg.opacity))) }
+        let e = ModelEntity(mesh: mesh, materials: [mat])
+        e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
+        return e
+    }
+
     /// Height added to an object's entity so it sits on the terrain (builders work relative to
     /// the ground under the object).
     private func baseOffset(_ o: DesignObject) -> Double {
@@ -125,8 +170,9 @@ final class SceneBuilder {
             e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
             root.addChild(e)
         }
-        // Painted ground cover, draped just above the terrain.
         let t = site.terrain
+        if let bg = p.background, bg.visible, bg.show3d, let drape = backgroundDrape(bg, terrain: t) { root.addChild(drape) }
+        // Painted ground cover, draped just above the terrain.
         for (i, region) in TerrainEdit.paintRegions(p).enumerated() {
             let lift = 0.008 + 0.002 * Double(i)
             if let m = Mesh.slab(Polygon.group(region.rings), top: { t.heightAt($0, $1) + lift }, bottom: nil, maxEdge: 0.6) {

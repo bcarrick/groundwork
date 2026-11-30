@@ -11,8 +11,6 @@ enum AgentHost {
         switch tool {
         case "new_project":
             return try await newProject(a)
-        case "load_lot_from_address":
-            throw ToolError("Address lookup isn't available in Groundwork Native yet. Ask the user for the lot size and house dimensions, or sketch from their description.")
         default:
             break
         }
@@ -23,6 +21,7 @@ enum AgentHost {
         case "render_plan": return try renderPlan(editor.project(), a)
         case "render_3d": return try await render3D(editor.project(), a)
         case "save_project": return try save(editor)
+        case "load_lot_from_address": return try await loadLot(editor, a)
         case "undo":
             let n = max(1, min(20, Int(a["steps"]?.doubleValue ?? 1)))
             var done = 0
@@ -76,6 +75,28 @@ enum AgentHost {
         return AgentResult(text: JSONValue.object([
             "created": .string(p.name), "units": .string(p.units == .metric ? "m" : "ft"), "site": site,
             "objects": .number(Double(p.objects.count)),
+        ]).prettyJSON)
+    }
+
+    // MARK: - GIS
+
+    private static func loadLot(_ editor: EditorHandle, _ a: [String: JSONValue]) async throws -> AgentResult {
+        guard let address = a["address"]?.stringValue, !address.isEmpty else { throw ToolError("address is required.") }
+        guard let geo = try await GIS.geocode(address).first else { throw ToolError("No location found for \"\(address)\".") }
+        var o = GISOptions()
+        o.imagery = a["imagery"] != .bool(false)
+        o.terrain = a["terrain"] != .bool(false)
+        o.buildings = a["buildings"] != .bool(false)
+        let r = await GIS.load(editor.project(), geo, options: o)
+        editor.apply("Claude: Load Lot") { GIS.apply(r, to: &$0) }
+        let p = editor.project()
+        return AgentResult(text: JSONValue.object([
+            "location": .string(geo.label),
+            "aerial": .bool(r.background != nil),
+            "terrain": .bool(r.gis != nil),
+            "houses_added": .array(r.houses.map { AgentTools.describe(.house($0), project: p) }),
+            "notes": .array(r.notes.map { .string($0) }),
+            "note": .string("Render the plan to see the aerial photo; trace hardscapes over it."),
         ]).prettyJSON)
     }
 

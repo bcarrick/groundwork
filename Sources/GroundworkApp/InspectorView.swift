@@ -29,6 +29,7 @@ struct InspectorView: View {
 struct ProjectInspector: View {
     let project: Project
     let edit: (String, (inout Project) -> Void) -> Void
+    @State private var showLoadLot = false
 
     /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
     static func downhill(_ angle: Double) -> String {
@@ -68,6 +69,20 @@ struct ProjectInspector: View {
                 edit("Change Site Depth") { p in let c = p.site.y + p.site.depth / 2; p.site.depth = max(3, v); p.site.y = c - p.site.depth / 2 }
             }
             MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
+            Button("Load Lot from Address…") { showLoadLot = true }
+                .sheet(isPresented: $showLoadLot) { LoadLotView(project: project, edit: edit) }
+        }
+        if let bg = project.background {
+            Section("Background Image") {
+                if let src = bg.source { LabeledContent("Source", value: src) }
+                Toggle("Show in plan", isOn: Binding(get: { bg.visible }, set: { v in edit("Show Background") { $0.background?.visible = v } }))
+                Toggle("Drape on 3D terrain", isOn: Binding(get: { bg.show3d }, set: { v in edit("Background in 3D") { $0.background?.show3d = v } }))
+                VStack(alignment: .leading) {
+                    Text("Opacity: \(Int(bg.opacity * 100))%")
+                    Slider(value: Binding(get: { bg.opacity }, set: { v in edit("Background Opacity") { $0.background?.opacity = v } }), in: 0.1...1)
+                }
+                Button("Remove Background", role: .destructive) { edit("Remove Background") { $0.background = nil } }
+            }
         }
         Section("Terrain") {
             let slope = project.terrain.slope
