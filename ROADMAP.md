@@ -99,7 +99,7 @@ Rough sizes are relative, not dates.
 - [x] Plot plan and DXF import: images or PDFs as the plan background with two-click scale calibration; DXF lines, polylines, arcs, circles and text as markup or hardscape
 
 ### Phase 4: release
-- [ ] Developer ID signing and notarization
+- [ ] Developer ID signing and notarization: `scripts/release.sh` is ready (hardened runtime, signed DMG, notarytool, stapling) and tested ad hoc; it needs a Developer ID certificate and notary credentials to run for real
 - [x] Performance pass on large projects (stress test: 1,945 objects on a 300 by 400 ft lot, release build):
   - The 3D view updates incrementally: moving a plant or item takes 3 ms (was 550 ms), moving a patio, wall or deck 90 ms (was 550 ms)
   - Opening a large design shows the ground and structures in 0.3 s and fills in plants over the next frames instead of freezing for 2.8 s

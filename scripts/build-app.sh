@@ -1,5 +1,10 @@
 #!/bin/bash
 # Builds "Groundwork Native.app" (universal) into build/.
+#
+# Signing: ad hoc by default (runs on this Mac only). Set SIGN_IDENTITY to a
+# "Developer ID Application: ..." certificate to sign for distribution with the hardened
+# runtime and a secure timestamp, as notarization requires (scripts/release.sh does this).
+# HARDENED=1 turns on the hardened runtime for ad hoc builds too, to test it locally.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -26,6 +31,15 @@ xcrun --sdk macosx swift "$ROOT/scripts/make-icon.swift" "$TMP/AppIcon.iconset"
 iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$TMP/AppIcon.iconset"
 rm -rf "$TMP"
 
-codesign --force --sign - --timestamp=none "$APP/Contents/Helpers/groundwork-mcp"
-codesign --force --sign - --timestamp=none "$APP"
-echo "Built $APP"
+IDENTITY="${SIGN_IDENTITY:--}"
+if [ "$IDENTITY" = "-" ]; then
+    FLAGS=(--timestamp=none)
+    [ "${HARDENED:-0}" = 1 ] && FLAGS+=(--options runtime)
+else
+    FLAGS=(--timestamp --options runtime)
+fi
+# Inside out: the helper first, then the app.
+codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/groundwork-mcp"
+codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP"
+codesign --verify --strict --verbose=1 "$APP"
+echo "Built $APP (signed: $IDENTITY)"

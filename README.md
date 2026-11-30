@@ -23,6 +23,28 @@ xcrun --sdk macosx swift test
 
 You can also open `Package.swift` in Xcode.
 
+## Releasing
+
+To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`.
+
+One-time setup:
+
+1. Join the Apple Developer Program, then create a **Developer ID Application** certificate (developer.apple.com > Certificates, or Xcode > Settings > Accounts > Manage Certificates). It goes into your login keychain.
+2. Create an app-specific password at account.apple.com (Sign-In and Security > App-Specific Passwords).
+3. Save notary credentials in the keychain. Use your Apple ID and your 10-character team ID; the command asks for the app-specific password:
+
+```bash
+xcrun notarytool store-credentials groundwork-notary --apple-id YOUR_APPLE_ID --team-id YOUR_TEAM_ID
+```
+
+Then, for each release, set the version in `App/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`) and run:
+
+```bash
+scripts/release.sh
+```
+
+It finds the Developer ID certificate, builds with the hardened runtime, makes and signs the disk image, submits it to Apple, waits for the result, and staples the ticket. `SIGN_IDENTITY` picks a specific certificate and `NOTARY_PROFILE` a different keychain profile. `SIGN_IDENTITY=- SKIP_NOTARIZE=1 scripts/release.sh` runs everything except the Apple steps, for testing.
+
 ## What works now
 
 - New, open, save and autosave projects, with undo and redo
