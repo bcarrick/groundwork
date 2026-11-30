@@ -74,7 +74,7 @@ Rough sizes are relative, not dates.
 ### Phase 2: fidelity
 - [x] Procedural materials: all 270 generators ported to Core Graphics, byte-identical to the web output (albedo, normal, roughness), about 21 ms each; applied at real-world scale in 3D
 - [x] Procedural plant models: all 33 web forms (trees, conifers, palms, shrubs, perennials, grasses, ferns, tropicals, succulents, cacti, yuccas, bamboo, vines, topiary), shared meshes per species and seed variant
-- [ ] Object models (220 builders: furniture, kitchen, fire, lights, play, vehicles...); objects are boxes for now
+- [x] Object models: all 220 (furniture, dining, kitchen, fire, lighting, shade, pots, decor, structures, play, utility, rocks, vehicles, people, animals) with color slots, shared meshes, and lamp parts that glow when lights are on
 - [x] Terrain: slope, elevation points and lines, sculpt and GIS grids (read from files), grading by houses, patios, decks and planters, retaining wall backfill, contours in the plan, cut/fill volumes; every object sits on the ground
 - [ ] Terrain editing tools in the app (sculpt brushes, paint, elevation point and line tools)
 - [x] Polygon offsets (miter, round, square joins), strokes and booleans in pure Swift; used for grading and planter insets

@@ -406,14 +406,24 @@ final class SceneBuilder {
     }
 
     private func item(_ i: ItemObj) -> Entity {
+        // Procedural model (Items/ItemModels.swift), shared geometry per item and colors. Lamp
+        // parts glow in the fixture's light color when lights are on.
         let def = Catalog.shared.item(i.item)
-        let size = (def?.size ?? [0.6, 0.6, 0.6]).map { Float($0 * i.scale) }
-        let slot = def?.colorSlots?.first
-        let color = slot.map { i.colors[$0.key] ?? $0.default } ?? "#8a8f98"
-        let e = model(.generateBox(size: SIMD3(size[0], size[2], size[1]), cornerRadius: min(size[0], size[1], size[2]) * 0.08), material(color, roughness: 0.7))
-        e.position = SIMD3(Float(i.x), Float(i.elevation) + size[2] / 2, Float(-i.y))
+        let glow: String? = lighting.lightsOn && i.light?.on != false
+            ? (i.light?.color ?? def?.light?.objectValue?["color"]?.stringValue ?? "#ffd8a8") : nil
+        let e = Entity()
+        e.addChild(ItemModels.entity(item: i.item, colors: i.colors, scale: i.scale, glow: glow))
+        e.position = SIMD3(Float(i.x), Float(i.elevation), Float(-i.y))
         e.orientation = simd_quatf(angle: Float(i.rotation), axis: [0, 1, 0])
-        if def?.hasFire == true { e.addChild(fireGlow(at: Vec2(0, 0), y: Double(size[2] / 2), size: Double(min(size[0], size[1]) * 0.4), local: true)) }
+        if lighting.fireOn, let f = def?.fire?.objectValue {
+            var p: [Double] = [0, 0.3, 0]
+            if case .array(let a)? = f["pos"], a.count == 3 { p = a.map { ($0.doubleValue ?? 0) * i.scale } }
+            let size = (f["radius"]?.doubleValue ?? 0.3) * 1.4 * i.scale
+            let flame = fireGlow(at: Vec2(0, 0), y: p[1], size: size, local: true)
+            flame.position.x = Float(p[0])
+            flame.position.z = Float(p[2])
+            e.addChild(flame)
+        }
         return e
     }
 
