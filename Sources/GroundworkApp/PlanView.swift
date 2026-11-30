@@ -56,6 +56,10 @@ final class PlanCanvas: NSView {
         case pan(last: NSPoint)
         case move(id: String, start: Vec2, current: Vec2)
         case rect(start: Vec2, current: Vec2)
+        /// Dragging a corner of the selected path.
+        case vertex(id: String, index: Int, current: Vec2)
+        /// Dragging an edge's middle handle to curve it.
+        case bulge(id: String, edge: Int, current: Vec2)
     }
     private var drag: Drag = .none
     /// Contour lines, recomputed when the terrain or grading objects change.
@@ -182,6 +186,7 @@ final class PlanCanvas: NSView {
         for obj in project.objects.sorted(by: { drawOrder($0) < drawOrder($1) }) where !obj.isHidden {
             var o = obj
             if let m = moving, m.0 == obj.id { o = obj.translated(dx: m.1, dy: m.2) }
+            o = pathPreview(o)
             draw(o, ctx)
             if o.id == selection { drawSelection(o, ctx) }
         }
@@ -450,6 +455,16 @@ final class PlanCanvas: NSView {
                 ctx.fill(r)
                 ctx.stroke(r)
             }
+            // Round handles in the middle of each edge: drag to curve it.
+            guard tool == .select, !printMode else { break }
+            ctx.setLineWidth(1.5)
+            for e in 0..<PathEdit.edgeCount(o) {
+                guard let m = PathEdit.edgeMidpoint(o, edge: e) else { continue }
+                let v = toView(m)
+                let r = CGRect(x: v.x - 3, y: v.y - 3, width: 6, height: 6)
+                ctx.fillEllipse(in: r)
+                ctx.strokeEllipse(in: r)
+            }
         }
     }
 
@@ -498,6 +513,22 @@ final class PlanCanvas: NSView {
             if let hover { pts.append(hover) }
             ctx.addPath(cgPath(pts, closed: false))
             ctx.strokePath()
+        }
+        if case .rectangle = tool, !wallPoints.isEmpty {
+            // Free polygon in progress: the outline so far, closing back to the first point.
+            var pts = wallPoints
+            if let hover { pts.append(hover) }
+            ctx.addPath(cgPath(pts, closed: pts.count >= 3))
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.setFillColor(NSColor.white.cgColor)
+            let f = toView(wallPoints[0])
+            let r = CGRect(x: f.x - 5, y: f.y - 5, width: 10, height: 10)
+            ctx.fillEllipse(in: r)
+            ctx.strokeEllipse(in: r)
+            if let hover, let last = wallPoints.last {
+                drawDimension(ctx, hypot(hover.x - last.x, hover.y - last.y), at: toView(Vec2((hover.x + last.x) / 2, (hover.y + last.y) / 2)), below: true)
+            }
         }
         ctx.setLineDash(phase: 0, lengths: [])
     }
@@ -613,6 +644,7 @@ final class PlanCanvas: NSView {
         let p = toPlan(vp)
         switch tool {
         case .select:
+            if let handled = pathHandleDown(event, vp: vp, p: p), handled { break }
             if let id = hitTest(p) {
                 model?.selection = id
                 let locked: Bool = {
@@ -624,9 +656,17 @@ final class PlanCanvas: NSView {
                 model?.selection = nil
                 drag = .pan(last: vp)
             }
-        case .rectangle:
+        case .rectangle(let kind):
             let s = snap(p)
-            drag = .rect(start: s, current: s)
+            if wallPoints.isEmpty {
+                drag = .rect(start: s, current: s)
+            } else if event.clickCount >= 2 {
+                finishPolygon(kind)
+            } else if wallPoints.count >= 3, hypot(toView(wallPoints[0]).x - vp.x, toView(wallPoints[0]).y - vp.y) < 9 {
+                finishPolygon(kind)
+            } else {
+                wallPoints.append(s)
+            }
         case .wall(let kind):
             let s = snap(p)
             if event.clickCount >= 2 {
@@ -701,6 +741,10 @@ final class PlanCanvas: NSView {
             drag = .move(id: id, start: start, current: Vec2(start.x + d.x, start.y + d.y))
         case .rect(let start, _):
             drag = .rect(start: start, current: snap(toPlan(vp)))
+        case .vertex(let id, let index, _):
+            drag = .vertex(id: id, index: index, current: snap(toPlan(vp)))
+        case .bulge(let id, let edge, _):
+            drag = .bulge(id: id, edge: edge, current: toPlan(vp))
         case .none:
             break
         }
@@ -737,6 +781,22 @@ final class PlanCanvas: NSView {
             }
         case .rect(let a, let b) where tool.isTwoPoint:
             finishTwoPoint(a, b)
+        case .vertex(let id, let index, let current):
+            edit?("Move Point") { p in
+                if let i = p.index(of: id) { p.objects[i] = PathEdit.movePoint(p.objects[i], index: index, to: current) }
+            }
+        case .bulge(let id, let edge, _):
+            if let o = project.object(id: id) {
+                let updated = pathPreview(o)
+                let before = o.points?[edge].b ?? 0, after = updated.points?[edge].b ?? 0
+                guard abs(before - after) > 1e-3 else { break }
+                edit?(after == 0 ? "Straighten Edge" : "Curve Edge") { p in
+                    if let i = p.index(of: id) { p.objects[i] = updated }
+                }
+            }
+        case .rect(let a, let b) where abs(b.x - a.x) <= 0.2 && abs(b.y - a.y) <= 0.2:
+            // A click without a drag starts a free polygon.
+            if case .rectangle = tool { wallPoints = [a]; hover = a }
         case .rect(let a, let b):
             if case .rectangle(let kind) = tool, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
                 let pts = Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y))
@@ -758,7 +818,8 @@ final class PlanCanvas: NSView {
             needsDisplay = true
             return
         }
-        guard tool.isPolyline else { return }
+        let drawingPolygon: Bool = { if case .rectangle = tool { return !wallPoints.isEmpty }; return false }()
+        guard tool.isPolyline || drawingPolygon else { return }
         hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
         needsDisplay = true
     }
@@ -815,6 +876,154 @@ final class PlanCanvas: NSView {
         model?.tool = .select
     }
 
+    // MARK: - Free polygons and point editing
+
+    private func finishPolygon(_ kind: ShapeKind) {
+        var pts: [Vec2] = []
+        for q in wallPoints where pts.last.map({ hypot($0.x - q.x, $0.y - q.y) > 0.01 }) ?? true { pts.append(q) }
+        if pts.count > 3, let f = pts.first, let l = pts.last, hypot(f.x - l.x, f.y - l.y) < 0.01 { pts.removeLast() }
+        wallPoints = []
+        hover = nil
+        guard pts.count >= 3, abs(Polygon.signedArea(pts)) > 0.05 else { return }
+        // Same winding as the rectangle tool, which the roof and offset code expect.
+        let reference = Factory.rect(cx: 0, cy: 0, width: 2, depth: 1).map(\.vec)
+        if (Polygon.signedArea(pts) > 0) != (Polygon.signedArea(reference) > 0) { pts.reverse() }
+        let obj = kind.make(pts.map { PathPoint(x: $0.x, y: $0.y) })
+        edit?("Add \(kind.label)") { $0.objects.append(obj) }
+        model?.selection = obj.id
+        model?.tool = .select
+    }
+
+    /// The selected object as it looks mid-drag (a moved point or a curved edge).
+    private func pathPreview(_ o: DesignObject) -> DesignObject {
+        switch drag {
+        case .vertex(let id, let index, let current) where id == o.id:
+            return PathEdit.movePoint(o, index: index, to: current)
+        case .bulge(let id, let edge, let current) where id == o.id:
+            guard let pts = o.points, edge < PathEdit.edgeCount(o) else { return o }
+            let a = pts[edge].vec, b = pts[(edge + 1) % pts.count].vec
+            var bulge = PathEdit.bulge(from: a, to: b, through: current)
+            // Close to the chord snaps straight.
+            let chord = hypot(b.x - a.x, b.y - a.y)
+            if abs(bulge) * chord / 2 * Double(scale) < 6 { bulge = 0 }
+            return PathEdit.setBulge(o, edge: edge, bulge)
+        default:
+            return o
+        }
+    }
+
+    private enum PathHandle {
+        case vertex(Int)
+        case edgeMiddle(Int)
+        case edge(Int, Vec2)
+    }
+
+    /// The handle of the selected path under a view point: a corner, an edge's middle handle,
+    /// or the edge itself.
+    private func pathHandle(at vp: CGPoint) -> (DesignObject, PathHandle)? {
+        guard let id = selection, let o = project.object(id: id), let pts = o.points else { return nil }
+        if case .other = o { return nil }
+        let reach: CGFloat = 7
+        for (i, q) in pts.enumerated() {
+            let v = toView(q.vec)
+            if hypot(v.x - vp.x, v.y - vp.y) <= reach { return (o, .vertex(i)) }
+        }
+        for e in 0..<PathEdit.edgeCount(o) {
+            guard let m = PathEdit.edgeMidpoint(o, edge: e) else { continue }
+            let v = toView(m)
+            if hypot(v.x - vp.x, v.y - vp.y) <= reach { return (o, .edgeMiddle(e)) }
+        }
+        let p = toPlan(vp)
+        for e in 0..<PathEdit.edgeCount(o) {
+            let seg = PathMath.tessellate([pts[e], PathPoint(x: pts[(e + 1) % pts.count].x, y: pts[(e + 1) % pts.count].y)], closed: false)
+            if Polygon.distanceToPolyline(p, seg, closed: false) * Double(scale) <= 5 { return (o, .edge(e, p)) }
+        }
+        return nil
+    }
+
+    /// Mouse down on the selected path's handles. Returns true when it handled the click.
+    private func pathHandleDown(_ event: NSEvent, vp: CGPoint, p: Vec2) -> Bool? {
+        guard let (o, handle) = pathHandle(at: vp) else { return nil }
+        switch handle {
+        case .vertex(let i):
+            if event.modifierFlags.contains(.option) {
+                deletePoint(o, i)
+            } else {
+                drag = .vertex(id: o.id, index: i, current: o.points![i].vec)
+            }
+            return true
+        case .edgeMiddle(let e):
+            if event.clickCount >= 2 {
+                edit?("Straighten Edge") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = PathEdit.setBulge(pr.objects[k], edge: e, 0) } }
+            } else {
+                drag = .bulge(id: o.id, edge: e, current: PathEdit.edgeMidpoint(o, edge: e) ?? p)
+            }
+            return true
+        case .edge(let e, let at):
+            // A single click on the selected shape's edge grabs the shape (the edge may test
+            // as just outside it), so a double-click there keeps the selection.
+            guard event.clickCount >= 2 else {
+                drag = .move(id: o.id, start: p, current: p)
+                return true
+            }
+            edit?("Add Point") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = PathEdit.insertPoint(pr.objects[k], onEdge: e, at: at) } }
+            return true
+        }
+    }
+
+    private func deletePoint(_ o: DesignObject, _ i: Int) {
+        guard let updated = PathEdit.deletePoint(o, index: i) else { NSSound.beep(); return }
+        edit?("Delete Point") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = updated } }
+    }
+
+    private var menuTarget: (id: String, handle: PathHandle)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let vp = convert(event.locationInWindow, from: nil)
+        guard tool == .select, let (o, handle) = pathHandle(at: vp) else { return super.menu(for: event) }
+        menuTarget = (o.id, handle)
+        let menu = NSMenu()
+        switch handle {
+        case .vertex:
+            let item = menu.addItem(withTitle: "Delete Point", action: #selector(menuDeletePoint), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = (o.points?.count ?? 0) > PathEdit.minimumPoints(o)
+        case .edgeMiddle(let e), .edge(let e, _):
+            menu.addItem(withTitle: "Add Point Here", action: #selector(menuAddPoint), keyEquivalent: "").target = self
+            let straighten = menu.addItem(withTitle: "Straighten Edge", action: #selector(menuStraighten), keyEquivalent: "")
+            straighten.target = self
+            straighten.isEnabled = o.points?[e].b != nil
+        }
+        return menu
+    }
+
+    @objc private func menuDeletePoint() {
+        guard let t = menuTarget, case .vertex(let i) = t.handle, let o = project.object(id: t.id) else { return }
+        deletePoint(o, i)
+    }
+
+    @objc private func menuAddPoint() {
+        guard let t = menuTarget, let o = project.object(id: t.id) else { return }
+        switch t.handle {
+        case .edge(let e, let at):
+            edit?("Add Point") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = PathEdit.insertPoint(pr.objects[k], onEdge: e, at: at) } }
+        case .edgeMiddle(let e):
+            guard let m = PathEdit.edgeMidpoint(o, edge: e) else { return }
+            edit?("Add Point") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = PathEdit.insertPoint(pr.objects[k], onEdge: e, at: m) } }
+        case .vertex: break
+        }
+    }
+
+    @objc private func menuStraighten() {
+        guard let t = menuTarget, let o = project.object(id: t.id) else { return }
+        let e: Int
+        switch t.handle {
+        case .edge(let x, _), .edgeMiddle(let x): e = x
+        case .vertex: return
+        }
+        edit?("Straighten Edge") { pr in if let k = pr.index(of: o.id) { pr.objects[k] = PathEdit.setBulge(pr.objects[k], edge: e, 0) } }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         let vp = convert(event.locationInWindow, from: nil)
         if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) || !event.hasPreciseScrollingDeltas {
@@ -852,6 +1061,7 @@ final class PlanCanvas: NSView {
             if case .wall(let kind) = tool { finishWall(kind) }
             if tool == .terrainLine { finishTerrainLine() }
             if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
+            if case .rectangle(let kind) = tool { finishPolygon(kind) }
         default:
             super.keyDown(with: event)
         }

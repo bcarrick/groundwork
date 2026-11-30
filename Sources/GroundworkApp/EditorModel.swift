@@ -111,8 +111,8 @@ enum Tool: Equatable {
 
     var hint: String {
         switch self {
-        case .select: "Click to select. Drag to move. Scroll to pan, pinch or Command-scroll to zoom."
-        case .rectangle(let k): "Drag to draw a \(k.label.lowercased()). Press Escape to stop."
+        case .select: "Click to select, drag to move. On a selected shape: drag corners, drag edge middles to curve, double-click an edge to add a point, Option-click a corner to delete it."
+        case .rectangle(let k): "Drag for a rectangular \(k.label.lowercased()), or click points for any shape; double-click, press Return or click the first point to finish."
         case .wall(let k): "Click to add points for the \(k.rawValue). Double-click or press Return to finish."
         case .plant: "Click to place the plant. Press Escape to stop."
         case .item: "Click to place the object. Press Escape to stop."

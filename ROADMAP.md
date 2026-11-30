@@ -58,16 +58,16 @@ Rough sizes are relative, not dates.
 - [x] 3D view: terrain plane, houses (hip, gable and shed roofs on rectangles; flat roofs on other outlines until phase 2), hardscape, decks, planters, walls, fences, custom shapes, pergolas, steps, kitchens, plants, objects
 - [x] Inspector for the selected object
 - [x] Drawing tools: rectangle shapes; click-to-place polylines for walls, retaining walls, fences, hedges
-- [ ] Drawing tools: free polygons with arcs
+- [x] Drawing tools: free polygons (click points with any shape tool; drag still draws a rectangle), with arcs from edge handles
 - [x] Plant and object library with search; click to place
-- [ ] Point editing (drag vertices, insert points, bulge arcs)
+- [x] Point editing: drag corners, drag edge handles to curve (near the chord snaps straight), double-click an edge to add a point, Option-click or right-click to delete; house doors, windows and roof edge settings follow their edges
 
 ### Phase 1b: Claude
 - [x] `groundwork-mcp` helper (stdio MCP server + local WebSocket bridge on port 7521), bundled in the app
 - [x] Connect to Claude button and status in the toolbar (the choice is remembered, so the app reconnects after a restart)
 - [x] All 18 tools answer. Fully working: get_design, search_catalog, new_project, set_site, add_object, add_opening, place_plants, place_items, update_object, delete_objects, render_3d, render_plan, save_project, undo
 - [x] Partly working: set_terrain and set_environment store their settings, but the 3D view doesn't show them yet; get_quantities has no cost estimate yet
-- [ ] load_lot_from_address (needs GIS, phase 3); it returns an explanatory error for now
+- [x] load_lot_from_address (done with GIS in phase 3)
 - [x] Launch Groundwork from the helper when it isn't running
 - [x] Claude Desktop setup: Groundwork Native > Add Connector to Claude Desktop
 

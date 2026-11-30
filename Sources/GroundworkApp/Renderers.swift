@@ -135,6 +135,7 @@ enum DebugSnapshots {
             }
         }
         if env["GROUNDWORK_DEBUG_PERF"] == "1" { await Perf.run(dir: dir) }
+        if env["GROUNDWORK_DEBUG_PATHEDIT"] == "1" { await PathEditDemo.run(dir: dir) }
         if env["GROUNDWORK_DEBUG_PAGES"] == "1" {
             var p = project
             var pages = p.pageList
@@ -314,5 +315,95 @@ enum Perf {
         _ = time("scene build (warm)") { builder.build(p) }
         _ = time("scene build after 1 edit") { builder.build(moved) }
         try? (lines.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("perf.txt"), atomically: true, encoding: .utf8)
+    }
+}
+
+/// Debug: drives the plan's real mouse handlers with synthesized events to curve an edge, add
+/// and drag points, and draw a free polygon; writes pathedit.png and pathedit.txt.
+@MainActor
+enum PathEditDemo {
+    static func find(_ v: NSView) -> PlanCanvas? {
+        if let c = v as? PlanCanvas { return c }
+        for s in v.subviews { if let c = find(s) { return c } }
+        return nil
+    }
+
+    static func run(dir: URL) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let editor = EditorRegistry.shared.current, let window = editor.window, let root = window.contentView,
+              let canvas = find(root), let model = canvas.model else { return }
+        var log: [String] = []
+        func event(_ type: NSEvent.EventType, _ p: Vec2, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            let wp = canvas.convert(canvas.toView(p), to: nil)
+            return NSEvent.mouseEvent(with: type, location: wp, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+        }
+        func click(_ p: Vec2, clicks: Int = 1) {
+            canvas.mouseDown(with: event(.leftMouseDown, p, clicks: clicks))
+            canvas.mouseUp(with: event(.leftMouseUp, p, clicks: clicks))
+        }
+        func dragFrom(_ a: Vec2, to b: Vec2) {
+            canvas.mouseDown(with: event(.leftMouseDown, a))
+            canvas.mouseDragged(with: event(.leftMouseDragged, Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)))
+            canvas.mouseDragged(with: event(.leftMouseDragged, b))
+            canvas.mouseUp(with: event(.leftMouseUp, b))
+        }
+        func settle() async { try? await Task.sleep(for: .milliseconds(300)) }
+        guard let patio = editor.project().objects.first(where: { if case .hardscape(let h) = $0 { return h.kind == .patio }; return false }) else { return }
+        let id = patio.id
+        model.tool = .select
+        model.selection = id
+        await settle()
+        canvas.fit(to: patio.bounds!)
+        await settle()
+        func current() -> DesignObject { editor.project().object(id: id)! }
+        log.append("start points: \(current().points!.count)")
+        // 1. Curve edge 0 by dragging its middle handle outward 1 m.
+        let m = PathEdit.edgeMidpoint(current(), edge: 0)!
+        let c = Polygon.centroid(PathMath.tessellate(current().points!, closed: true))
+        let out = Vec2(m.x + (m.x - c.x) / hypot(m.x - c.x, m.y - c.y), m.y + (m.y - c.y) / hypot(m.x - c.x, m.y - c.y))
+        dragFrom(m, to: out)
+        await settle()
+        log.append("after curve: bulge \(current().points![0].b ?? 0)")
+        // 2. Double-click edge 1 a third of the way along to add a point.
+        let p = current().points!
+        let e1a = p[1].vec, e1b = p[2 % p.count].vec
+        let q = Vec2(e1a.x + (e1b.x - e1a.x) / 3, e1a.y + (e1b.y - e1a.y) / 3)
+        click(q)
+        click(q, clicks: 2)
+        await settle()
+        log.append("after insert: points \(current().points!.count)")
+        // 3. Drag the new point 0.8 m outward.
+        let np = current().points![2].vec
+        dragFrom(np, to: Vec2(np.x + (np.x - c.x) * 0.15, np.y + (np.y - c.y) * 0.15))
+        await settle()
+        log.append("after drag: point 2 moved \(hypot(current().points![2].x - np.x, current().points![2].y - np.y)) m")
+        // 4. Option-click the last point to delete it.
+        let last = current().points!.count - 1
+        let lp = current().points![last].vec
+        canvas.mouseDown(with: event(.leftMouseDown, lp, flags: .option))
+        canvas.mouseUp(with: event(.leftMouseUp, lp, flags: .option))
+        await settle()
+        log.append("after delete: points \(current().points!.count)")
+        // 5. Draw a free polygon bed east of the patio: click points, then click the first again.
+        let b = patio.bounds!
+        let x0 = b.maxX + 1.5, y0 = b.minY
+        model.tool = .rectangle(.bed)
+        await settle()
+        let poly = [Vec2(x0, y0), Vec2(x0 + 3, y0 + 0.5), Vec2(x0 + 3.5, y0 + 3), Vec2(x0 + 1, y0 + 4)]
+        for v in poly { click(v) }
+        click(poly[0])
+        await settle()
+        let beds = editor.project().objects.filter { if case .hardscape(let h) = $0 { return h.kind == .bed }; return false }
+        if let bed = beds.last, let pts = bed.points { log.append("new bed: \(pts.count) points, area \(String(format: "%.2f", Polygon.area(pts.map(\.vec)))) m2") }
+        log.append("tool after polygon: \(model.tool == .select ? "select" : "still drawing")")
+        canvas.fit(to: Rect2(minX: b.minX - 2, minY: b.minY - 2, maxX: x0 + 5, maxY: max(b.maxY, y0 + 5) + 1))
+        model.selection = id
+        await settle()
+        if let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) {
+            canvas.cacheDisplay(in: canvas.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("pathedit.png"))
+        }
+        try? (log.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("pathedit.txt"), atomically: true, encoding: .utf8)
     }
 }

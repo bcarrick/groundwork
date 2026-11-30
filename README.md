@@ -52,7 +52,8 @@ It finds the Developer ID certificate, builds with the hardened runtime, makes a
 - 3D view: drag to orbit, Option-drag or right-drag to pan, scroll or pinch to zoom, F to frame the site
 - Walk and fly through the design (switch in the 3D view's corner): W A S D or arrow keys to move, drag to look, Shift to go faster. Walking keeps eye height over terrain, decks and patios, and stops at house walls and fences (gates open); flying goes anywhere above the ground
 - 2D plan: pan with two fingers, pinch or Command-scroll to zoom, click to select, drag to move, Delete to remove
-- Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas as rectangles; walls, retaining walls, fences and hedges as clicked lines
+- Draw houses, patios, walkways, driveways, lawns, beds, decks, planters, custom shapes and pergolas: drag for a rectangle or click points for any shape. Walls, retaining walls, fences and hedges are clicked lines
+- Reshape a selected object: drag corners, drag the round handle in the middle of an edge to curve it, double-click an edge to add a point, Option-click a corner (or right-click it) to delete it
 - Place any of the 403 plants and 220 objects from the searchable library
 - 3D view with orbit controls: terrain, all 270 procedural materials, 33 plant forms with seasons, all 220 objects, skeleton roofs, doors and windows, fences, decks with framing, coping and curbs
 - Environment settings in the inspector (nothing selected): time of day, real sun position by date, season, surroundings, landscape lights, fire, and fog. Dusk and night lighting includes fixtures, fire and glowing windows. Fog shows in the live 3D view only, not in photos, video or other renders
