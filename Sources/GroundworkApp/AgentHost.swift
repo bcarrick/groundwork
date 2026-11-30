@@ -51,6 +51,9 @@ enum AgentHost {
             }
             p = try Project.decode(data)
             p.id = uid("prj")
+            // The sample keeps its design, but takes the name and display units Claude asked for.
+            if let n = a["name"]?.stringValue?.trimmingCharacters(in: .whitespaces), !n.isEmpty { p.name = n }
+            if let u = a["units"]?.stringValue, let units = Units(rawValue: u) { p.units = units }
         } else {
             p = Project.new(name: a["name"]?.stringValue ?? "Claude Design")
             if let u = a["units"]?.stringValue, let units = Units(rawValue: u) { p.units = units }
