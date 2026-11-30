@@ -11,13 +11,13 @@ struct InspectorView: View {
     var body: some View {
         Form {
             if let id = model.selection, let obj = project.object(id: id) {
-                ObjectInspector(obj: obj, units: project.units) { name, change in
+                ObjectInspector(obj: obj, units: project.units, layers: project.markupLayers) { name, change in
                     edit(name) { p in
                         if let i = p.index(of: id) { change(&p.objects[i]) }
                     }
                 }
             } else {
-                ProjectInspector(project: project, edit: edit)
+                ProjectInspector(project: project, model: model, edit: edit)
             }
         }
         .formStyle(.grouped)
@@ -28,8 +28,11 @@ struct InspectorView: View {
 
 struct ProjectInspector: View {
     let project: Project
+    var model: EditorModel?
     let edit: (String, (inout Project) -> Void) -> Void
     @State private var showLoadLot = false
+    @State private var showPlotPlan = false
+    @State private var showDXF = false
 
     /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
     static func downhill(_ angle: Double) -> String {
@@ -71,6 +74,10 @@ struct ProjectInspector: View {
             MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
             Button("Load Lot from Address…") { showLoadLot = true }
                 .sheet(isPresented: $showLoadLot) { LoadLotView(project: project, edit: edit) }
+            Button("Import Plot Plan…") { showPlotPlan = true }
+                .sheet(isPresented: $showPlotPlan) { PlotPlanSheet(project: project, model: model, edit: edit) }
+            Button("Import DXF…") { showDXF = true }
+                .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
         }
         if let bg = project.background {
             Section("Background Image") {
@@ -81,7 +88,14 @@ struct ProjectInspector: View {
                     Text("Opacity: \(Int(bg.opacity * 100))%")
                     Slider(value: Binding(get: { bg.opacity }, set: { v in edit("Background Opacity") { $0.background?.opacity = v } }), in: 0.1...1)
                 }
-                Button("Remove Background", role: .destructive) { edit("Remove Background") { $0.background = nil } }
+                VStack(alignment: .leading) {
+                    Text("Rotation: \(Int(bg.rotation))°")
+                    Slider(value: Binding(get: { bg.rotation }, set: { v in edit("Rotate Background") { $0.background?.rotation = v } }), in: -180...180)
+                }
+                LabeledContent("Image width", value: LengthFormat.format(Double(NSImage(data: bg.imageData ?? Data())?.representations.first?.pixelsWide ?? 0) * bg.scale, units: project.units))
+                Button("Calibrate Scale…") { model?.tool = .calibrate }
+                    .help("Click two points on the plan whose real distance you know")
+                                Button("Remove Background", role: .destructive) { edit("Remove Background") { $0.background = nil } }
             }
         }
         Section("Terrain") {
@@ -118,14 +132,69 @@ struct ProjectInspector: View {
     }
 }
 
+// MARK: - Markup
+
+struct MarkupInspector: View {
+    let type: String
+    let raw: JSONValue
+    let units: Units
+    let layers: [String: MarkupLayerInfo]
+    let update: (String, (JSONValue) -> JSONValue) -> Void
+
+    var body: some View {
+        if type == "section" {
+            Section("Section Line") {
+                CommitTextField(label: "Label", value: raw["label"]?.stringValue ?? "A") { v in update("Rename Section") { $0.setting("label", .string(String(v.prefix(3)).uppercased())) } }
+                LengthField(label: "View depth", value: raw["depth"]?.doubleValue ?? 4, units: units) { v in update("Change Section Depth") { $0.setting("depth", .number(max(0.3, v))) } }
+                let pts = Markup.points(raw)
+                if pts.count == 2 { LabeledContent("Length", value: LengthFormat.format(hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), units: units)) }
+                Text("Add a Cross Sections page in Construction Documents to show this profile.").font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            let kind = MarkupKind(rawValue: raw["kind"]?.stringValue ?? "") ?? .line
+            Section(kind.label) {
+                Picker("Layer", selection: Binding(get: { raw["layer"]?.stringValue ?? "" }, set: { v in update("Change Layer") { $0.setting("layer", .string(v)) } })) {
+                    ForEach(layers.sorted { $0.value.name < $1.value.name }, id: \.key) { Text($0.value.name).tag($0.key) }
+                }
+                if [.text, .callout, .dimension, .symbol].contains(kind) {
+                    CommitTextField(label: kind == .dimension ? "Text (blank = length)" : "Text", value: raw["text"]?.stringValue ?? "") { v in
+                        update("Change Text") { $0.setting("text", v.isEmpty && kind == .dimension ? nil : .string(v)) }
+                    }
+                }
+                if kind == .text || kind == .callout {
+                    LengthField(label: "Text height", value: raw["fontSize"]?.doubleValue ?? 0.3, units: units) { v in update("Change Text Size") { $0.setting("fontSize", .number(max(0.05, v))) } }
+                }
+                if kind == .line {
+                    CommitTextField(label: "Line label", value: raw["lineLabel"]?.stringValue ?? "") { v in update("Change Line Label") { $0.setting("lineLabel", v.isEmpty ? nil : .string(v)) } }
+                }
+                let pts = Markup.points(raw)
+                if kind == .line || kind == .dimension || kind == .arrow, pts.count >= 2 {
+                    LabeledContent("Length", value: LengthFormat.format(zip(pts, pts.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }, units: units))
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Objects
 
 struct ObjectInspector: View {
     let obj: DesignObject
     let units: Units
+    var layers: [String: MarkupLayerInfo] = [:]
     let update: (String, (inout DesignObject) -> Void) -> Void
 
     var body: some View {
+        if case .other(let type, let raw) = obj, type == "markup" || type == "section" {
+            MarkupInspector(type: type, raw: raw, units: units, layers: layers) { name, change in
+                update(name) { o in if case .other(let t, let r) = o { o = .other(type: t, raw: change(r)) } }
+            }
+        } else {
+            standard
+        }
+    }
+
+    @ViewBuilder private var standard: some View {
         Section(obj.typeLabel) {
             CommitTextField(label: "Name", value: obj.name ?? "") { v in update("Rename") { o in o = o.renamed(v.isEmpty ? nil : v) } }
         }

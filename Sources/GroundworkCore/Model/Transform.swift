@@ -60,6 +60,7 @@ extension DesignObject {
                           Vec2(s.x + d.x * run + n.x * hw, s.y + d.y * run + n.y * hw), Vec2(s.x + d.x * run - n.x * hw, s.y + d.y * run - n.y * hw)])
         case .terrainPoint(let t): return Rect2(minX: t.x, minY: t.y, maxX: t.x, maxY: t.y)
         case .label(let l): return Rect2(minX: l.x, minY: l.y, maxX: l.x, maxY: l.y)
+        case .other(_, let raw): return Rect2(Markup.points(raw))
         default: return nil
         }
     }

@@ -26,16 +26,30 @@ struct PlanView: NSViewRepresentable {
 final class PlanCanvas: NSView {
     var model: EditorModel?
     var edit: ((String, (inout Project) -> Void) -> Void)?
+    /// Print mode for construction pages: white paper, no grid, optional dimensions and labels.
+    var printMode = false
+    var showDims = false
+    var showLabels = false
+    var plantTags = false
+    var showBackground = true
 
-    private var project: Project = .new()
+    /// Sets the view exactly (pages at a fixed scale).
+    func setView(center c: Vec2, scale s: CGFloat) {
+        center = c
+        scale = s
+        fitted = true
+        needsDisplay = true
+    }
+
+    var project: Project = .new()
     private var selection: String?
     private var tool: Tool = .select
     private var fitRequest = -1
     private var fitted = false
 
     /// Pixels per meter, and the plan point shown at the view's center.
-    private var scale: CGFloat = 20
-    private var center = Vec2(0, 0)
+    var scale: CGFloat = 20
+    var center = Vec2(0, 0)
 
     private enum Drag {
         case none
@@ -120,7 +134,7 @@ final class PlanCanvas: NSView {
 
     // MARK: - Coordinates
 
-    private func toView(_ p: Vec2) -> CGPoint {
+    func toView(_ p: Vec2) -> CGPoint {
         CGPoint(x: bounds.midX + CGFloat(p.x - center.x) * scale, y: bounds.midY + CGFloat(p.y - center.y) * scale)
     }
 
@@ -135,7 +149,7 @@ final class PlanCanvas: NSView {
         return Vec2((p.x / s).rounded() * s, (p.y / s).rounded() * s)
     }
 
-    private func cgPath(_ pts: [Vec2], closed: Bool) -> CGPath {
+    func cgPath(_ pts: [Vec2], closed: Bool) -> CGPath {
         let path = CGMutablePath()
         guard let f = pts.first else { return path }
         path.move(to: toView(f))
@@ -148,10 +162,16 @@ final class PlanCanvas: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setFillColor(Palette.outside.cgColor)
-        ctx.fill(bounds)
-        drawSiteAndGrid(ctx)
-        drawBackground(ctx)
+        if printMode {
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(bounds)
+            if showBackground { drawBackground(ctx) }
+        } else {
+            ctx.setFillColor(Palette.outside.cgColor)
+            ctx.fill(bounds)
+            drawSiteAndGrid(ctx)
+            drawBackground(ctx)
+        }
         drawPaint(ctx)
         drawContours(ctx)
 
@@ -164,6 +184,12 @@ final class PlanCanvas: NSView {
             if let m = moving, m.0 == obj.id { o = obj.translated(dx: m.1, dy: m.2) }
             draw(o, ctx)
             if o.id == selection { drawSelection(o, ctx) }
+        }
+        drawMarkup(ctx)
+        if printMode {
+            if showDims { drawDimensions(ctx) }
+            if showLabels { drawObjectLabels(ctx) }
+            if plantTags { drawPlantTags(ctx) }
         }
         drawToolPreview(ctx)
     }
@@ -407,6 +433,11 @@ final class PlanCanvas: NSView {
         case .terrainPoint(let t):
             let c = toView(Vec2(t.x, t.y))
             ctx.strokeEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+        case .other(_, let raw):
+            for q in Markup.points(raw) {
+                let c = toView(q)
+                ctx.strokeEllipse(in: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+            }
         default:
             guard let pts = o.points else { return }
             let poly = PathMath.tessellate(pts, closed: o.isClosed)
@@ -426,7 +457,16 @@ final class PlanCanvas: NSView {
         ctx.setStrokeColor(Palette.selection.cgColor)
         ctx.setLineWidth(2)
         ctx.setLineDash(phase: 0, lengths: [6, 4])
-        if case .rect(let a, let b) = drag {
+        if case .rect(let a, let b) = drag, tool.isTwoPoint, tool != .markup(.cloud), tool != .markup(.rect) {
+            if tool == .markup(.circle) {
+                let c = toView(a), r = hypot(b.x - a.x, b.y - a.y) * Double(scale)
+                ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            } else {
+                ctx.addPath(cgPath([a, b], closed: false))
+                ctx.strokePath()
+            }
+            drawDimension(ctx, hypot(b.x - a.x, b.y - a.y), at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        } else if case .rect(let a, let b) = drag {
             let pts = [a, Vec2(b.x, a.y), b, Vec2(a.x, b.y)]
             ctx.addPath(cgPath(pts, closed: true))
             ctx.strokePath()
@@ -453,7 +493,7 @@ final class PlanCanvas: NSView {
             }
             ctx.setStrokeColor(Palette.selection.cgColor)
         }
-        if (tool == .terrainLine || { if case .wall = tool { return true }; return false }()), !wallPoints.isEmpty {
+        if tool.isPolyline, !wallPoints.isEmpty {
             var pts = wallPoints
             if let hover { pts.append(hover) }
             ctx.addPath(cgPath(pts, closed: false))
@@ -476,7 +516,7 @@ final class PlanCanvas: NSView {
 
     // MARK: - Shapes for point objects
 
-    private func plantLook(_ p: PlantObj) -> (CGFloat, NSColor) {
+    func plantLook(_ p: PlantObj) -> (CGFloat, NSColor) {
         let def = Catalog.shared.plant(p.species)
         let spread = (def?.spread ?? 1.5) * p.scale
         return (max(3, CGFloat(spread / 2) * scale), NSColor(hex: p.tint ?? def?.foliage ?? "#4c7535"))
@@ -543,8 +583,21 @@ final class PlanCanvas: NSView {
                 if Polygon.distanceToPolyline(p, pts, closed: w.closed) <= w.thickness / 2 + tol { return o.id }
             case .propertyLine, .terrainLine:
                 if let pts = o.points, Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol { return o.id }
-            case .other:
-                continue
+            case .other(let type, let raw):
+                guard type == "markup" || type == "section" else { continue }
+                let pts = Markup.points(raw)
+                guard !pts.isEmpty else { continue }
+                let kind = raw["kind"]?.stringValue
+                if kind == "text" || kind == "symbol" {
+                    if hypot(p.x - pts[0].x, p.y - pts[0].y) < max(tol * 3, (raw["fontSize"]?.doubleValue ?? 0.3) * 2) { return o.id }
+                } else if (kind == "rect" || kind == "cloud"), pts.count >= 2, let r = Rect2(pts) {
+                    let ring = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)]
+                    if Polygon.distanceToPolyline(p, ring, closed: true) <= tol * 1.5 { return o.id }
+                } else if kind == "circle", pts.count >= 2 {
+                    if abs(hypot(p.x - pts[0].x, p.y - pts[0].y) - hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)) <= tol * 1.5 { return o.id }
+                } else if Polygon.distanceToPolyline(p, pts, closed: false) <= tol * 1.5 {
+                    return o.id
+                }
             default:
                 if let pts = o.points, Polygon.contains(PathMath.tessellate(pts, closed: true), p) { return o.id }
             }
@@ -563,7 +616,7 @@ final class PlanCanvas: NSView {
             if let id = hitTest(p) {
                 model?.selection = id
                 let locked: Bool = {
-                    if case .other = project.object(id: id) { return true }
+                    if case .other(let t, _) = project.object(id: id) { return t != "markup" && t != "section" }
                     return false
                 }()
                 drag = locked ? .none : .move(id: id, start: p, current: p)
@@ -596,6 +649,28 @@ final class PlanCanvas: NSView {
         case .terrainLine:
             let s = snap(p)
             if event.clickCount >= 2 { finishTerrainLine() } else { wallPoints.append(s) }
+        case .calibrate:
+            wallPoints.append(p)
+            if wallPoints.count == 2 {
+                let a = wallPoints[0], b = wallPoints[1]
+                wallPoints = []
+                model?.tool = .select
+                let measured = hypot(b.x - a.x, b.y - a.y)
+                if measured > 0.05, let real = Calibration.ask(measured: measured, units: project.units) {
+                    edit?("Calibrate Background") { $0.background?.rescale(by: real / measured, about: a) }
+                }
+            }
+                case .markup(let k) where k.isPolyline:
+            let s = snap(p)
+            if event.clickCount >= 2 { finishMarkupLine(k) } else { wallPoints.append(s) }
+        case .markup(let k) where k == .text || k == .symbol:
+            let obj = Markup.make(k, layer: k == .text ? "text" : "notes", points: [p], text: k == .text ? "NOTE" : "●", fontSize: 0.3)
+            edit?("Add \(k.label)") { $0.objects.append(obj) }
+            model?.selection = obj.id
+            model?.tool = .select
+        case .markup, .section:
+            let s = snap(p)
+            drag = .rect(start: s, current: s)
         case .plant(let id):
             let obj = DesignObject.plant(Factory.plant(id, x: p.x, y: p.y))
             edit?("Add Plant") { $0.objects.append(obj) }
@@ -660,6 +735,8 @@ final class PlanCanvas: NSView {
                     if let i = p.index(of: id) { p.objects[i] = p.objects[i].translated(dx: dx, dy: dy) }
                 }
             }
+        case .rect(let a, let b) where tool.isTwoPoint:
+            finishTwoPoint(a, b)
         case .rect(let a, let b):
             if case .rectangle(let kind) = tool, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
                 let pts = Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y))
@@ -681,7 +758,7 @@ final class PlanCanvas: NSView {
             needsDisplay = true
             return
         }
-        guard tool == .terrainLine || { if case .wall = tool { return true }; return false }() else { return }
+        guard tool.isPolyline else { return }
         hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
         needsDisplay = true
     }
@@ -697,6 +774,33 @@ final class PlanCanvas: NSView {
         edit?("Add Terrain Line") { $0.objects.append(obj) }
         model?.selection = obj.id
         model?.tool = .select
+    }
+
+    private func finishMarkupLine(_ kind: MarkupKind) {
+        var pts = wallPoints
+        if pts.count >= 2, pts[pts.count - 1] == pts[pts.count - 2] { pts.removeLast() }
+        wallPoints = []
+        guard pts.count >= 2 else { return }
+        let obj = Markup.make(kind, layer: kind == .line ? (model?.markupLayer ?? "elec") : "notes", points: pts)
+        edit?("Add \(kind.label)") { $0.objects.append(obj) }
+        model?.selection = obj.id
+    }
+
+    private func finishTwoPoint(_ a: Vec2, _ b: Vec2) {
+        guard hypot(b.x - a.x, b.y - a.y) > 0.15 else { return }
+        let obj: DesignObject
+        switch tool {
+        case .section:
+            let used = Set(project.sectionLines.map(\.label))
+            let label = "ABCDEFGHJKLMNPQRSTUVWXYZ".map(String.init).first { !used.contains($0) } ?? "Z"
+            obj = SectionLine(a: a, b: b, label: label).object
+        case .markup(let k):
+            let layer = k == .dimension ? "dim" : k == .callout ? "text" : "notes"
+            obj = Markup.make(k, layer: layer, points: [a, b], text: k == .callout ? "NOTE" : nil, fontSize: k == .callout ? 0.3 : nil)
+        default: return
+        }
+        edit?("Add \(tool == .section ? "Section Line" : obj.typeLabel)") { $0.objects.append(obj) }
+        model?.selection = obj.id
     }
 
     private func finishWall(_ kind: WallKind) {
@@ -747,6 +851,7 @@ final class PlanCanvas: NSView {
         case 36, 76: // return, enter
             if case .wall(let kind) = tool { finishWall(kind) }
             if tool == .terrainLine { finishTerrainLine() }
+            if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
         default:
             super.keyDown(with: event)
         }

@@ -795,7 +795,7 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
         case .item(var o): o.x += dx; o.y += dy; return .item(o)
         case .terrainPoint(var o): o.x += dx; o.y += dy; return .terrainPoint(o)
         case .label(var o): o.x += dx; o.y += dy; return .label(o)
-        case .other: return self
+        case .other(let type, let raw): return type == "markup" || type == "section" ? .other(type: type, raw: raw.translatedPoints(dx: dx, dy: dy)) : self
         }
     }
 }

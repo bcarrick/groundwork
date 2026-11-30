@@ -90,12 +90,12 @@ Rough sizes are relative, not dates.
 
 ### Phase 3: finalize
 - [x] Smart Data: quantities for every category (with step code checks), plant schedule, editable cost estimate saved with the project, CSV export; Claude's get_quantities matches the web format
-- [ ] Construction: markup layers, dimensions, callouts, symbols, cross sections, pages, PDF and DXF export, printing
+- [x] Construction: markup tools on layers (utility lines with repeating labels, dimensions, text, callouts, revision clouds, arrows, rectangles, circles), cross-section lines and profiles, a page editor (templates, paper sizes, drag and resize blocks, engineering scales), vector PDF, printing, PNG and DXF export
 - [x] Presentation: own orbit camera in the 3D view (drag, pan, scroll, pinch, animated moves), saved views (Claude can render them by name), photos up to 8K with 7 effects and captions, video storyboard to H.264 MP4 (holds, smooth/linear/fade/cut transitions, per-view time of day, title, captions, music with fade-out)
 - [ ] Walk and fly modes
 - [ ] AR: USDZ export and Quick Look; GLB export
 - [x] GIS: address lookup (OpenStreetMap), aerial imagery (Esri or USGS) in the plan and draped on the 3D terrain, elevation (Terrarium tiles, bilinear), building footprints (Overpass, with a mirror fallback); Claude's load_lot_from_address works natively
-- [ ] Plot plan and DXF import
+- [x] Plot plan and DXF import: images or PDFs as the plan background with two-click scale calibration; DXF lines, polylines, arcs, circles and text as markup or hardscape
 
 ### Phase 4: release
 - [ ] Developer ID signing and notarization

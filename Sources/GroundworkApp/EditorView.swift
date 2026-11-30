@@ -12,6 +12,7 @@ struct EditorView: View {
     @State private var showData = false
     @State private var showPhoto = false
     @State private var showVideo = false
+    @State private var showConstruction = false
 
     var project: Project { document.project }
 
@@ -45,6 +46,10 @@ struct EditorView: View {
                 PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo)
             }
             ToolbarItem {
+                Button { showConstruction = true } label: { Label("Construction", systemImage: "doc.richtext") }
+                    .help("Construction documents: plan sheets, legends, sections, PDF and DXF")
+            }
+            ToolbarItem {
                 Button { showData = true } label: { Label("Smart Data", systemImage: "tablecells") }
                     .help("Quantities, plant schedule and cost estimate")
             }
@@ -61,10 +66,17 @@ struct EditorView: View {
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
+        .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection))
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { model.tool = .select }
+        .task {
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showConstruction = true
+            }
+        }
         .task { await DebugSnapshots.write(project) }
         .background(WindowReader { window in
             handle.window = window

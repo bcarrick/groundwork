@@ -248,6 +248,19 @@ public enum GIS {
 }
 
 extension BackgroundImage {
+    /// A plot plan or other image: (x, y) is the image's top-left corner in plan meters.
+    public init(plotPlan dataURL: String, x: Double, y: Double, metersPerPixel: Double, source: String?) {
+        self.init(image: dataURL, x: x, y: y, scale: metersPerPixel, rotation: 0, opacity: 0.65, visible: true, show3d: false, locked: false, source: source)
+    }
+
+    /// Rescales the image about a fixed plan point (scale calibration).
+    public mutating func rescale(by k: Double, about p: Vec2) {
+        guard k > 0, k.isFinite else { return }
+        x = p.x + (x - p.x) * k
+        y = p.y + (y - p.y) * k
+        scale *= k
+    }
+
     /// Decoded image bytes from the data URL.
     public var imageData: Data? {
         guard let comma = image.firstIndex(of: ",") else { return nil }

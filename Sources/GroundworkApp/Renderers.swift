@@ -134,6 +134,19 @@ enum DebugSnapshots {
                 }
             }
         }
+        if env["GROUNDWORK_DEBUG_PAGES"] == "1" {
+            var p = project
+            var pages = p.pageList
+            if !p.sectionLines.isEmpty, !pages.contains(where: { $0.blocks.contains { $0.kind == "section" } }) { pages.append(Project.sectionPage()) }
+            pages.append(Project.plantingPlanPage())
+            p.pageList = pages
+            let r = PageRenderer(p)
+            await r.prepare(pages)
+            try? r.pdf(pages).write(to: dir.appendingPathComponent("pages.pdf"))
+            for (i, pg) in pages.enumerated() {
+                if let img = r.image(pg, dpi: 110) { try? Renderers.png(NSImage(cgImage: img, size: .zero))?.write(to: dir.appendingPathComponent("page-\(i + 1).png")) }
+            }
+        }
         if env["GROUNDWORK_DEBUG_VIDEO"] == "1" {
             let start = Date()
             do {
@@ -147,10 +160,11 @@ enum DebugSnapshots {
         if let img = Renderers.plan(project, size: CGSize(width: 1200, height: 900)), let data = Renderers.png(img) {
             try? data.write(to: dir.appendingPathComponent("plan.png"))
         }
-        if let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
-           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+        if env["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" { try? await Task.sleep(for: .seconds(6)) }
+        for (i, w) in NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).enumerated() {
+            guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("window.png"))
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(i == 0 ? "window.png" : "window-\(i).png"))
         }
         try? await Task.sleep(for: .seconds(2))
         if let live = EditorRegistry.shared.views.allObjects.first, let img = await live.snapshotImage(), let data = Renderers.png(img) {

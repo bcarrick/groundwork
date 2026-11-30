@@ -36,6 +36,8 @@ You can also open `Package.swift` in Xcode.
 - Terrain tools: sculpt brushes, ground-cover paint, elevation points and lines, overall slope, contours in the plan
 - Present menu: saved views, high-resolution photos with effects, and video tours rendered to MP4 with music
 - Smart Data: quantities, plant schedule and an editable cost estimate, with CSV export
+- Construction documents: markup and cross sections on the plan, sheets with title block, legends, quantities and 3D views, exported as vector PDF, PNG or DXF, or printed
+- Plot plan (image or PDF) and DXF import
 - Load Lot from Address: aerial imagery, terrain elevation and building footprints for a real property (the address is sent to OpenStreetMap)
 - Inspector for each object type: sizes in feet and inches or meters, materials, colors, roof style and pitch
 

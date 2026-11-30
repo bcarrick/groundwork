@@ -80,6 +80,27 @@ enum Tool: Equatable {
     case paint
     case terrainPoint
     case terrainLine
+    case markup(MarkupKind)
+    case section
+    case calibrate
+
+    /// Tools that collect clicked points until a double-click or Return.
+    var isPolyline: Bool {
+        switch self {
+        case .wall, .terrainLine, .calibrate: true
+        case .markup(let k): k.isPolyline
+        default: false
+        }
+    }
+
+    /// Tools that drag from one point to another.
+    var isTwoPoint: Bool {
+        switch self {
+        case .section: true
+        case .markup(let k): !k.isPolyline && k != .text && k != .symbol
+        default: false
+        }
+    }
 
     var isBrush: Bool {
         switch self {
@@ -99,6 +120,17 @@ enum Tool: Equatable {
         case .paint: "Drag to paint ground cover. Choose the material in the sidebar."
         case .terrainPoint: "Click to add an elevation point, then set its height in the inspector."
         case .terrainLine: "Click points for a terrain line; double-click or press Return to finish."
+        case .markup(let k):
+            switch k {
+            case .line, .arrow: "Click points for the \(k.label.lowercased()); double-click or press Return to finish."
+            case .text, .symbol: "Click to place \(k.label.lowercased()), then edit it in the inspector."
+            case .callout: "Drag from the point you're calling out to where the note goes."
+            case .cloud, .rect: "Drag a rectangle."
+            case .circle: "Drag from the center outward."
+            case .dimension: "Drag between the two points to dimension."
+            }
+        case .section: "Drag a cross-section line. The view looks to the left of the direction you drag."
+        case .calibrate: "Click two points on the background whose real distance you know."
         }
     }
 }
@@ -120,5 +152,7 @@ final class EditorModel {
     var brushRadius = 2.0
     var brushStrength = 0.6
     var paintMaterial = "mulch-brown"
+    /// Layer for new utility lines.
+    var markupLayer = "elec"
     let undoBox = UndoBox()
 }

@@ -60,6 +60,26 @@ struct LibraryView: View {
             toolRow("Elevation Point", "mappin.and.ellipse", .terrainPoint)
             toolRow("Terrain Line", "point.topleft.down.to.point.bottomright.curvepath", .terrainLine)
         }
+        SwiftUI.Section("Construction Markup") {
+            toolRow("Utility Line", "point.3.connected.trianglepath.dotted", .markup(.line))
+            if model.tool == .markup(.line) {
+                Picker("Layer", selection: $model.markupLayer) {
+                    Text("Electrical").tag("elec")
+                    Text("Plumbing").tag("water")
+                    Text("Gas").tag("gas")
+                    Text("Irrigation").tag("irr")
+                    Text("Notes").tag("notes")
+                }
+            }
+            toolRow("Dimension", "ruler", .markup(.dimension))
+            toolRow("Text", "textformat", .markup(.text))
+            toolRow("Callout", "text.bubble", .markup(.callout))
+            toolRow("Revision Cloud", "cloud", .markup(.cloud))
+            toolRow("Arrow", "arrow.up.right", .markup(.arrow))
+            toolRow("Rectangle", "rectangle", .markup(.rect))
+            toolRow("Circle", "circle", .markup(.circle))
+            toolRow("Cross-Section Line", "line.diagonal.arrow", .section)
+        }
         if model.tool.isBrush {
             SwiftUI.Section("Brush") {
                 VStack(alignment: .leading, spacing: 2) {
