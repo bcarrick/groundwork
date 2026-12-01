@@ -33,6 +33,24 @@ final class EditorRegistry {
                 if let h = EditorRegistry.shared.handles.compactMap(\.handle).first(where: { $0.window === window }) { EditorRegistry.shared.active = h }
             }
         }
+        // A closed project window leaves Claude's list right away.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                let r = EditorRegistry.shared
+                r.handles.removeAll { $0.handle == nil || ($0.handle?.window != nil && $0.handle?.window === window) }
+                if r.pinned?.window === window { r.pinned = nil }
+                if r.active?.window === window { r.active = nil }
+            }
+        }
+    }
+
+    /// Whether Claude can work in a window: on screen, minimized to the Dock, or in a hidden
+    /// app all count (a minimized window isn't "visible" to AppKit, but it's still open).
+    /// `ifUnknown` is the answer for a handle whose window isn't attached yet.
+    private func isOpen(_ h: EditorHandle, ifUnknown: Bool) -> Bool {
+        guard let w = h.window else { return ifUnknown }
+        return w.isVisible || w.isMiniaturized || NSApp.isHidden
     }
 
     func register(_ h: EditorHandle) {
@@ -41,7 +59,7 @@ final class EditorRegistry {
         active = h
     }
 
-    var all: [EditorHandle] { handles.compactMap(\.handle).filter { $0.window?.isVisible ?? true } }
+    var all: [EditorHandle] { handles.compactMap(\.handle).filter { isOpen($0, ifUnknown: true) } }
 
     /// A window Claude opened with new_project. Claude keeps working there while it's open, even if
     /// another window (for example one macOS restored at launch) takes focus.
@@ -55,8 +73,8 @@ final class EditorRegistry {
 
     /// The project Claude works on: the one it created, else the key window's, else the most recent.
     var current: EditorHandle? {
-        if let p = pinned, p.window?.isVisible ?? false { return p }
-        if let a = active, a.window?.isVisible ?? true { return a }
+        if let p = pinned, isOpen(p, ifUnknown: false) { return p }
+        if let a = active, isOpen(a, ifUnknown: true) { return a }
         return all.last
     }
 }

@@ -33,7 +33,6 @@ enum Renderers {
 
     private static func drawRuler(_ p: Project, canvas: PlanCanvas, size: CGSize) {
         let unit = p.units == .metric ? 1.0 : FT
-        let step = p.units == .metric ? 5.0 : 10 * FT
         let u = p.units == .metric ? "m" : "ft"
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black]
         func label(_ text: String, at pt: CGPoint, centered: Bool) {
@@ -51,6 +50,7 @@ enum Renderers {
         let lo = canvas.viewPoint(Vec2(0, 0))
         let minPlanX = -Double(lo.x) / Double(canvas.viewPoint(Vec2(1, 0)).x - lo.x)
         let pxPerM = Double(canvas.viewPoint(Vec2(1, 0)).x - lo.x)
+        let step = rulerStep(pxPerMeter: pxPerM, unit: unit)
         let maxPlanX = minPlanX + Double(size.width) / pxPerM
         let minPlanY = -Double(lo.y) / pxPerM
         let maxPlanY = minPlanY + Double(size.height) / pxPerM
@@ -64,6 +64,14 @@ enum Renderers {
         NSColor.white.withAlphaComponent(0.85).setFill()
         r.fill()
         note.draw(at: CGPoint(x: r.minX + 6, y: r.minY + 3))
+    }
+
+    /// Spacing between ruler labels (meters): the smallest round number of project units that
+    /// keeps labels at least 70 px apart, so large sites stay readable.
+    static func rulerStep(pxPerMeter: Double, unit: Double, minPixels: Double = 70) -> Double {
+        let steps: [Double] = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]
+        for s in steps where s * unit * pxPerMeter >= minPixels { return s * unit }
+        return steps.last! * unit
     }
 
     /// Camera presets for 3D renders.
@@ -158,6 +166,9 @@ enum DebugSnapshots {
                 } catch {
                     try? "\(name) failed: \(error)\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
                 }
+            }
+            if let bytes = try? await ARExport.write(project, to: dir.appendingPathComponent("design-obj"), format: .obj) {
+                try? "design-obj: \(bytes) bytes\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))
             }
             if let bytes = try? await ARExport.write(project, to: dir.appendingPathComponent("design.glb"), format: .glb) {
                 try? "design.glb: \(bytes) bytes\n".appendLine(to: dir.appendingPathComponent("usdz.txt"))

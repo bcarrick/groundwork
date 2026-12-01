@@ -1,7 +1,9 @@
-// Exports the design as USDZ for AR Quick Look on iPhone, iPad and Apple Vision Pro (previewed
-// on the Mac with Quick Look), or as GLB for Android, the web and other 3D apps.
+// Exports the design as a 3D model: USDZ for AR Quick Look on iPhone, iPad and Apple Vision Pro
+// (previewed on the Mac with Quick Look), GLB for Blender, Unity (with glTFast), Android and the
+// web, or OBJ (a folder with the .obj, .mtl and textures) for Unity and other apps without add-ons.
 
 import AppKit
+import ImageIO
 import Metal
 import GroundworkCore
 import QuickLook
@@ -9,10 +11,31 @@ import RealityKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum ModelFormat: String, CaseIterable {
-    case usdz, glb
+enum ModelFormat: String, CaseIterable, Identifiable {
+    case glb, obj, usdz
+    var id: String { rawValue }
     var fileExtension: String { rawValue }
-    var contentType: UTType { self == .usdz ? .usdz : UTType(filenameExtension: "glb") ?? .data }
+    var contentType: UTType {
+        switch self {
+        case .usdz: .usdz
+        case .glb: UTType(filenameExtension: "glb") ?? .data
+        case .obj: .folder
+        }
+    }
+    var label: String {
+        switch self {
+        case .glb: "GLB (glTF)"
+        case .obj: "OBJ"
+        case .usdz: "USDZ"
+        }
+    }
+    var useFor: String {
+        switch self {
+        case .glb: "Blender: File > Import > glTF 2.0. Unity: add the free glTFast package (Window > Package Manager > Unity Registry), then drag the file into Assets. Also web viewers and Android AR. Keeps materials, leaf cutouts and shared plant meshes, so files stay small."
+        case .obj: "Saves a folder with the .obj, .mtl and textures. Unity: drag the folder into Assets, no packages needed. Blender: File > Import > Wavefront (.obj). Most other 3D apps open it too. Larger files, since every plant is written out in full; in Unity, set leaf materials to Cutout."
+        case .usdz: "AR Quick Look on iPhone, iPad and Apple Vision Pro, Reality Composer, and Blender's USD importer (File > Import > Universal Scene Description)."
+        }
+    }
 }
 
 struct ARExportOptions: Equatable {
@@ -70,9 +93,66 @@ enum ARExport {
         let e = entity(project, options: options)
         let scene = await USDExtractor().scene(from: e, name: project.name.isEmpty ? "Design" : project.name)
         try Task.checkCancellation()
-        let data = format == .usdz ? USDZ.package(scene) : GLB.package(scene)
-        try data.write(to: url, options: .atomic)
-        return data.count
+        switch format {
+        case .usdz, .glb:
+            let data = format == .usdz ? USDZ.package(scene) : GLB.package(scene)
+            try data.write(to: url, options: .atomic)
+            return data.count
+        case .obj:
+            // A folder: <name>.obj, <name>.mtl and textures/.
+            let files = OBJ.export(scene, name: project.name.isEmpty ? "Design" : project.name, bakeTint: bakeTint, alphaMask: alphaMask)
+            try? FileManager.default.removeItem(at: url)
+            try FileManager.default.createDirectory(at: url.appendingPathComponent("textures"), withIntermediateDirectories: true)
+            var total = 0
+            for f in files {
+                try f.data.write(to: url.appendingPathComponent(f.path), options: .atomic)
+                total += f.data.count
+            }
+            return total
+        }
+    }
+
+    /// A grayscale PNG whose gray and alpha both hold the texture's alpha (a cutout mask).
+    nonisolated static func alphaMask(_ t: USDZ.Texture) -> Data? {
+        guard let src = CGImageSourceCreateWithData(t.data as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let w = img.width, h = img.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let buf = ctx.data else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let p = buf.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        // The buffer is premultiplied: gray a at alpha a is stored as a * a / 255, so the saved
+        // PNG has both its gray and its alpha equal to the texture's alpha.
+        for i in stride(from: 0, to: w * h * 4, by: 4) {
+            let a = Int(p[i + 3])
+            let v = UInt8(a * a / 255)
+            p[i] = v; p[i + 1] = v; p[i + 2] = v
+        }
+        guard let out = ctx.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:])
+    }
+
+    /// A color texture multiplied by a material tint, in the texture's own format. Tints are
+    /// linear; the image is sRGB-encoded, so the tint is encoded the same way before multiplying.
+    nonisolated static func bakeTint(_ t: USDZ.Texture, _ tint: SIMD3<Float>) -> Data? {
+        guard let src = CGImageSourceCreateWithData(t.data as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let w = img.width, h = img.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let buf = ctx.data else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        func enc(_ v: Float) -> Float {
+            let x = max(0, min(1, v))
+            return x <= 0.0031308 ? x * 12.92 : 1.055 * powf(x, 1 / 2.4) - 0.055
+        }
+        let k = (enc(tint.x), enc(tint.y), enc(tint.z))
+        let p = buf.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        for i in stride(from: 0, to: w * h * 4, by: 4) {
+            p[i] = UInt8(Float(p[i]) * k.0)
+            p[i + 1] = UInt8(Float(p[i + 1]) * k.1)
+            p[i + 2] = UInt8(Float(p[i + 2]) * k.2)
+        }
+        guard let out = ctx.makeImage() else { return nil }
+        let png = t.path.lowercased().hasSuffix(".png")
+        return NSBitmapImageRep(cgImage: out).representation(using: png ? .png : .jpeg, properties: png ? [:] : [.compressionFactor: 0.85])
     }
 
     /// A temporary file named after the project, for previews and sharing.
@@ -84,7 +164,8 @@ enum ARExport {
 
     static func fileName(_ project: Project, format: ModelFormat = .usdz) -> String {
         let n = project.name.trimmingCharacters(in: .whitespaces)
-        return (n.isEmpty ? "Design" : n.replacingOccurrences(of: "/", with: "-")) + "." + format.fileExtension
+        let base = n.isEmpty ? "Design" : n.replacingOccurrences(of: "/", with: "-")
+        return format == .obj ? base + " OBJ" : base + "." + format.fileExtension
     }
 
     /// USD prim names allow letters, digits and underscores, and can't start with a digit.
@@ -440,5 +521,73 @@ final class USDExtractor {
 
     private func encode(_ img: CGImage, type: NSBitmapImageRep.FileType) -> Data? {
         NSBitmapImageRep(cgImage: img).representation(using: type, properties: type == .jpeg ? [.compressionFactor: 0.85] : [:])
+    }
+}
+
+// MARK: - Export 3D Model sheet
+
+/// File > Export 3D Model: GLB, OBJ or USDZ with the same options as View in AR.
+struct Export3DSheet: View {
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @State private var format: ModelFormat = .glb
+    @State private var options = ARExportOptions()
+    @State private var working = false
+    @State private var status = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Export 3D Model").font(.title2.bold())
+            Text("Save the design for Blender, Unity and other 3D apps. Units are meters, Y is up and north is \u{2212}Z; the ground at the center of the site is at the origin. Lights, sky and the horizon are left out.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Form {
+                Picker("Format", selection: $format) {
+                    ForEach(ModelFormat.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(format.useFor).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Picker("Size", selection: $options.scale) {
+                    ForEach(ARExportOptions.Scale.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("Include the house", isOn: $options.includeHouse)
+                Toggle("Include neighboring houses and trees", isOn: $options.includeSurroundings)
+            }
+            .formStyle(.grouped)
+            .frame(height: 290)
+            HStack(spacing: 8) {
+                if working { ProgressView().controlSize(.small) }
+                Text(status).font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(height: 18)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Export…") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(working)
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+    }
+
+    private func save() async {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ARExport.fileName(project, format: format)
+        if format == .obj {
+            panel.message = "Groundwork saves a folder with the .obj file, its .mtl materials and the textures."
+        } else {
+            panel.allowedContentTypes = [format.contentType]
+        }
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        working = true
+        status = "Exporting…"
+        defer { working = false }
+        do {
+            let bytes = try await ARExport.write(project, to: dest, options: options, format: format)
+            status = "Saved \(dest.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))"
+            NSWorkspace.shared.activateFileViewerSelecting([dest])
+        } catch {
+            status = "Export failed: \(error.localizedDescription)"
+        }
     }
 }

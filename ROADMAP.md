@@ -96,6 +96,7 @@ Rough sizes are relative, not dates.
 - [x] Walk and fly modes: first-person look and keyboard movement, walking at 1.65 m eye height over the walkable surface with collisions against houses, walls, fences and hedges (gates open, low seat walls can be stepped over), flying with up and down keys
 - [x] AR: USDZ export (UsdPreviewSurface materials with the procedural textures, instanced plants, real-world or tabletop scale, passes `usdchecker --arkit`), Quick Look preview, sharing, and Claude's export_ar
 - [x] GLB export: binary glTF 2.0 from the same scene (metallic-roughness materials, cutout leaves, shared plant meshes, embedded JPEG/PNG textures); checked by loading in three.js
+- [x] OBJ export for Unity and Blender without add-ons (flattened instances, baked tiling and tints, grayscale cutout masks, PBR MTL extension); File > Export 3D Model with GLB, OBJ and USDZ; checked by loading in three.js. Not yet opened in Blender or Unity themselves
 - [x] GIS: address lookup (OpenStreetMap), aerial imagery (Esri or USGS) in the plan and draped on the 3D terrain, elevation (Terrarium tiles, bilinear), building footprints (Overpass, with a mirror fallback); Claude's load_lot_from_address works natively
 - [x] Plot plan and DXF import: images or PDFs as the plan background with two-click scale calibration; DXF lines, polylines, arcs, circles and text as markup or hardscape
 

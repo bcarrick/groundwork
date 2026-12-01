@@ -18,6 +18,11 @@ enum AgentHost {
         if tool == "new_project" {
             return try await newProject(a, client: client, didCreateProject: didCreateProject)
         }
+        if tool == "search_catalog", EditorRegistry.shared.current == nil, client != .chatGPT {
+            // The catalog doesn't depend on a design; answer in feet like a new project would.
+            var p = Project.new()
+            return try AgentTools.run(tool, args: args, project: &p)
+        }
         guard let editor = client == .chatGPT ? sharedEditor : EditorRegistry.shared.current else {
             throw ToolError("No project is open. Call new_project first (template \"empty\" or \"sample\").")
         }
@@ -141,11 +146,11 @@ enum AgentHost {
         if a["scale"]?.stringValue == "tabletop" { o.scale = .tabletop }
         if let v = a["include_house"]?.boolValue { o.includeHouse = v }
         if let v = a["include_surroundings"]?.boolValue { o.includeSurroundings = v }
-        let format: ModelFormat = a["format"]?.stringValue?.lowercased() == "glb" ? .glb : .usdz
+        let format = ModelFormat(rawValue: a["format"]?.stringValue?.lowercased() ?? "") ?? .usdz
         let docURL = (editor.window?.windowController?.document as? NSDocument)?.fileURL
         let folder = docURL?.deletingLastPathComponent() ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         var name = ARExport.fileName(p, format: format)
-        if o.scale == .tabletop { name = name.replacingOccurrences(of: "." + format.fileExtension, with: " (tabletop)." + format.fileExtension) }
+        if o.scale == .tabletop { name = format == .obj ? name + " (tabletop)" : name.replacingOccurrences(of: "." + format.fileExtension, with: " (tabletop)." + format.fileExtension) }
         let url = folder.appendingPathComponent(name)
         let bytes = try await ARExport.write(p, to: url, options: o, format: format)
         NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -153,9 +158,7 @@ enum AgentHost {
             "file": .string(url.path),
             "size": .string(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)),
             "scale": .string(o.scale == .fullSize ? "real-world size" : "tabletop, 1:\(Int((1 / ARExport.scaleFactor(p, o)).rounded()))"),
-            "note": .string(format == .usdz
-                ? "Shown in Finder. Send it to an iPhone or iPad with AirDrop, Messages or Mail and tap it to open in AR Quick Look."
-                : "Shown in Finder. GLB opens in Android's Scene Viewer, web 3D viewers, Blender and most 3D apps."),
+            "note": .string(format.useFor),
         ]).prettyJSON)
     }
 

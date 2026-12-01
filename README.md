@@ -23,6 +23,22 @@ xcrun --sdk macosx swift test
 
 You can also open `Package.swift` in Xcode.
 
+## Using designs in Blender and Unity
+
+Choose **File > Export 3D Model…** (Shift-Command-E) and pick a format. Every format is in meters with Y up and north toward −Z, centered on the middle of the site at ground level. Lights, sky and the horizon are left out; **Include neighboring houses and trees** adds the surroundings.
+
+| App | Best format | How to import |
+|---|---|---|
+| Blender | GLB | File > Import > glTF 2.0 (.glb/.gltf). Materials, textures, leaf cutouts and shared plant meshes come through. |
+| Blender | OBJ | File > Import > Wavefront (.obj), pick the `.obj` inside the exported folder. |
+| Unity | GLB | Install Unity's free **glTFast** package (Window > Package Manager > Unity Registry), then drag the `.glb` into Assets. |
+| Unity | OBJ | Drag the exported folder into Assets; no packages needed. Set leaf and petal materials to Cutout (Standard shader, Rendering Mode) so leaves aren't drawn as squares. |
+| Other apps | OBJ or GLB | Most 3D apps open one or both. |
+
+GLB keeps one copy of each plant model and repeats it, so it stays small. OBJ can't do that, so every plant is written out in full and files are larger; tinted textures are baked into copies so the colors survive importers that ignore the material color, and cutout leaves get grayscale alpha masks. USDZ also opens in Blender (File > Import > Universal Scene Description) and is the format for AR Quick Look.
+
+Claude's `export_ar` tool writes any of the three (`format`: `usdz`, `glb` or `obj`).
+
 ## Releasing
 
 To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`.

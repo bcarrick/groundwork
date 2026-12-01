@@ -16,6 +16,7 @@ struct EditorView: View {
     @State private var showVideo = false
     @State private var showConstruction = false
     @State private var showAR = false
+    @State private var showExport3D = false
 
     var project: Project { document.project }
 
@@ -75,9 +76,10 @@ struct EditorView: View {
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
         .sheet(isPresented: $showAR) { ARSheet(project: project) }
+        .sheet(isPresented: $showExport3D) { Export3DSheet(project: project) }
         .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
-        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite))
+        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }))
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { model.tool = .select }
         .task {
@@ -88,6 +90,10 @@ struct EditorView: View {
             if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_AR_SHEET"] == "1" {
                 try? await Task.sleep(for: .seconds(1))
                 showAR = true
+            }
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_EXPORT_SHEET"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showExport3D = true
             }
         }
         .task { await DebugSnapshots.write(project) }
@@ -266,6 +272,7 @@ struct StatusBar: View {
 struct EditorActions {
     var deleteSelection: () -> Void
     var fitSite: () -> Void
+    var export3D: () -> Void = {}
 }
 
 extension FocusedValues {
@@ -278,6 +285,11 @@ struct EditorCommands: Commands {
     @FocusedValue(\.editorActions) private var actions
 
     var body: some Commands {
+        CommandGroup(after: .importExport) {
+            Button("Export 3D Model…") { actions?.export3D() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+        }
         CommandMenu("View Mode") {
             ForEach(Array(ViewMode.allCases.enumerated()), id: \.offset) { i, mode in
                 Button(mode.rawValue) { model?.viewMode = mode }
