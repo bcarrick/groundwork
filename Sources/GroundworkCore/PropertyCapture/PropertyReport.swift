@@ -1,0 +1,394 @@
+// Property capture: what a capture collects about one address, and the context.md written next to
+// its images so Claude or ChatGPT can model the property in Blender or another 3D app.
+// Pure data and math; the network and MapKit work is in PropertyCaptureEngine.swift.
+
+import Foundation
+
+public enum PropertyCapture {}
+
+public struct CaptureOptions: Sendable, Equatable {
+    public enum Coverage: String, CaseIterable, Sendable, Identifiable {
+        case quick = "Quick", standard = "Standard", detailed = "Detailed"
+        public var id: String { rawValue }
+    }
+
+    /// Apple Maps 3D (Flyover) views orbiting the building.
+    public var flyover = true
+    /// Apple Look Around street-level views.
+    public var lookAround = true
+    /// Top-down aerial imagery (Esri) and Apple satellite and map views.
+    public var aerial = true
+    /// OpenStreetMap footprint and tags, nearby features, terrain slope.
+    public var siteInfo = true
+    /// Google Street View Static API (needs the user's own API key).
+    public var streetView = false
+    public var coverage: Coverage = .standard
+    public init() {}
+}
+
+public struct CapturedImage: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { file }
+    /// Path relative to the capture folder.
+    public var file: String
+    public var source: String
+    /// orbit, top-down, street, aerial, map or contact-sheet.
+    public var kind: String
+    public var description: String
+    /// Compass direction the camera looks (0 = north, 90 = east).
+    public var headingDeg: Double?
+    /// How far below the horizon the camera looks (0 = level, 90 = straight down).
+    public var lookDownDeg: Double?
+    /// Distance from the camera to what it looks at.
+    public var distanceM: Double?
+    /// Camera position in meters [x east, y north, z up] from the building centroid at ground level.
+    public var camera: [Double]?
+    public var fovDeg: Double?
+    /// A good image to start with or to upload when only a few are allowed.
+    public var key = false
+    /// Imagery date, when the provider gives one.
+    public var date: String?
+
+    public init(file: String, source: String, kind: String, description: String, headingDeg: Double? = nil, lookDownDeg: Double? = nil,
+                distanceM: Double? = nil, camera: [Double]? = nil, fovDeg: Double? = nil, key: Bool = false, date: String? = nil) {
+        self.file = file; self.source = source; self.kind = kind; self.description = description
+        self.headingDeg = headingDeg; self.lookDownDeg = lookDownDeg; self.distanceM = distanceM
+        self.camera = camera; self.fovDeg = fovDeg; self.key = key; self.date = date
+    }
+}
+
+public struct FootprintStats: Codable, Sendable, Equatable {
+    public var areaM2: Double
+    public var perimeterM: Double
+    /// Sides of the smallest rectangle around the footprint.
+    public var lengthM: Double
+    public var widthM: Double
+    /// Compass bearing of the long side, 0–180.
+    public var longAxisBearingDeg: Double
+    public var vertexCount: Int
+
+    /// Stats for a footprint in local meters (x east, y north).
+    public static func compute(_ pts: [Vec2]) -> FootprintStats? {
+        guard pts.count >= 3 else { return nil }
+        var perimeter = 0.0
+        for i in pts.indices { let q = pts[(i + 1) % pts.count]; perimeter += hypot(q.x - pts[i].x, q.y - pts[i].y) }
+        // The smallest-area bounding rectangle has a side along one of the polygon's edges.
+        var best: (area: Double, a: Double, b: Double, dir: Vec2)?
+        for i in pts.indices {
+            let q = pts[(i + 1) % pts.count]
+            let len = hypot(q.x - pts[i].x, q.y - pts[i].y)
+            guard len > 1e-6 else { continue }
+            let u = Vec2((q.x - pts[i].x) / len, (q.y - pts[i].y) / len), v = Vec2(-u.y, u.x)
+            let us = pts.map { $0.x * u.x + $0.y * u.y }, vs = pts.map { $0.x * v.x + $0.y * v.y }
+            let a = us.max()! - us.min()!, b = vs.max()! - vs.min()!
+            if best == nil || a * b < best!.area - 1e-9 { best = (a * b, a, b, u) }
+        }
+        guard let r = best else { return nil }
+        let longDir = r.a >= r.b ? r.dir : Vec2(-r.dir.y, r.dir.x)
+        var bearing = PropertyCapture.bearing(Vec2(0, 0), longDir).truncatingRemainder(dividingBy: 180)
+        if bearing < 0 { bearing += 180 }
+        return FootprintStats(areaM2: Polygon.area(pts), perimeterM: perimeter, lengthM: max(r.a, r.b), widthM: min(r.a, r.b),
+                              longAxisBearingDeg: bearing, vertexCount: pts.count)
+    }
+}
+
+public struct SiteFeature: Codable, Sendable, Equatable {
+    public var kind: String
+    public var name: String?
+    public var distanceM: Double
+    /// Compass bearing from the building centroid.
+    public var bearingDeg: Double
+    public init(kind: String, name: String?, distanceM: Double, bearingDeg: Double) {
+        self.kind = kind; self.name = name; self.distanceM = distanceM; self.bearingDeg = bearingDeg
+    }
+}
+
+public struct SlopeInfo: Codable, Sendable, Equatable {
+    /// Highest minus lowest point over the sampled area.
+    public var rangeM: Double
+    /// Average grade of the best-fit plane, in percent.
+    public var gradePercent: Double
+    /// Compass bearing the ground falls toward (nil when it is flat).
+    public var downhillBearingDeg: Double?
+    public var sampledSizeM: Double
+
+    /// Fits a plane to an elevation grid (row 0 to the south, column 0 to the west).
+    public static func fit(_ grid: [Float], nx: Int, ny: Int, sizeM: Double) -> SlopeInfo? {
+        guard nx > 1, ny > 1, grid.count == nx * ny, let mn = grid.min(), let mx = grid.max() else { return nil }
+        // Least squares z = a x + b y + c on a centered, symmetric grid: a and b separate.
+        var sxz = 0.0, syz = 0.0, sxx = 0.0, syy = 0.0
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let x = -sizeM / 2 + sizeM * Double(i) / Double(nx - 1)
+                let y = -sizeM / 2 + sizeM * Double(j) / Double(ny - 1)
+                let z = Double(grid[j * nx + i])
+                sxz += x * z; syz += y * z; sxx += x * x; syy += y * y
+            }
+        }
+        let a = sxz / sxx, b = syz / syy
+        let grade = hypot(a, b) * 100
+        let downhill = grade < 0.5 ? nil : PropertyCapture.bearing(Vec2(0, 0), Vec2(-a, -b))
+        return SlopeInfo(rangeM: Double(mx - mn), gradePercent: grade, downhillBearingDeg: downhill, sampledSizeM: sizeM)
+    }
+}
+
+public struct PropertyReport: Codable, Sendable {
+    /// The address as the user typed it.
+    public var address: String
+    /// The address as the geocoder matched it.
+    public var resolvedAddress: String
+    /// Where the camera aims: the building centroid when a footprint was found, else the geocoded point.
+    public var lat: Double
+    public var lon: Double
+    public var geocodedLat: Double
+    public var geocodedLon: Double
+    public var createdAt: Date
+    /// Main building outline in meters (x east, y north) from the building centroid, counter-clockwise.
+    public var footprint: [[Double]]?
+    public var buildingTags: [String: String] = [:]
+    public var stats: FootprintStats?
+    public var nearbyBuildings = 0
+    /// Nearest named street, which the front of the house most likely faces.
+    public var street: SiteFeature?
+    public var features: [SiteFeature] = []
+    public var slope: SlopeInfo?
+    public var images: [CapturedImage] = []
+    public var notes: [String] = []
+    public var sources: [String] = []
+
+    public init(address: String, resolvedAddress: String, lat: Double, lon: Double, createdAt: Date = Date()) {
+        self.address = address; self.resolvedAddress = resolvedAddress
+        self.lat = lat; self.lon = lon; geocodedLat = lat; geocodedLon = lon
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - Helpers
+
+extension PropertyCapture {
+    /// A Finder-safe folder name for an address.
+    public static func folderName(_ address: String) -> String {
+        var s = address.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: "\\", with: "-")
+        s = s.components(separatedBy: .newlines).joined(separator: " ")
+        s = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        while s.hasPrefix(".") { s.removeFirst() }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
+        if s.count > 120 { s = String(s.prefix(120)).trimmingCharacters(in: CharacterSet(charactersIn: " ,.")) }
+        return s.isEmpty ? "Property" : s
+    }
+
+    /// `base/name`, or `base/name 2`, `name 3`… when it already exists.
+    public static func uniqueFolder(in base: URL, name: String, exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> URL {
+        var url = base.appendingPathComponent(name, isDirectory: true)
+        var n = 2
+        while exists(url) { url = base.appendingPathComponent("\(name) \(n)", isDirectory: true); n += 1 }
+        return url
+    }
+
+    /// Compass bearing in degrees (0 = north, 90 = east) from a to b, in local meters.
+    public static func bearing(_ a: Vec2, _ b: Vec2) -> Double {
+        var d = atan2(b.x - a.x, b.y - a.y) * 180 / .pi
+        if d < 0 { d += 360 }
+        return d
+    }
+
+    public static func compass(_ deg: Double) -> String {
+        let names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
+        let d = (deg.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        return names[Int((d + 22.5) / 45) % 8]
+    }
+
+    /// A point `meters` away from a latitude/longitude toward a compass bearing.
+    public static func offset(lat: Double, lon: Double, bearing: Double, meters: Double) -> (lat: Double, lon: Double) {
+        let r = 6_378_137.0, b = bearing * .pi / 180
+        return (lat + meters * cos(b) / r * 180 / .pi, lon + meters * sin(b) / (r * cos(lat * .pi / 180)) * 180 / .pi)
+    }
+
+    /// Where a camera sits that looks at the origin from `distance` meters, `pitch` degrees off
+    /// straight down (MapKit's convention) and facing `heading`.
+    public static func orbitCamera(heading: Double, pitch: Double, distance: Double) -> [Double] {
+        let h = heading * .pi / 180, p = pitch * .pi / 180
+        let horiz = distance * sin(p)
+        // "+ 0" turns -0.0 into 0.0 so the file reads cleanly.
+        return [-sin(h) * horiz, -cos(h) * horiz, distance * cos(p)].map { ($0 * 10).rounded() / 10 + 0 }
+    }
+
+    public struct OrbitShot: Sendable, Equatable {
+        public var heading: Double
+        /// MapKit pitch: degrees off straight down.
+        public var pitch: Double
+        /// Multiple of the base orbit distance.
+        public var distance: Double
+    }
+
+    /// The 3D views to take around the building for a coverage level.
+    public static func orbitPlan(_ c: CaptureOptions.Coverage) -> [OrbitShot] {
+        let rings: [(pitch: Double, count: Int, distance: Double)]
+        switch c {
+        case .quick: rings = [(45, 8, 1), (65, 8, 1)]
+        case .standard: rings = [(35, 12, 1), (55, 12, 1), (70, 12, 0.85), (50, 4, 2.4)]
+        case .detailed: rings = [(30, 24, 1), (45, 24, 1), (60, 24, 0.9), (72, 24, 0.8), (50, 8, 2.4)]
+        }
+        return rings.flatMap { ring in
+            (0..<ring.count).map { OrbitShot(heading: Double($0) * 360 / Double(ring.count), pitch: ring.pitch, distance: ring.distance) }
+        }
+    }
+
+    /// Points around the property to look at it from, for street-level sources: the property first.
+    public static func ringPoints(_ c: CaptureOptions.Coverage) -> [(bearing: Double, meters: Double)] {
+        let rings: [(meters: Double, count: Int)]
+        switch c {
+        case .quick: rings = [(25, 4)]
+        case .standard: rings = [(20, 8), (40, 4)]
+        case .detailed: rings = [(15, 8), (30, 8), (50, 8)]
+        }
+        return [(0, 0)] + rings.flatMap { r in (0..<r.count).map { (Double($0) * 360 / Double(r.count), r.meters) } }
+    }
+
+    /// How far the 3D orbit camera sits, from the building's longest side.
+    public static func orbitDistance(buildingSize: Double?) -> Double {
+        max(120, (buildingSize ?? 18) * 4.5)
+    }
+}
+
+// MARK: - context.md
+
+extension PropertyReport {
+    func f(_ v: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", v) }
+
+    /// The Markdown file a person hands to Claude or ChatGPT along with the images.
+    public func contextMarkdown() -> String {
+        var md: [String] = []
+        let date = ISO8601DateFormatter.string(from: createdAt, timeZone: .current, formatOptions: [.withFullDate])
+        md.append("# Property context: \(address)")
+        md.append("")
+        md.append("Collected by Groundwork on \(date) from public map sources, for building a 3D model of this property in Blender or another 3D app. The images are in the folders next to this file; `metadata.json` holds the same information for scripts.")
+        md.append("")
+
+        md.append("## Location")
+        md.append("")
+        md.append("- Address: \(address)")
+        if resolvedAddress != address { md.append("- Matched as: \(resolvedAddress)") }
+        md.append("- Coordinates: \(f(lat, 6)), \(f(lon, 6))" + (footprint != nil ? " (center of the main building)" : " (geocoded point; no building outline was found)"))
+        md.append("- Maps: [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19) · [Google Maps](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=\(f(lat, 6))&mlon=\(f(lon, 6))#map=19/\(f(lat, 6))/\(f(lon, 6)))")
+        md.append("")
+
+        md.append("## Coordinate system")
+        md.append("")
+        md.append("All positions are in meters from the center of the main building's footprint at ground level: **x = east, y = north, z = up**. That matches Blender's axes (Z up, −Y is south), so a coordinate here can be used in Blender unchanged with north along +Y. Headings are compass bearings (0° north, 90° east) of the direction the camera looks. \"Look-down\" is how far below the horizon the camera points (0° level, 90° straight down).")
+        md.append("")
+
+        md.append("## Main building")
+        md.append("")
+        if let s = stats {
+            md.append("From the OpenStreetMap outline (traced from aerial imagery; usually within about a meter, but check it against the images):")
+            md.append("")
+            md.append("- Footprint area: \(f(s.areaM2, 0)) m² (\(f(s.areaM2 * 10.7639, 0)) sq ft)")
+            md.append("- Overall size: \(f(s.lengthM)) m × \(f(s.widthM)) m (\(f(s.lengthM * 3.28084, 0)) ft × \(f(s.widthM * 3.28084, 0)) ft), smallest enclosing rectangle")
+            md.append("- Long side runs \(f(s.longAxisBearingDeg, 0))° / \(f(s.longAxisBearingDeg + 180, 0))° (\(PropertyCapture.compass(s.longAxisBearingDeg))–\(PropertyCapture.compass(s.longAxisBearingDeg + 180)))")
+            md.append("- Perimeter: \(f(s.perimeterM)) m, \(s.vertexCount) corners")
+        } else {
+            md.append("No building outline was found in OpenStreetMap at this address. Estimate the size from `aerial/` (the Esri image has a scale bar) and the 3D views.")
+        }
+        let interesting = ["building", "building:levels", "roof:levels", "height", "roof:height", "roof:shape", "roof:orientation", "roof:material", "roof:colour",
+                           "building:material", "building:colour", "building:facade:material", "start_date", "building:architecture"]
+        let tagLines = interesting.compactMap { k in buildingTags[k].map { "- `\(k)`: \($0)" } }
+        if !tagLines.isEmpty {
+            md.append("")
+            md.append("OpenStreetMap tags on the building:")
+            md.append("")
+            md.append(contentsOf: tagLines)
+        }
+        if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
+            md.append("")
+            md.append("Mapped height: \(f(h)) m to the top of the roof.")
+        } else if let lv = buildingTags["building:levels"].flatMap(Double.init) {
+            md.append("")
+            md.append("No height is mapped. With \(f(lv, 0)) level\(lv == 1 ? "" : "s"), expect about \(f(lv * 3)) m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street and 3D views.")
+        } else {
+            md.append("")
+            md.append("No height or floor count is mapped: count floors in the street-level and 3D views and allow about 2.7–3 m per floor.")
+        }
+        if let fp = footprint, !fp.isEmpty {
+            md.append("")
+            md.append("Footprint outline (x, y in meters, counter-clockwise):")
+            md.append("")
+            md.append("```")
+            md.append(fp.map { "(\(f($0[0], 2)), \(f($0[1], 2)))" }.joined(separator: ", "))
+            md.append("```")
+        }
+        md.append("")
+
+        md.append("## Site")
+        md.append("")
+        if let st = street {
+            md.append("- Nearest street: \(st.name ?? "unnamed"), \(f(st.distanceM, 0)) m to the \(PropertyCapture.compass(st.bearingDeg)) (bearing \(f(st.bearingDeg, 0))°). The front of the house most likely faces \(PropertyCapture.compass(st.bearingDeg)); confirm with the street-level images.")
+        }
+        if let sl = slope {
+            if let d = sl.downhillBearingDeg {
+                md.append("- Terrain: about \(f(sl.gradePercent)) % average grade falling toward the \(PropertyCapture.compass(d)), \(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square (coarse public elevation data, ~5 m resolution).")
+            } else {
+                md.append("- Terrain: essentially flat (\(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square, coarse public elevation data).")
+            }
+        }
+        if nearbyBuildings > 0 { md.append("- Other buildings within 60 m: \(nearbyBuildings)") }
+        if !features.isEmpty {
+            md.append("- Mapped features nearby (OpenStreetMap; small things like trees and fences are often missing):")
+            for ft in features.prefix(25) {
+                md.append("  - \(ft.kind)\(ft.name.map { " \"\($0)\"" } ?? ""): \(f(ft.distanceM, 0)) m \(PropertyCapture.compass(ft.bearingDeg))")
+            }
+        }
+        if street == nil && slope == nil && features.isEmpty && nearbyBuildings == 0 { md.append("No site information was collected.") }
+        md.append("")
+
+        let keys = images.filter(\.key)
+        if !keys.isEmpty {
+            md.append("## Start with these images")
+            md.append("")
+            md.append("If you can only attach a few files, attach this file plus these:")
+            md.append("")
+            for im in keys { md.append("- `\(im.file)`: \(im.description)") }
+            md.append("")
+        }
+
+        md.append("## Image index")
+        md.append("")
+        let groups: [(String, String)] = [("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
+        for (kind, title) in groups {
+            let list = images.filter { $0.kind == kind || (kind == "aerial" && $0.kind == "top-down") }
+            guard !list.isEmpty else { continue }
+            md.append("### \(title) (\(list.count))")
+            md.append("")
+            md.append("| File | Source | Heading | Look-down | Distance | Camera (x, y, z) | Notes |")
+            md.append("|---|---|---|---|---|---|---|")
+            for im in list {
+                let cam = im.camera.map { "(\($0.map { f($0) }.joined(separator: ", ")))" } ?? ""
+                md.append("| `\(im.file)` | \(im.source) | \(im.headingDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "") | \(im.lookDownDeg.map { "\(f($0, 0))°" } ?? "") | \(im.distanceM.map { "\(f($0, 0)) m" } ?? "") | \(cam) | \(im.description)\(im.date.map { " (\($0))" } ?? "") |")
+            }
+            md.append("")
+        }
+        if images.isEmpty { md.append("No images were captured."); md.append("") }
+
+        md.append("## Prompt to build the model")
+        md.append("")
+        md.append("Paste this to Claude or ChatGPT along with this file and the key images:")
+        md.append("")
+        md.append("> Using the attached property context and photos, write a Blender 4.x Python script that builds a 3D model of this house and its lot. Use meters and the coordinate system described in the context (x east, y north, z up, origin at the building center). Extrude the footprint outline as the walls, estimate the wall height from the floor count and photos, and build the roof shape you see in the 3D views (note the ridge direction and pitch). Add windows, doors, garage, porch, chimney and other details visible in the street-level photos, with simple materials that match the colors. Add the ground plane with the terrain slope, the driveway and walks, and major trees, using the top-down aerial (it has a scale bar) for positions. Organize objects into collections (House, Roof, Openings, Site, Plants) and keep the script easy to adjust, with the key dimensions as variables at the top.")
+        md.append("")
+        md.append("Tips: the orbit images all aim at the building center, so their camera positions above can be used to set up Blender cameras and compare the model against the photos (Blender camera sensor fit: match each image's aspect ratio). For photogrammetry, the orbit images form rings around the building at fixed distances and angles.")
+        md.append("")
+
+        if !notes.isEmpty {
+            md.append("## Notes from the capture")
+            md.append("")
+            for n in notes { md.append("- \(n)") }
+            md.append("")
+        }
+
+        md.append("## Sources and terms")
+        md.append("")
+        for s in sources { md.append("- \(s)") }
+        md.append("- Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.")
+        md.append("")
+        return md.joined(separator: "\n")
+    }
+}

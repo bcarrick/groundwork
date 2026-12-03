@@ -39,6 +39,22 @@ GLB keeps one copy of each plant model and repeats it, so it stays small. OBJ ca
 
 Claude's `export_ar` tool writes any of the three (`format`: `usdz`, `glb` or `obj`).
 
+## Capturing a property for 3D modeling
+
+Choose **File > Capture Property from Address…** (Option-Command-N), type an address, pick the match and press **Start Capture**. The window shows a progress bar and the images as they arrive. Everything goes into a new folder named after the address (by default in `~/Documents/Groundwork Property Captures`):
+
+| Folder or file | What it holds | Source |
+|---|---|---|
+| `3d-orbit/` | Views from every side at several tilts, all centered on the building | Apple Maps 3D Flyover (MapKit) |
+| `street-level/` | Street views toward the house | Apple Look Around; Google Street View with your own API key |
+| `aerial/` | Top-down photo to scale, plus a copy with the building outline, scale bar and north arrow | Esri World Imagery, Apple satellite |
+| `maps/` | Street map around the property | Apple Maps |
+| `contact_sheet_*.jpg` | All orbit or street images on one page, for chats that take few attachments | |
+| `context.md` | Footprint size and outline, floors and roof tags, street side, slope, an index of every image with its camera position, and a prompt for building the model in Blender | OpenStreetMap, Terrarium elevation |
+| `metadata.json` | The same, for scripts | |
+
+Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates are meters from the building center with x east, y north and z up, the same as Blender's axes. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
+
 ## Releasing
 
 To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`.

@@ -16,9 +16,15 @@ struct GroundworkApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             EditorCommands()
+            PropertyCaptureCommands()
             CommandGroup(after: .appInfo) {
                 Button("Add Connector to Claude Desktop…") { ClaudeDesktopSetup.install() }
             }
         }
+
+        Window("Capture Property", id: PropertyCaptureView.windowID) {
+            PropertyCaptureView()
+        }
+        .defaultSize(width: 760, height: 780)
     }
 }

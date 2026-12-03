@@ -178,27 +178,42 @@ public enum GIS {
     /// Building footprints near a point, in local meters.
     public static func fetchBuildings(lat: Double, lon: Double, radiusM: Double) async throws -> [[Vec2]] {
         let q = "[out:json][timeout:20];way[\"building\"](around:\(Int(radiusM.rounded())),\(lat),\(lon));out geom;"
-        // The main Overpass server, then a public mirror if it's busy.
-        var lastError: Error = ToolError("Building lookup failed.")
-        var body: Data?
-        for endpoint in ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"] {
-            var r = request(URL(string: endpoint)!)
-            r.httpMethod = "POST"
-            r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            r.httpBody = ("data=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")).data(using: .utf8)
-            do {
-                let (d, resp) = try await URLSession.shared.data(for: r)
-                if let h = resp as? HTTPURLResponse, h.statusCode != 200 { lastError = ToolError("Building lookup failed (\(h.statusCode))."); continue }
-                body = d
-                break
-            } catch { lastError = error }
-        }
-        guard let data = body else { throw lastError }
+        let data = try await overpass(q)
         struct Out: Decodable { struct El: Decodable { struct G: Decodable { var lat: Double; var lon: Double }; var geometry: [G]? }; var elements: [El] }
         return try JSONDecoder().decode(Out.self, from: data).elements.compactMap { el in
             guard let g = el.geometry, g.count >= 4 else { return nil }
             return g.dropLast().map { toLocal(lat, lon, $0.lat, $0.lon) }
         }
+    }
+
+    /// Runs an Overpass query on the main server, then public mirrors, then all of them again after a
+    /// pause: the servers are often briefly overloaded, and a broken mirror can answer 200 with an HTML error.
+    static func overpass(_ q: String) async throws -> Data {
+        var lastError: Error = ToolError("OpenStreetMap lookup failed.")
+        let endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+        for round in 0..<2 {
+            if round > 0 { try await Task.sleep(nanoseconds: 4_000_000_000) }
+            for endpoint in endpoints {
+                var r = request(URL(string: endpoint)!)
+                r.httpMethod = "POST"
+                r.timeoutInterval = 40
+                r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                r.httpBody = ("data=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")).data(using: .utf8)
+                do {
+                    let (d, resp) = try await URLSession.shared.data(for: r)
+                    if let h = resp as? HTTPURLResponse, h.statusCode != 200 { lastError = ToolError("OpenStreetMap lookup failed (\(h.statusCode))."); continue }
+                    // JSON output, and no runtime error remark (a timed-out query returns partial data with one).
+                    guard d.first(where: { !($0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09) }) == UInt8(ascii: "{") else {
+                        lastError = ToolError("OpenStreetMap server is unavailable."); continue
+                    }
+                    if let tail = String(data: d.suffix(600), encoding: .utf8), tail.contains("\"remark\""), tail.contains("error") {
+                        lastError = ToolError("OpenStreetMap server is busy."); continue
+                    }
+                    return d
+                } catch is CancellationError { throw CancellationError() } catch { lastError = error }
+            }
+        }
+        throw lastError
     }
 
     /// Loads aerial imagery, terrain and buildings for a location onto the project's site.
