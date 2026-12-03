@@ -14,6 +14,7 @@ CONFIG="${CONFIG:-release}"
 echo "Compiling ($CONFIG)..."
 xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product Groundwork >/dev/null
 xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product groundwork-mcp >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product groundwork-snapshot >/dev/null
 BINDIR="$(xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
 BIN="$BINDIR/Groundwork"
 
@@ -22,6 +23,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources/
 cp "$BIN" "$APP/Contents/MacOS/Groundwork"
 # The Claude connector that Claude Desktop / Claude Code launch.
 cp "$BINDIR/groundwork-mcp" "$APP/Contents/Helpers/groundwork-mcp"
+# Renders Apple Maps snapshots for Property Capture out of process (a MapKit crash can't take the app down).
+cp "$BINDIR/groundwork-snapshot" "$APP/Contents/Helpers/groundwork-snapshot"
 cp "$ROOT/Tests/GroundworkCoreTests/Fixtures/Sample-Backyard.groundwork.json" "$APP/Contents/Resources/Sample Backyard.json"
 cp "$ROOT/App/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT"/Sources/GroundworkCore/Resources/*.json "$APP/Contents/Resources/Catalog/"
@@ -40,6 +43,7 @@ else
 fi
 # Inside out: the helper first, then the app.
 codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/groundwork-mcp"
+codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/groundwork-snapshot"
 codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP"
 codesign --verify --strict --verbose=1 "$APP"
 echo "Built $APP (signed: $IDENTITY)"

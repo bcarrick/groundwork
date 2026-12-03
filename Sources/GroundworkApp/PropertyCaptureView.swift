@@ -35,9 +35,14 @@ final class PropertyCaptureModel: ObservableObject {
 
     static let folderKey = "PropertyCaptureFolder"
 
+    /// The chosen folder, or Documents/Groundwork Property Captures.
+    static func savedFolder() -> URL {
+        UserDefaults.standard.string(forKey: folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Groundwork Property Captures", isDirectory: true)
+    }
+
     init() {
-        let saved = UserDefaults.standard.string(forKey: Self.folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
-        baseFolder = saved ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Groundwork Property Captures", isDirectory: true)
+        baseFolder = Self.savedFolder()
         googleKey = GoogleKeyStore.read() ?? ""
         options.streetView = !googleKey.isEmpty
     }
@@ -72,8 +77,12 @@ final class PropertyCaptureModel: ObservableObject {
         UserDefaults.standard.set(url.path, forKey: Self.folderKey)
     }
 
+    /// Picks up a folder change made elsewhere: the window stays alive (hidden) when closed.
+    func refreshFolder() { baseFolder = Self.savedFolder() }
+
     func start() {
         guard let match = selectedMatch else { return }
+        refreshFolder()
         let key = googleKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if options.streetView, !key.isEmpty { GoogleKeyStore.save(key) }
         let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,8 +129,7 @@ final class PropertyCaptureModel: ObservableObject {
 
     func reset() {
         phase = .setup
-        // The folder may have been changed elsewhere since the window opened.
-        if let saved = UserDefaults.standard.string(forKey: Self.folderKey) { baseFolder = URL(fileURLWithPath: saved, isDirectory: true) }
+        refreshFolder()
         thumbs = []
         folder = nil
     }
@@ -158,6 +166,7 @@ struct PropertyCaptureView: View {
             footer
         }
         .frame(minWidth: 640, minHeight: 620)
+        .onAppear { if model.phase == .setup { model.refreshFolder() } }
     }
 
     // MARK: Setup

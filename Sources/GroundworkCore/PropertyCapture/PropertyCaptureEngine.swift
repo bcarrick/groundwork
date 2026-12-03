@@ -97,6 +97,10 @@ public final class PropertyCaptureEngine {
     var hashes: [UInt64] = []
     /// Longest side of the main building, for framing.
     var buildingSize: Double?
+    /// Renders the Apple Maps snapshots out of process.
+    let snapshots = SnapshotHelper()
+    /// Views skipped because the map renderer failed on them.
+    var skippedViews = 0
 
     init(match: AddressMatch, address: String, options: CaptureOptions, googleKey: String?, folder: URL, onEvent: @escaping (CaptureEvent) -> Void) {
         self.match = match
@@ -124,15 +128,20 @@ public final class PropertyCaptureEngine {
             + (o.streetView ? PropertyCapture.ringPoints(o.coverage).count + Self.streetViewPanoLimit(o.coverage) * 4 : 0) + 2
         emit("Starting capture of \(report.address)…")
         report.sources.append("Address match: \(match.source)")
-        // Partial results are still worth keeping, so write what was collected even after a cancel.
-        defer { try? writeReport() }
+        // Partial results are still worth keeping, so write what was collected even after a cancel,
+        // and after every phase in case the app itself is stopped.
+        defer {
+            snapshots.stop()
+            noteRendererTrouble()
+            try? writeReport()
+        }
 
-        if o.siteInfo { try await siteInfo() }
-        if o.aerial { try await aerial() }
-        if o.flyover { try await orbit() }
-        if o.lookAround { try await lookAround() }
+        if o.siteInfo { try await siteInfo(); try? writeReport() }
+        if o.aerial { try await aerial(); try? writeReport() }
+        if o.flyover { try await orbit(); try? writeReport() }
+        if o.lookAround { try await lookAround(); try? writeReport() }
         if o.streetView {
-            if let key = googleKey { try await streetView(key: key) } else {
+            if let key = googleKey { try await streetView(key: key); try? writeReport() } else {
                 report.notes.append("Google Street View was skipped: no API key was set.")
             }
         }
@@ -140,6 +149,22 @@ public final class PropertyCaptureEngine {
         emit("Making contact sheets…")
         await contactSheets()
         step("Writing context.md…")
+    }
+
+    func noteRendererTrouble() {
+        guard snapshots.restarts > 0 || skippedViews > 0 else { return }
+        var n = "The Apple Maps renderer stopped \(snapshots.restarts) time\(snapshots.restarts == 1 ? "" : "s") and was restarted"
+        n += skippedViews > 0 ? "; \(skippedViews) view\(skippedViews == 1 ? " was" : "s were") skipped." : "; no views were lost."
+        report.notes.append(n)
+    }
+
+    /// Renders an Apple Maps snapshot through the helper, into `relative` when given.
+    func mapSnapshot(_ r: SnapshotRequest, to relative: String? = nil) async -> SnapshotResult {
+        var r = r
+        r.out = relative.map { folder.appendingPathComponent($0).path }
+        let res = await snapshots.render(r)
+        if !res.ok, !res.noScene, res.error?.contains("map renderer") == true { skippedViews += 1 }
+        return res
     }
 
     // MARK: Progress
@@ -288,7 +313,6 @@ public final class PropertyCaptureEngine {
 
     // MARK: Top-down imagery
 
-    var target: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: report.lat, longitude: report.lon) }
 
     func aerial() async throws {
         let span = max(80, (buildingSize ?? 18) * 4)
@@ -314,24 +338,21 @@ public final class PropertyCaptureEngine {
         try Task.checkCancellation()
 
         emit("Taking Apple satellite view…")
-        let sat = MKMapSnapshotter.Options()
-        sat.region = MKCoordinateRegion(center: target, latitudinalMeters: span, longitudinalMeters: span)
-        sat.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
-        sat.size = CGSize(width: 1200, height: 1200)
-        if let img = try? await snapshot(sat) {
-            let f = try save(img, "aerial/apple_satellite_top_down.jpg")
+        var sat = SnapshotRequest(kind: .region, lat: report.lat, lon: report.lon, width: 1200, height: 1200)
+        sat.spanM = span
+        sat.style = "satellite"
+        if await mapSnapshot(sat, to: "aerial/apple_satellite_top_down.jpg").ok {
+            let f = "aerial/apple_satellite_top_down.jpg"
             add(CapturedImage(file: f, source: "Apple Maps", kind: "aerial", description: String(format: "Apple satellite view, north up, about %.0f m square", span), lookDownDeg: 90))
             step("Apple satellite saved", image: folder.appendingPathComponent(f))
         } else { step("Apple satellite unavailable") }
 
         emit("Taking Apple map view…")
-        let map = MKMapSnapshotter.Options()
-        map.region = MKCoordinateRegion(center: target, latitudinalMeters: 300, longitudinalMeters: 300)
-        map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
-        map.appearance = NSAppearance(named: .aqua)
-        map.size = CGSize(width: 1200, height: 1200)
-        if let img = try? await snapshot(map) {
-            let f = try save(img, "maps/apple_map_300m.jpg")
+        var map = SnapshotRequest(kind: .region, lat: report.lat, lon: report.lon, width: 1200, height: 1200)
+        map.spanM = 300
+        map.style = "map"
+        if await mapSnapshot(map, to: "maps/apple_map_300m.jpg").ok {
+            let f = "maps/apple_map_300m.jpg"
             add(CapturedImage(file: f, source: "Apple Maps", kind: "map", description: "Street map, north up, 300 m square, centered on the building"))
             step("Map saved", image: folder.appendingPathComponent(f))
         } else { step("Map unavailable") }
@@ -385,12 +406,13 @@ public final class PropertyCaptureEngine {
 
     static let orbitSize = CGSize(width: 1024, height: 768)
 
-    func orbitOptions(distance: Double, pitch: Double, heading: Double) -> MKMapSnapshotter.Options {
-        let o = MKMapSnapshotter.Options()
-        o.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
-        o.camera = MKMapCamera(lookingAtCenter: target, fromDistance: distance, pitch: pitch, heading: heading)
-        o.size = Self.orbitSize
-        return o
+    func orbitRequest(distance: Double, pitch: Double, heading: Double) -> SnapshotRequest {
+        var r = SnapshotRequest(kind: .camera, lat: report.lat, lon: report.lon, width: Self.orbitSize.width, height: Self.orbitSize.height)
+        r.distance = distance
+        r.pitch = pitch
+        r.heading = heading
+        r.style = "realistic"
+        return r
     }
 
     /// The closest camera distance MapKit honors for a pitch. Closer than its zoom limit (which grows
@@ -399,13 +421,15 @@ public final class PropertyCaptureEngine {
     func honoredDistance(pitch: Double, from desired: Double) async -> Double {
         var d = desired
         for _ in 0..<8 {
-            guard let s = try? await MKMapSnapshotter(options: orbitOptions(distance: d, pitch: pitch, heading: 0)).start() else { return d }
-            let t = s.point(for: target)
+            var r = orbitRequest(distance: d, pitch: pitch, heading: 0)
             let n = PropertyCapture.offset(lat: report.lat, lon: report.lon, bearing: 0, meters: 10)
-            let pn = s.point(for: CLLocationCoordinate2D(latitude: n.lat, longitude: n.lon))
-            guard abs(pn.y - t.y) > 0.5 else { return d }
+            r.probes = [[report.lat, report.lon], [n.lat, n.lon]]
+            let res = await mapSnapshot(r)
+            guard res.ok, res.points.count == 2 else { return d }
+            let ty = res.points[0][1], ny = res.points[1][1]
+            guard abs(ny - ty) > 0.5 else { return d }
             // Meters between the image center and the target along the view direction.
-            let overshoot = 10 * (Self.orbitSize.height / 2 - t.y) / (pn.y - t.y)
+            let overshoot = 10 * (Self.orbitSize.height / 2 - ty) / (ny - ty)
             if abs(overshoot) < 2 { return d }
             d *= 1.2
         }
@@ -428,10 +452,9 @@ public final class PropertyCaptureEngine {
             }
             let dist = honored[ringKey]!
             emit(String(format: "3D view %d of %d: from the %@, looking %.0f° down", i + 1, plan.count, PropertyCapture.compass(shot.heading + 180), 90 - shot.pitch))
-            do {
-                let img = try await snapshot(orbitOptions(distance: dist, pitch: shot.pitch, heading: shot.heading))
-                let name = String(format: "3d-orbit/orbit_d%03.0f_tilt%02.0f_h%03.0f.jpg", dist, 90 - shot.pitch, shot.heading)
-                let f = try save(img, name)
+            let f = String(format: "3d-orbit/orbit_d%03.0f_tilt%02.0f_h%03.0f.jpg", dist, 90 - shot.pitch, shot.heading)
+            let res = await mapSnapshot(orbitRequest(distance: dist, pitch: shot.pitch, heading: shot.heading), to: f)
+            if res.ok {
                 let isKey = shot.distance == 1 && shot.pitch == keyPitch && Int(shot.heading) % 90 == 0
                 let from = PropertyCapture.compass(shot.heading + 180)
                 add(CapturedImage(file: f, source: "Apple Maps 3D Flyover", kind: "orbit",
@@ -439,8 +462,8 @@ public final class PropertyCaptureEngine {
                                   headingDeg: shot.heading, lookDownDeg: 90 - shot.pitch, distanceM: dist.rounded(),
                                   camera: PropertyCapture.orbitCamera(heading: shot.heading, pitch: shot.pitch, distance: dist), key: isKey))
                 step("3D view saved", image: folder.appendingPathComponent(f))
-            } catch {
-                if !failed { report.notes.append("Some 3D views failed: \(error.localizedDescription)"); failed = true }
+            } else {
+                if !failed { report.notes.append("Some 3D views failed: \(res.error ?? "unknown error")"); failed = true }
                 step("3D view failed")
             }
         }
@@ -456,24 +479,16 @@ public final class PropertyCaptureEngine {
             try Task.checkCancellation()
             emit("Look Around \(i + 1) of \(points.count)…")
             let c = PropertyCapture.offset(lat: report.lat, lon: report.lon, bearing: pt.bearing, meters: pt.meters)
-            let coord = CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon)
-            var scene: MKLookAroundScene?
-            for attempt in 0..<3 {
-                do { scene = try await MKLookAroundSceneRequest(coordinate: coord).scene; break } catch {
-                    if (error as? MKError)?.code == .loadingThrottled, attempt < 2 { try await Task.sleep(nanoseconds: 2_000_000_000); continue }
-                    break
-                }
+            let f = String(format: "street-level/lookaround_%02d.jpg", kept + 1)
+            let res = await mapSnapshot(SnapshotRequest(kind: .lookAround, lat: c.lat, lon: c.lon, width: 1440, height: 960), to: f)
+            if res.noScene { step("No Look Around here"); continue }
+            let url = folder.appendingPathComponent(f)
+            guard res.ok, let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                step("Look Around unavailable"); continue
             }
-            guard let scene else { step("No Look Around here"); continue }
-            let o = MKLookAroundSnapshotter.Options()
-            o.size = CGSize(width: 1440, height: 960)
-            o.pointOfInterestFilter = .excludingAll
-            guard let snap = try? await MKLookAroundSnapshotter(scene: scene, options: o).snapshot,
-                  let img = snap.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { step("Look Around unavailable"); continue }
             // Nearby points often resolve to the same panorama and view: keep one copy.
-            guard isNew(img) else { step("Duplicate view skipped"); continue }
+            guard isNew(img) else { try? FileManager.default.removeItem(at: url); step("Duplicate view skipped"); continue }
             kept += 1
-            let f = try save(img, String(format: "street-level/lookaround_%02d.jpg", kept))
             let what = pt.meters == 0 ? "Street-level view toward the building"
                 : String(format: "Street-level view toward a point %.0f m %@ of the building", pt.meters, PropertyCapture.compass(pt.bearing))
             add(CapturedImage(file: f, source: "Apple Look Around", kind: "street", description: what, lookDownDeg: 0, key: kept <= 3))
@@ -595,11 +610,6 @@ public final class PropertyCaptureEngine {
 
     func add(_ image: CapturedImage) { report.images.append(image) }
 
-    func snapshot(_ o: MKMapSnapshotter.Options) async throws -> CGImage {
-        let s = try await MKMapSnapshotter(options: o).start()
-        guard let img = s.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw ToolError("The map snapshot was empty.") }
-        return img
-    }
 
     /// Writes a JPEG and returns its path relative to the capture folder.
     @discardableResult
