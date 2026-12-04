@@ -229,3 +229,26 @@ import Testing
         #expect(md.contains("With 2 levels"))
     }
 }
+
+@Suite struct LidarTests {
+    @Test func readsTheTiledFloatTIFFFrom3DEP() throws {
+        let url = try #require(Bundle.module.url(forResource: "Fixtures/3dep_81", withExtension: "tif"))
+        let (w, h, px) = try #require(GIS.floatTIFF(try Data(contentsOf: url)))
+        #expect(w == 81 && h == 81 && px.count == 81 * 81)
+        // Webster, NY sits around 115–120 m above sea level.
+        #expect(px.allSatisfy { $0 > 100 && $0 < 140 })
+    }
+
+    @Test func contextReportsLidar() {
+        var r = PropertyReport(address: "472 Aria Lane", resolvedAddress: "472 Aria Ln", lat: 43.2, lon: -77.5)
+        r.lidar = LidarSummary(survey: "NY_TEST_2018", tiles: [], radiusM: 60, pointCount: 1000, classes: ["2": 500], groundZ: 116, terrainRangeM: 4.3,
+                               building: LidarBuilding(groundZ: 116, ridgeM: 9.5, eaveM: 4.9, meanRoofM: 6.7, roofPoints: 1500,
+                                                       roofPlanes: [LidarRoofPlane(pitchDeg: 43, pitch12: 11.1, facesDeg: 90, areaM2: 24)]),
+                               trees: [LidarTree(x: 6.5, y: -5.5, heightM: 6.6, crownRadiusM: 1.6)], files: [])
+        let md = r.contextMarkdown()
+        #expect(md.contains("## Lidar measurements"))
+        #expect(md.contains("roof ridge 9.5 m (31 ft)"))
+        #expect(md.contains("| 90° east | 43° | 11.1/12 | 24 m² |"))
+        #expect(md.contains("| (6.5, -5.5) | 6.6 m | 1.6 m |"))
+    }
+}

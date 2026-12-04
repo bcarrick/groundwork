@@ -206,6 +206,8 @@ public struct PropertyReport: Codable, Sendable {
     /// Lot outline in local meters.
     public var parcelOutline: [[Double]]?
     public var addressCheck: AddressCheck?
+    public var lidar: LidarSummary?
+    public var terrainSource: String?
 
     public init(address: String, resolvedAddress: String, lat: Double, lon: Double, createdAt: Date = Date()) {
         self.address = address; self.resolvedAddress = resolvedAddress
@@ -374,7 +376,10 @@ extension PropertyReport {
             md.append("")
             md.append(contentsOf: tagLines)
         }
-        if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
+        if let b = lidar?.building {
+            md.append("")
+            md.append("Measured by USGS lidar (\(lidar!.survey)): roof ridge \(f(b.ridgeM)) m (\(f(b.ridgeM * 3.28084, 0)) ft) above the ground at the house" + (b.eaveM.map { ", eaves about \(f($0)) m (\(f($0 * 3.28084, 0)) ft)" } ?? "") + ". See \"Lidar measurements\" below for the roof planes.")
+        } else if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
             md.append("")
             md.append("Mapped height: \(f(h)) m to the top of the roof.")
         } else if let lv = buildingTags["building:levels"].flatMap(Double.init) ?? parcel?.stories {
@@ -432,9 +437,9 @@ extension PropertyReport {
         }
         if let sl = slope {
             if let d = sl.downhillBearingDeg {
-                md.append("- Terrain: about \(f(sl.gradePercent)) % average grade falling toward the \(PropertyCapture.compass(d)), \(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square (coarse public elevation data, ~5 m resolution).")
+                md.append("- Terrain: about \(f(sl.gradePercent)) % average grade falling toward the \(PropertyCapture.compass(d)), \(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square (\(terrainSource ?? "public elevation data")).")
             } else {
-                md.append("- Terrain: essentially flat (\(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square, coarse public elevation data).")
+                md.append("- Terrain: essentially flat (\(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square, \(terrainSource ?? "public elevation data")).")
             }
         }
         if !neighbors.isEmpty {
@@ -451,6 +456,40 @@ extension PropertyReport {
         }
         if street == nil && slope == nil && features.isEmpty && nearbyBuildings == 0 { md.append("No site information was collected.") }
         md.append("")
+
+        if let l = lidar {
+            md.append("## Lidar measurements")
+            md.append("")
+            md.append("USGS 3DEP lidar, survey \(l.survey): \(l.pointCount) points within \(f(l.radiusM, 0)) m. Heights are above the ground at the house; positions use this file's coordinates. Lidar shows the property as it was on the survey date, so newer trees and additions won't be in it.")
+            md.append("")
+            if let b = l.building {
+                md.append("- Roof ridge: \(f(b.ridgeM)) m (\(f(b.ridgeM * 3.28084, 0)) ft); average roof surface \(f(b.meanRoofM)) m" + (b.eaveM.map { "; eaves about \(f($0)) m (\(f($0 * 3.28084, 0)) ft)" } ?? ""))
+                if !b.roofPlanes.isEmpty {
+                    md.append("- Roof planes (the faces of the roof, from \(b.roofPoints) roof points):")
+                    md.append("")
+                    md.append("| Faces | Pitch | Rise per 12 | Area |")
+                    md.append("|---|---|---|---|")
+                    for p in b.roofPlanes {
+                        md.append("| \(p.facesDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "flat") | \(f(p.pitchDeg, 0))° | \(p.pitch12.map { "\(f($0, 1))/12" } ?? "") | \(f(p.areaM2, 0)) m² |")
+                    }
+                    md.append("")
+                    md.append("  Large planes facing opposite directions mark a gable or hip ridge running between them; four similar planes facing all sides mean a hip roof.")
+                }
+            }
+            md.append("- Ground: \(f(l.terrainRangeM)) m of relief within \(f(l.radiusM, 0)) m; the bare-earth mesh is `lidar/terrain_1m.obj`.")
+            if !l.trees.isEmpty {
+                let near = l.trees.filter { hypot($0.x, $0.y) < 35 }.sorted { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
+                md.append("- Trees: \(l.trees.count) treetops found (tallest \(f(l.trees.map(\.heightM).max() ?? 0)) m). Nearest the house:")
+                md.append("")
+                md.append("| x, y (m) | Height | Crown radius |")
+                md.append("|---|---|---|")
+                for t in near.prefix(25) { md.append("| (\(f(t.x)), \(f(t.y))) | \(f(t.heightM)) m | \(f(t.crownRadiusM)) m |") }
+                md.append("")
+                md.append("  All trees are in `metadata.json` under `lidar.trees`.")
+            }
+            md.append("- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green; import in Blender with File > Import > Stanford PLY) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.")
+            md.append("")
+        }
 
         let keys = images.filter(\.key)
         if !keys.isEmpty {

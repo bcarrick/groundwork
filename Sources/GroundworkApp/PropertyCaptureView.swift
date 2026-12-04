@@ -239,6 +239,7 @@ struct PropertyCaptureView: View {
                 toggle("Street level (Apple Look Around)", "Photos from the street toward the house", $model.options.lookAround)
                 toggle("Top-down imagery", "Esri aerial photo to scale with the outline marked, plus Apple satellite and street map", $model.options.aerial)
                 toggle("Site facts and address check", "Building outline and address (USA Structures, OpenStreetMap), lot lines and assessor record, nearby street and features, slope", $model.options.siteInfo)
+                toggle("USGS lidar (US)", "Measured roof heights and pitch, trees with heights and crowns, a point cloud and 1 m terrain for Blender. The first time, sets up a small Python environment (about a minute)", $model.options.lidar)
                 toggle("Google Street View", "Needs your own Google Maps Platform API key with the Street View Static API enabled", $model.options.streetView)
                 if model.options.streetView {
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))

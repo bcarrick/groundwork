@@ -28,6 +28,8 @@ cp "$BINDIR/groundwork-snapshot" "$APP/Contents/Helpers/groundwork-snapshot"
 cp "$ROOT/Tests/GroundworkCoreTests/Fixtures/Sample-Backyard.groundwork.json" "$APP/Contents/Resources/Sample Backyard.json"
 cp "$ROOT/App/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT"/Sources/GroundworkCore/Resources/*.json "$APP/Contents/Resources/Catalog/"
+# Property Capture's lidar analysis, run in a Python environment the app sets up on first use.
+cp "$ROOT/Sources/GroundworkCore/Resources/lidar_analyze.py" "$APP/Contents/Resources/"
 
 TMP="$(mktemp -d)"
 xcrun --sdk macosx swift "$ROOT/scripts/make-icon.swift" "$TMP/AppIcon.iconset"

@@ -125,7 +125,7 @@ public final class PropertyCaptureEngine {
 
     func capture() async throws {
         let o = options
-        total = (o.siteInfo ? 2 : 0) + (o.aerial ? 4 : 0) + (o.flyover ? PropertyCapture.orbitPlan(o.coverage).count : 0)
+        total = (o.siteInfo ? 2 : 0) + (o.lidar ? 1 : 0) + (o.aerial ? 4 : 0) + (o.flyover ? PropertyCapture.orbitPlan(o.coverage).count : 0)
             + (o.lookAround ? PropertyCapture.ringPoints(o.coverage).count : 0)
             + (o.streetView ? PropertyCapture.ringPoints(o.coverage).count + Self.streetViewPanoLimit(o.coverage) * 4 : 0) + 2
         emit("Starting capture of \(report.address)…")
@@ -139,6 +139,7 @@ public final class PropertyCaptureEngine {
         }
 
         if o.siteInfo { try await siteInfo(); try? writeReport() }
+        if o.lidar { await lidar(); try? writeReport() }
         if o.aerial { try await aerial(); try? writeReport() }
         if o.flyover { try await orbit(); try? writeReport() }
         if o.lookAround { try await lookAround(); try? writeReport() }
@@ -351,13 +352,37 @@ public final class PropertyCaptureEngine {
 
         emit("Downloading terrain elevation…")
         let size = 80.0
-        if let e = await GIS.fetchElevation(lat: report.lat, lon: report.lon, widthM: size, depthM: size, nx: 17, ny: 17) {
+        if let g = await GIS.fetch3DEP(lat: report.lat, lon: report.lon, sizeM: size, n: 81) {
+            report.slope = SlopeInfo.fit(g, nx: 81, ny: 81, sizeM: size)
+            report.terrainSource = "USGS 3DEP lidar-derived bare earth, 1 m"
+            report.sources.append("Terrain elevation: USGS 3DEP 1 m bare-earth elevation (public domain)")
+        } else if let e = await GIS.fetchElevation(lat: report.lat, lon: report.lon, widthM: size, depthM: size, nx: 17, ny: 17) {
             report.slope = SlopeInfo.fit(e.data, nx: e.nx, ny: e.ny, sizeM: size)
+            report.terrainSource = "coarse public elevation data, ~5 m"
             report.sources.append("Terrain elevation: Terrarium tiles (Mapzen / AWS open data, from USGS and other public sources)")
         } else {
             report.notes.append("Terrain elevation wasn't available.")
         }
         step("Terrain done")
+    }
+
+    // MARK: Lidar
+
+    func lidar() async {
+        emit("Starting the lidar analysis…")
+        do {
+            let outlines = report.neighbors.map(\.outline)
+            let summary = try await LidarHelper.analyze(lat: report.lat, lon: report.lon, radiusM: 60, footprint: report.footprint, buildings: outlines,
+                                                        folder: folder) { [weak self] msg in Task { @MainActor in self?.emit(msg) } }
+            report.lidar = summary
+            report.sources.append("Lidar: USGS 3DEP \(summary.survey) (public domain), read with laspy")
+            step(summary.building.map { String(format: "Lidar: roof ridge %.1f m, %d trees", $0.ridgeM, summary.trees.count) } ?? "Lidar: \(summary.trees.count) trees")
+        } catch is CancellationError {
+            step("Lidar stopped")
+        } catch {
+            report.notes.append("Lidar wasn't available: \(error.localizedDescription)")
+            step("Lidar unavailable")
+        }
     }
 
     // MARK: Top-down imagery
