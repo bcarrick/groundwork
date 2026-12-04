@@ -20,9 +20,15 @@ Groundwork Windows wraps the full React + TypeScript + Three.js Groundwork engin
 - [x] **Presentation & Estimates**: 360° equirectangular JPEG panorama export, saved-view lighting (`sunDate`/`realSun`), initial camera launch (`initialCameraID`), layered Photo-Based Design with PNG export, editable custom estimate lines (labor/delivery/permits)
 - [x] **Assistant tools**: `add_object` extended with `pool`, `spa`, `pond`, `stream`, `irrigation_pipe`, `sprinkler`, `irrigation_valve`; opening `recess` support; lock enforcement in `update_object`, `add_opening`, and `delete_objects`
 
-### Phase 3: Remaining Follow-Ups
-- [ ] Blender Cycles Windows launcher (reuse `path_trace.py` once committed from Mac Mini's `groundwork-native` working tree)
-- [ ] Embedded USDZ/GLB runtime loader & custom PBR texture bundle importer UI (schema preserved losslessly today)
-- [ ] Merge the expanded 403-species plant catalog from `public/catalogs/plants.json` into `src/plants/data/`
-- [ ] Wavefront OBJ export & exact 3-point / tangent arc drawing tools
-- [ ] Optional Windows MCP helper (`groundwork-mcp.exe`) & Authenticode code signing
+### Phase 3: Remaining Open Gaps & Follow-Ups
+
+See [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the full comparison. Remaining open items include:
+
+- [ ] **Blender Cycles Windows runner**: covers stills and panoramas (reuse `path_trace.py` once synced from Mac Native and launch `blender.exe`); Video Storyboard remains on Groundwork's realtime renderer
+- [ ] **Additional import formats**: DWG, FBX, 3DS, DAE, OBJ, SKP, and direct spreadsheet survey imports remain open *(native imports cover USDZ, images, PDF, DXF, and CSV/TSV survey text; exports cover GLB, OBJ, and USDZ)*
+- [ ] **Runtime loaders for embedded assets**: load embedded `importedModels` (USDZ/GLB) and custom PBR `importedMaterials` at runtime (preserved losslessly in project files today)
+- [ ] **Advanced pools & irrigation**: custom seats and treads, multi-level profiles, glass walls, and animated steam, spillways, flow, and jets *(irrigation coverage is geometric)*
+- [ ] **Roads, general 3D modeling & effects**: advanced road suite, general 3D modeling tools, projection decals, displacement maps, animated wildlife and snowfall, and animated holiday effects
+- [ ] **Licensed/original asset libraries**: manufacturer catalogs, plant photo library, CAD symbol collection, and preset library require their own licensed or original collections
+- [ ] **Property Capture geometry**: captured geometry combines source measurements with editable estimates; exact façade geometry, planting species, and property photogrammetry require additional source data
+- [ ] **Windows polish**: merge expanded 403-species plant catalog (`public/catalogs/plants.json`), exact 3-point & tangent arc tools, optional Windows MCP helper (`groundwork-mcp.exe`), and Authenticode code signing

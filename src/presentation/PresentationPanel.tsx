@@ -8,7 +8,7 @@ import { Section, Row, Button, Select, Segmented, TextInput, NumberInput, ColorI
 import { EFFECTS, applyEffect, drawCaption, type PhotoEffect, type Caption } from './effects';
 import { previewStoryboard, stopPreview, renderVideo, totalDuration, RES } from './video';
 import { addMedia, downloadBlob, safeName, pickFile, readFileAsDataURL } from '../app/persistence';
-import { exportGLB, exportUSDZ, startXR, xrSupported } from './xr';
+import { exportGLB, exportOBJ, exportUSDZ, startXR, xrSupported } from './xr';
 import { fmtTime } from '../ui/Editor';
 import type { PhotoDesignLayer, VideoKey } from '../model/types';
 import { PLANTS } from '../plants/catalog';
@@ -563,13 +563,16 @@ function PresentMode() {
         {!vr && !ar && <div className="panel-sub" style={{ padding: 0 }}>This browser has no WebXR headset or AR support. Export a model below instead.</div>}
         <div className="btn-row">
           <Button small icon={<Box size={14} />} onClick={() => exportGLB(true)}>
-            Export GLB (Android / web AR)
+            Export GLB
+          </Button>
+          <Button small icon={<Download size={14} />} onClick={() => exportOBJ(true)}>
+            Export OBJ
           </Button>
           <Button small icon={<Download size={14} />} onClick={() => exportUSDZ(false)}>
-            Export USDZ (iPhone / iPad AR)
+            Export USDZ
           </Button>
         </div>
-        <div className="tip">Open the USDZ file on an iPhone or iPad to place the design at full scale with AR Quick Look. GLB files open in Android Scene Viewer and most 3D viewers.</div>
+        <div className="tip">Open USDZ on iPhone/iPad for AR Quick Look; GLB and OBJ import cleanly into Blender, Unity, Android Scene Viewer, and other 3D apps.</div>
       </Section>
     </>
   );

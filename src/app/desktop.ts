@@ -21,7 +21,7 @@ function filtersForFilename(filename: string): Array<{ name: string; extensions:
 
 function isTextFilename(filename: string): boolean {
   const lower = filename.toLowerCase();
-  return lower.endsWith('.json') || lower.endsWith('.dxf') || lower.endsWith('.csv') || lower.endsWith('.txt');
+  return lower.endsWith('.json') || lower.endsWith('.dxf') || lower.endsWith('.csv') || lower.endsWith('.obj') || lower.endsWith('.txt');
 }
 
 export async function saveBlobNative(blob: Blob, filename: string): Promise<string | null> {

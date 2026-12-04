@@ -1,6 +1,7 @@
-// AR / VR: model export (GLB, USDZ) and WebXR sessions.
+// AR / VR & 3D export: model export (GLB, OBJ, USDZ) and WebXR sessions.
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { viewport } from '../three/Viewport3D';
 import { store } from '../app/store';
@@ -30,6 +31,13 @@ export async function exportGLB(includeTerrain = true) {
   const exporter = new GLTFExporter();
   const res = await exporter.parseAsync(exportRoot(includeTerrain), { binary: true, onlyVisible: true });
   downloadBlob(new Blob([res as ArrayBuffer], { type: 'model/gltf-binary' }), `${safeName(store.get().project.name)}.glb`);
+}
+
+export function exportOBJ(includeTerrain = true) {
+  if (!viewport) return;
+  const exporter = new OBJExporter();
+  const objText = exporter.parse(exportRoot(includeTerrain));
+  downloadBlob(new Blob([objText], { type: 'text/plain' }), `${safeName(store.get().project.name)}.obj`);
 }
 
 const texCanvasCache = new Map<THREE.Texture, THREE.Texture | null>();
