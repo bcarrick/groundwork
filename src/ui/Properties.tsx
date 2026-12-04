@@ -1239,7 +1239,7 @@ function MarkupProps({ o, up }: { o: ObjOf<'markup'>; up: Up<ObjOf<'markup'>> })
             <NumberInput value={o.bearing ?? 0} step={15} suffix="°" onChange={(v) => up((d) => void (d.bearing = v))} />
           </Row>
           <Row label="Sweep">
-            <NumberInput value={o.sweep ?? 180} min={15} max={360} step={15} suffix="°" onChange={(v) => up((d) => void (d.sweep = Math.max(15, Math.min(360, v)))} />
+            <NumberInput value={o.sweep ?? 180} min={15} max={360} step={15} suffix="°" onChange={(v) => up((d) => void (d.sweep = Math.max(15, Math.min(360, v))))} />
           </Row>
           <Row label="Flow (GPM)">
             <NumberInput value={o.flowGpm ?? 1.5} min={0.1} step={0.25} onChange={(v) => up((d) => void (d.flowGpm = v))} />
