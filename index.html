@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Groundwork</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="toolbar">
+        <div class="toolbar-brand">
+          <span class="brand-mark"></span>
+          <strong>Groundwork</strong>
+          <span id="project-name" class="project-name">No project loaded</span>
+        </div>
+        <div class="toolbar-actions">
+          <button id="btn-open" type="button">Open Project…</button>
+          <button id="btn-sample" type="button">Load Sample Backyard</button>
+          <button id="btn-save" type="button" disabled>Save As…</button>
+          <button id="btn-frame" type="button">Frame Site (F)</button>
+        </div>
+      </header>
+      <main class="workspace">
+        <div id="viewport" class="viewport"></div>
+        <aside class="inspector">
+          <h2>Project Summary</h2>
+          <dl id="summary" class="summary-grid"></dl>
+          <h2>Catalogs</h2>
+          <dl id="catalog-summary" class="summary-grid"></dl>
+        </aside>
+      </main>
+      <footer class="statusbar">
+        <span id="status">Ready</span>
+        <span class="hint">Left-drag: Orbit · Right-drag: Pan · Scroll: Zoom · F: Frame</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
