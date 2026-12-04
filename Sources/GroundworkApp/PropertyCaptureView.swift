@@ -31,6 +31,8 @@ final class PropertyCaptureModel: ObservableObject {
     @Published var thumbs: [Thumb] = []
     @Published var imageCount = 0
     @Published var folder: URL?
+    /// The finished capture's report, for the address check and the Groundwork export.
+    @Published var report: PropertyReport?
     private var task: Task<Void, Never>?
 
     static let folderKey = "PropertyCaptureFolder"
@@ -100,6 +102,7 @@ final class PropertyCaptureModel: ObservableObject {
                     self?.handle(e)
                 }
                 folder = f
+                report = Self.loadReport(f)
                 progress = 1
                 phase = .finished
             } catch is CancellationError {
@@ -127,11 +130,18 @@ final class PropertyCaptureModel: ObservableObject {
 
     func cancel() { task?.cancel() }
 
+    static func loadReport(_ folder: URL) -> PropertyReport? {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        return (try? Data(contentsOf: folder.appendingPathComponent("metadata.json"))).flatMap { try? dec.decode(PropertyReport.self, from: $0) }
+    }
+
     func reset() {
         phase = .setup
         refreshFolder()
         thumbs = []
         folder = nil
+        report = nil
     }
 
     func reveal() {
@@ -217,7 +227,7 @@ struct PropertyCaptureView: View {
                 toggle("3D orbit (Apple Maps Flyover)", "Views from every side and angle, all aimed at the building", $model.options.flyover)
                 toggle("Street level (Apple Look Around)", "Photos from the street toward the house", $model.options.lookAround)
                 toggle("Top-down imagery", "Esri aerial photo to scale with the outline marked, plus Apple satellite and street map", $model.options.aerial)
-                toggle("Site facts (OpenStreetMap, terrain)", "Building outline and size, floors and roof tags, nearby street and features, slope", $model.options.siteInfo)
+                toggle("Site facts and address check", "Building outline and address (USA Structures, OpenStreetMap), lot lines and assessor record, nearby street and features, slope", $model.options.siteInfo)
                 toggle("Google Street View", "Needs your own Google Maps Platform API key with the Street View Static API enabled", $model.options.streetView)
                 if model.options.streetView {
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
@@ -287,6 +297,7 @@ struct PropertyCaptureView: View {
                     .tint(GroundworkStyle.accent)
                 Text(statusDetail)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                if model.phase == .finished, let c = model.report?.addressCheck { addressBanner(c) }
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
@@ -307,6 +318,24 @@ struct PropertyCaptureView: View {
                 .padding(.bottom, 16)
             }
         }
+    }
+
+    private func addressBanner(_ c: AddressCheck) -> some View {
+        let (symbol, color, title): (String, Color, String) = switch c.verdict {
+        case .confirmed: ("checkmark.seal.fill", .green, "Address confirmed")
+        case .mismatch: ("exclamationmark.triangle.fill", .orange, "This may not be the right house")
+        case .unverified: ("questionmark.circle.fill", .secondary, "Address not verified")
+        }
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(c.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var statusTitle: String {

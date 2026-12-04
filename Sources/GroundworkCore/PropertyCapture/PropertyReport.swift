@@ -23,7 +23,44 @@ public struct CaptureOptions: Sendable, Equatable {
     /// Google Street View Static API (needs the user's own API key).
     public var streetView = false
     public var coverage: Coverage = .standard
+    /// Close-up Street View shots of the facade, entry, beds and side yards (needs the Google key).
+    public var closeups = true
+    /// USGS lidar: building and tree heights, roof planes, 1 m terrain (US only; sets up Python on first use).
+    public var lidar = false
+    /// A point on the building to capture, picked on the map; nil to find it from the address.
+    public var targetLat: Double?
+    public var targetLon: Double?
     public init() {}
+}
+
+/// Another building near the property, in the report's local meters.
+public struct NearbyBuilding: Codable, Sendable, Equatable {
+    public var address: String?
+    public var center: [Double]
+    public var outline: [[Double]]
+    public var areaM2: Double?
+    public var heightM: Double?
+}
+
+/// How the capture made sure it is looking at the right house.
+public struct AddressCheck: Codable, Sendable, Equatable {
+    public enum Verdict: String, Codable, Sendable { case confirmed, mismatch, unverified }
+    public struct Sighting: Codable, Sendable, Equatable {
+        public var file: String
+        public var numbers: [String]
+        /// The building the photo was aimed at, when it was a close-up.
+        public var building: String?
+    }
+    public var typedNumber: String?
+    /// Address on the building record chosen as the target.
+    public var recordAddress: String?
+    public var parcelAddress: String?
+    /// House numbers read in street-level photos.
+    public var sightings: [Sighting] = []
+    /// Addresses of the buildings around the target, for orientation.
+    public var neighborAddresses: [String] = []
+    public var verdict: Verdict = .unverified
+    public var summary: String = ""
 }
 
 public struct CapturedImage: Codable, Sendable, Identifiable, Equatable {
@@ -47,6 +84,13 @@ public struct CapturedImage: Codable, Sendable, Identifiable, Equatable {
     public var key = false
     /// Imagery date, when the provider gives one.
     public var date: String?
+    /// Street View panorama id and position, for revisiting or camera matching.
+    public var panoID: String?
+    public var panoLatLon: [Double]?
+    /// Focal length in pixels (square image), from the field of view.
+    public var focalPx: Double?
+    /// House numbers read in the photo.
+    public var numbers: [String]?
 
     public init(file: String, source: String, kind: String, description: String, headingDeg: Double? = nil, lookDownDeg: Double? = nil,
                 distanceM: Double? = nil, camera: [Double]? = nil, fovDeg: Double? = nil, key: Bool = false, date: String? = nil) {
@@ -154,6 +198,14 @@ public struct PropertyReport: Codable, Sendable {
     public var images: [CapturedImage] = []
     public var notes: [String] = []
     public var sources: [String] = []
+    /// How the target building was chosen.
+    public var targetMethod: String?
+    public var buildingRecord: BuildingRecord?
+    public var neighbors: [NearbyBuilding] = []
+    public var parcel: ParcelRecord?
+    /// Lot outline in local meters.
+    public var parcelOutline: [[Double]]?
+    public var addressCheck: AddressCheck?
 
     public init(address: String, resolvedAddress: String, lat: Double, lon: Double, createdAt: Date = Date()) {
         self.address = address; self.resolvedAddress = resolvedAddress
@@ -272,6 +324,30 @@ extension PropertyReport {
         md.append("- Maps: [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19) · [Google Maps](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=\(f(lat, 6))&mlon=\(f(lon, 6))#map=19/\(f(lat, 6))/\(f(lon, 6)))")
         md.append("")
 
+        if let c = addressCheck {
+            md.append("## Address check")
+            md.append("")
+            switch c.verdict {
+            case .confirmed: md.append("**Confirmed:** this is \(address). \(c.summary)")
+            case .mismatch: md.append("**Warning: this may not be \(address).** \(c.summary) Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.")
+            case .unverified: md.append("**Not verified.** \(c.summary)")
+            }
+            if let m = targetMethod { md.append(""); md.append("Target building chosen by: \(m).") }
+            if !c.sightings.isEmpty {
+                md.append("")
+                md.append("House numbers read in photos:")
+                md.append("")
+                for s in c.sightings.prefix(20) {
+                    md.append("- `\(s.file)`: \(s.numbers.joined(separator: ", "))" + (s.building == "target" ? " (aimed at this building)" : s.building.map { " (aimed at \($0))" } ?? ""))
+                }
+            }
+            if !c.neighborAddresses.isEmpty {
+                md.append("")
+                md.append("Neighboring buildings by record: \(c.neighborAddresses.joined(separator: "; ")).")
+            }
+            md.append("")
+        }
+
         md.append("## Coordinate system")
         md.append("")
         md.append("All positions are in meters from the center of the main building's footprint at ground level: **x = east, y = north, z = up**. That matches Blender's axes (Z up, −Y is south), so a coordinate here can be used in Blender unchanged with north along +Y. Headings are compass bearings (0° north, 90° east) of the direction the camera looks. \"Look-down\" is how far below the horizon the camera points (0° level, 90° straight down).")
@@ -280,14 +356,14 @@ extension PropertyReport {
         md.append("## Main building")
         md.append("")
         if let s = stats {
-            md.append("From the OpenStreetMap outline (traced from aerial imagery; usually within about a meter, but check it against the images):")
+            md.append(buildingRecord != nil && buildingTags.isEmpty ? "From the USA Structures outline (traced from recent aerial imagery; usually within about a meter, but check it against the images):" : "From the mapped outline (traced from aerial imagery; usually within about a meter, but check it against the images):")
             md.append("")
             md.append("- Footprint area: \(f(s.areaM2, 0)) m² (\(f(s.areaM2 * 10.7639, 0)) sq ft)")
             md.append("- Overall size: \(f(s.lengthM)) m × \(f(s.widthM)) m (\(f(s.lengthM * 3.28084, 0)) ft × \(f(s.widthM * 3.28084, 0)) ft), smallest enclosing rectangle")
             md.append("- Long side runs \(f(s.longAxisBearingDeg, 0))° / \(f(s.longAxisBearingDeg + 180, 0))° (\(PropertyCapture.compass(s.longAxisBearingDeg))–\(PropertyCapture.compass(s.longAxisBearingDeg + 180)))")
             md.append("- Perimeter: \(f(s.perimeterM)) m, \(s.vertexCount) corners")
         } else {
-            md.append("No building outline was found in OpenStreetMap at this address. Estimate the size from `aerial/` (the Esri image has a scale bar) and the 3D views.")
+            md.append("No building outline was found at this address. Estimate the size from `aerial/` (the Esri image has a scale bar) and the 3D views.")
         }
         let interesting = ["building", "building:levels", "roof:levels", "height", "roof:height", "roof:shape", "roof:orientation", "roof:material", "roof:colour",
                            "building:material", "building:colour", "building:facade:material", "start_date", "building:architecture"]
@@ -301,7 +377,7 @@ extension PropertyReport {
         if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
             md.append("")
             md.append("Mapped height: \(f(h)) m to the top of the roof.")
-        } else if let lv = buildingTags["building:levels"].flatMap(Double.init) {
+        } else if let lv = buildingTags["building:levels"].flatMap(Double.init) ?? parcel?.stories {
             md.append("")
             md.append("No height is mapped. With \(f(lv, 0)) level\(lv == 1 ? "" : "s"), expect about \(f(lv * 3)) m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street and 3D views.")
         } else {
@@ -318,6 +394,37 @@ extension PropertyReport {
         }
         md.append("")
 
+        if let p = parcel {
+            md.append("## Lot and assessor record")
+            md.append("")
+            md.append("From \(p.source)\(p.parcelID.map { ", parcel \($0)" } ?? ""). Assessor data can lag behind renovations; trust the photos for what you see.")
+            md.append("")
+            var facts: [String] = []
+            if let a = p.address { facts.append("Parcel address: \(a)") }
+            if let a = p.acres { facts.append("Lot: \(f(a, 2)) acres (\(f(a * 4046.86, 0)) m², \(f(a * 43560, 0)) sq ft)") }
+            if let fr = p.frontageFt, let dp = p.depthFt { facts.append("Frontage × depth: \(f(fr, 0)) ft × \(f(dp, 0)) ft") }
+            if let y = p.yearBuilt { facts.append("Year built: \(y)") }
+            if let st = p.style { facts.append("Style: \(st)") }
+            if let n = p.stories { facts.append("Stories: \(f(n, n == n.rounded() ? 0 : 1))") }
+            if let la = p.livingAreaSqFt { facts.append("Living area: \(f(la, 0)) sq ft (\(f(la / 10.7639, 0)) m²)") }
+            if let w = p.exteriorWall { facts.append("Exterior walls: \(w)") }
+            if let b = p.bedrooms { facts.append("Bedrooms: \(b)") }
+            if p.fullBaths != nil || p.halfBaths != nil { facts.append("Bathrooms: \(p.fullBaths ?? 0) full, \(p.halfBaths ?? 0) half") }
+            if let b = p.basement { facts.append("Basement: \(b)") }
+            if let c = p.propertyClass { facts.append("Property class: \(c)") }
+            if let l = p.lotDescription { facts.append("Recorded as: \(l)") }
+            for fact in facts { md.append("- \(fact)") }
+            if let lot = parcelOutline, lot.count > 2 {
+                md.append("")
+                md.append("Lot lines (x, y in meters from the building center, \(lot.count) points; curved fronts have many points):")
+                md.append("")
+                md.append("```")
+                md.append(lot.map { "(\(f($0[0], 1)), \(f($0[1], 1)))" }.joined(separator: ", "))
+                md.append("```")
+            }
+            md.append("")
+        }
+
         md.append("## Site")
         md.append("")
         if let st = street {
@@ -330,7 +437,12 @@ extension PropertyReport {
                 md.append("- Terrain: essentially flat (\(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square, coarse public elevation data).")
             }
         }
-        if nearbyBuildings > 0 { md.append("- Other buildings within 60 m: \(nearbyBuildings)") }
+        if !neighbors.isEmpty {
+            md.append("- Nearby buildings (center x, y from this building; outlines are in `metadata.json`):")
+            for n in neighbors.prefix(12) {
+                md.append("  - \(n.address ?? "unaddressed building"): (\(f(n.center[0], 0)), \(f(n.center[1], 0))), \(f(hypot(n.center[0], n.center[1]), 0)) m \(PropertyCapture.compass(PropertyCapture.bearing(Vec2(0, 0), Vec2(n.center[0], n.center[1]))))" + (n.areaM2.map { ", \(f($0, 0)) m² footprint" } ?? ""))
+            }
+        } else if nearbyBuildings > 0 { md.append("- Other buildings within 60 m: \(nearbyBuildings)") }
         if !features.isEmpty {
             md.append("- Mapped features nearby (OpenStreetMap; small things like trees and fences are often missing):")
             for ft in features.prefix(25) {

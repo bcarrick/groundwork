@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import GroundworkCore
@@ -115,5 +116,116 @@ import Testing
         let back = try dec.decode(PropertyReport.self, from: enc.encode(r))
         #expect(back.images == r.images)
         #expect(back.address == "A")
+    }
+}
+
+@Suite struct CaptureTargetTests {
+    @Test func parsesAddresses() {
+        let a = ParsedAddress("478 Aria Lane, Webster NY 14580")
+        #expect(a.number == "478" && a.street == "ARIA")
+        #expect(ParsedAddress("472 ARIA LN").same(ParsedAddress("472 Aria Lane")))
+        #expect(!ParsedAddress("472 Aria Ln").same(a))
+        #expect(ParsedAddress("12B N. Main St.").number == "12B")
+        #expect(ParsedAddress("12B N. Main St.").street == "MAIN")
+        #expect(ParsedAddress("Aria Lane").number == nil)
+    }
+
+    func rect(_ cx: Double, _ cy: Double, _ w: Double = 14, _ d: Double = 10) -> [Vec2] {
+        [Vec2(cx - w / 2, cy - d / 2), Vec2(cx + w / 2, cy - d / 2), Vec2(cx + w / 2, cy + d / 2), Vec2(cx - w / 2, cy + d / 2)]
+    }
+
+    func record(_ addr: String) -> BuildingRecord {
+        BuildingRecord(address: addr, lat: 0, lon: 0, outline: [], areaM2: 140, heightM: nil, occupancy: nil, county: "Monroe", state: "New York", source: "test")
+    }
+
+    @Test func addressRecordBeatsTheGeocodedPoint() {
+        let recs = [(record("468 Aria Lane"), rect(0, 5)), (record("472 Aria Lane"), rect(30, 8)), (record("476 Aria Lane"), rect(60, 12))]
+        let c = PropertyCapture.chooseTarget(address: "472 Aria Lane, Webster", pick: nil, osm: [], records: recs)
+        #expect(c.record?.address == "472 Aria Lane")
+        #expect(c.method.contains("address"))
+        #expect(c.note == nil)
+    }
+
+    @Test func missingNumberFallsBackAndWarns() {
+        let recs = [(record("468 Aria Lane"), rect(0, 5)), (record("472 Aria Lane"), rect(30, 8))]
+        let c = PropertyCapture.chooseTarget(address: "478 Aria Lane", pick: nil, osm: [], records: recs)
+        #expect(c.record?.address == "468 Aria Lane")
+        #expect(c.note?.contains("468, 472") == true)
+    }
+
+    @Test func mapPickWins() {
+        let recs = [(record("468 Aria Lane"), rect(0, 5)), (record("472 Aria Lane"), rect(30, 8))]
+        let c = PropertyCapture.chooseTarget(address: "468 Aria Lane", pick: Vec2(31, 9), osm: [([Vec2](rect(30, 8)), ["building": "house", "roof:shape": "gabled"])], records: recs)
+        #expect(c.record?.address == "472 Aria Lane")
+        #expect(c.tags["roof:shape"] == "gabled")
+        #expect(c.method == "picked on the map")
+    }
+
+    @Test func judgesTheEvidence() {
+        var c = AddressCheck(typedNumber: "478", recordAddress: "468 Aria Lane")
+        #expect(PropertyCapture.judge(c, typed: "478 Aria Lane").verdict == .mismatch)
+        c.recordAddress = "472 Aria Lane"; c.parcelAddress = "472 Aria Ln"
+        #expect(PropertyCapture.judge(c, typed: "472 Aria Lane").verdict == .confirmed)
+        c.sightings = [.init(file: "a.jpg", numbers: ["468"], building: "target")]
+        let j = PropertyCapture.judge(c, typed: "472 Aria Lane")
+        #expect(j.verdict == .mismatch)
+        #expect(j.summary.contains("468"))
+        c.sightings = [.init(file: "a.jpg", numbers: ["412"], building: "target")]
+        let k = PropertyCapture.judge(c, typed: "472 Aria Lane")
+        #expect(k.verdict == .confirmed)
+        #expect(k.summary.contains("probably 472 misread"))
+        c.sightings = [.init(file: "a.jpg", numbers: ["472"], building: "target")]
+        #expect(PropertyCapture.judge(c, typed: "472 Aria Lane").verdict == .confirmed)
+        #expect(PropertyCapture.judge(AddressCheck(), typed: "472 Aria Lane").verdict == .unverified)
+    }
+
+    @Test func houseNumberTokens() {
+        #expect(HouseNumberReader.houseNumber("472") == "472")
+        #expect(HouseNumberReader.houseNumber("12B") == "12B")
+        #expect(HouseNumberReader.houseNumber("7") == nil)
+        #expect(HouseNumberReader.houseNumber("0472") == nil)
+        #expect(HouseNumberReader.houseNumber("1234567") == nil)
+        #expect(HouseNumberReader.houseNumber("ARIA") == nil)
+    }
+
+    @Test func readsANumberInARenderedImage() throws {
+        let w = 640, h = 320
+        let ctx = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.setFillColor(CGColor(gray: 0.95, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        ("472" as NSString).draw(at: CGPoint(x: 220, y: 110), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 90), .foregroundColor: NSColor.black])
+        NSGraphicsContext.restoreGraphicsState()
+        let img = try #require(ctx.makeImage())
+        #expect(HouseNumberReader.numbers(in: img).contains("472"))
+    }
+
+    @Test func mapsParcelFieldsWithoutOwners() throws {
+        let f = ArcGISFeature(attributes: ["PARCELADDRESS": "472 Aria Ln", "ACRES": "0.63", "YEARBUILT": "2002", "NUMBEROFSTORIES": "2", "SQUAREFEETLIVINGAREA": "2706",
+                                           "BUILDINGSTYLE": "Colonial", "OWNERNAME1": "Somebody", "PRINTKEY": "078.07-3-18", "FRONTAGEFEET": "0"],
+                              rings: [[[-77.5, 43.2], [-77.49, 43.2], [-77.49, 43.21], [-77.5, 43.2]]])
+        let r = try #require(Parcels.record(f, source: "test", url: "u"))
+        #expect(r.address == "472 Aria Ln" && r.acres == 0.63 && r.yearBuilt == 2002 && r.stories == 2 && r.livingAreaSqFt == 2706)
+        #expect(r.style == "Colonial" && r.parcelID == "078.07-3-18" && r.frontageFt == nil)
+        #expect(r.outline.first == [43.2, -77.5])
+        let json = String(decoding: try JSONEncoder().encode(r), as: UTF8.self)
+        #expect(!json.contains("Somebody"))
+    }
+
+    @Test func contextShowsTheCheckAndTheLot() {
+        var r = PropertyReport(address: "478 Aria Lane", resolvedAddress: "478 Aria Ln", lat: 43.2, lon: -77.5)
+        r.addressCheck = PropertyCapture.judge(AddressCheck(typedNumber: "478", recordAddress: "468 Aria Lane"), typed: "478 Aria Lane")
+        r.parcel = ParcelRecord(address: "468 Aria Ln", outline: [], acres: 0.5, yearBuilt: 2001, stories: 2, livingAreaSqFt: 2400, style: "Colonial",
+                                exteriorWall: nil, bedrooms: 4, fullBaths: 2, halfBaths: 1, basement: nil, propertyClass: nil, lotDescription: nil,
+                                frontageFt: nil, depthFt: nil, parcelID: "1", source: "Test County tax parcels", serviceURL: "u")
+        r.parcelOutline = [[-10, -20], [10, -20], [10, 20], [-10, 20]]
+        r.neighbors = [NearbyBuilding(address: "472 Aria Lane", center: [30, 3], outline: [], areaM2: 225)]
+        let md = r.contextMarkdown()
+        #expect(md.contains("**Warning: this may not be 478 Aria Lane.**"))
+        #expect(md.contains("## Lot and assessor record"))
+        #expect(md.contains("Year built: 2001"))
+        #expect(md.contains("472 Aria Lane: (30, 3)"))
+        #expect(md.contains("With 2 levels"))
     }
 }

@@ -101,6 +101,8 @@ public final class PropertyCaptureEngine {
     let snapshots = SnapshotHelper()
     /// Views skipped because the map renderer failed on them.
     var skippedViews = 0
+    /// Billable Street View images downloaded in this capture.
+    var streetViewImages = 0
 
     init(match: AddressMatch, address: String, options: CaptureOptions, googleKey: String?, folder: URL, onEvent: @escaping (CaptureEvent) -> Void) {
         self.match = match
@@ -141,11 +143,20 @@ public final class PropertyCaptureEngine {
         if o.flyover { try await orbit(); try? writeReport() }
         if o.lookAround { try await lookAround(); try? writeReport() }
         if o.streetView {
-            if let key = googleKey { try await streetView(key: key); try? writeReport() } else {
+            if let key = googleKey {
+                try await streetView(key: key); try? writeReport()
+                try await houseNumberShots(key: key); try? writeReport()
+            } else {
                 report.notes.append("Google Street View was skipped: no API key was set.")
             }
         }
         try Task.checkCancellation()
+        emit("Reading house numbers in the street photos…")
+        readNumbersInStreetPhotos()
+        if let c = report.addressCheck { report.addressCheck = PropertyCapture.judge(c, typed: report.address) }
+        if streetViewImages > 0 {
+            report.notes.append("This capture downloaded \(streetViewImages) Google Street View images (billable after Google's free monthly allowance; metadata lookups are free).")
+        }
         emit("Making contact sheets…")
         await contactSheets()
         step("Writing context.md…")
@@ -221,19 +232,25 @@ public final class PropertyCaptureEngine {
             return pts
         }
         let buildings = elements.filter { $0.tags?["building"] != nil && ($0.geometry?.count ?? 0) >= 4 }
-        let origin = Vec2(0, 0)
-        let main = buildings.first { Polygon.contains(local($0.geometry!), origin) }
-            ?? buildings.min { Polygon.distanceToPolyline(origin, local($0.geometry!), closed: true) < Polygon.distanceToPolyline(origin, local($1.geometry!), closed: true) }
-                .flatMap { Polygon.distanceToPolyline(origin, local($0.geometry!), closed: true) < 35 ? $0 : nil }
+        emit("Looking up building records and addresses…")
+        let records = (try? await USAStructures.near(lat: lat0, lon: lon0, radiusM: 120)) ?? []
+        if !records.isEmpty { report.sources.append(USAStructures.credit) }
+        try Task.checkCancellation()
+        let pick = options.targetLat.flatMap { la in options.targetLon.map { GIS.toLocal(lat0, lon0, la, $0) } }
+        let choice = PropertyCapture.chooseTarget(address: report.address, pick: pick,
+                                                  osm: buildings.map { (local($0.geometry!), $0.tags ?? [:]) },
+                                                  records: records.map { ($0, $0.outline.map { GIS.toLocal(lat0, lon0, $0[0], $0[1]) }) })
+        report.targetMethod = choice.method
+        if let n = choice.note { report.notes.append(n) }
 
-        var center = origin
-        if let main, let g = main.geometry {
-            var pts = local(g)
+        var center = Vec2(0, 0)
+        if var pts = choice.outline {
             if Polygon.signedArea(pts) < 0 { pts.reverse() }
             center = Polygon.centroid(pts)
             let rel = pts.map { Vec2($0.x - center.x, $0.y - center.y) }
             report.footprint = rel.map { [($0.x * 100).rounded() / 100, ($0.y * 100).rounded() / 100] }
-            report.buildingTags = main.tags ?? [:]
+            report.buildingTags = choice.tags
+            report.buildingRecord = choice.record
             report.stats = FootprintStats.compute(rel)
             buildingSize = report.stats?.lengthM
             // Aim everything at the building, not the address point (often on the street or a corner).
@@ -242,10 +259,41 @@ public final class PropertyCaptureEngine {
             if hypot(center.x, center.y) > 3 {
                 report.notes.append(String(format: "The address point was %.0f m from the building's center; images aim at the building.", hypot(center.x, center.y)))
             }
-        } else if !elements.isEmpty {
-            report.notes.append("No building outline was found at the address in OpenStreetMap; images aim at the geocoded point.")
+        } else if !elements.isEmpty || !records.isEmpty {
+            report.notes.append("No building outline was found at the address; images aim at the geocoded point.")
         }
-        report.nearbyBuildings = buildings.count - (main == nil ? 0 : 1)
+        // Neighbors from the building records (or OpenStreetMap), relative to the target's center.
+        let c0 = center
+        func rel(_ p: [Vec2]) -> [[Double]] { p.map { [(($0.x - c0.x) * 100).rounded() / 100, (($0.y - c0.y) * 100).rounded() / 100] } }
+        if !records.isEmpty {
+            report.neighbors = records.filter { $0 != choice.record }.compactMap { r in
+                let pts = r.outline.map { GIS.toLocal(lat0, lon0, $0[0], $0[1]) }
+                let c = Polygon.centroid(pts)
+                guard hypot(c.x - c0.x, c.y - c0.y) < 110 else { return nil }
+                return NearbyBuilding(address: r.address, center: [((c.x - c0.x) * 10).rounded() / 10, ((c.y - c0.y) * 10).rounded() / 10], outline: rel(pts), areaM2: r.areaM2, heightM: r.heightM)
+            }.sorted { hypot($0.center[0], $0.center[1]) < hypot($1.center[0], $1.center[1]) }
+        } else {
+            report.neighbors = buildings.compactMap { b in
+                let pts = local(b.geometry!)
+                let c = Polygon.centroid(pts)
+                guard hypot(c.x - c0.x, c.y - c0.y) > 1, hypot(c.x - c0.x, c.y - c0.y) < 110 else { return nil }
+                let addr = [b.tags?["addr:housenumber"], b.tags?["addr:street"]].compactMap { $0 }.joined(separator: " ")
+                return NearbyBuilding(address: addr.isEmpty ? nil : addr, center: [((c.x - c0.x) * 10).rounded() / 10, ((c.y - c0.y) * 10).rounded() / 10], outline: rel(pts), areaM2: Polygon.area(pts))
+            }
+        }
+        report.nearbyBuildings = report.neighbors.count
+        var check = AddressCheck(typedNumber: ParsedAddress(report.address).number, recordAddress: choice.record?.address)
+        check.neighborAddresses = report.neighbors.prefix(8).compactMap(\.address)
+        report.addressCheck = check
+
+        emit("Looking up the tax parcel…")
+        if let p = await Parcels.at(lat: report.lat, lon: report.lon, county: choice.record?.county ?? records.first?.county, state: choice.record?.state ?? records.first?.state) {
+            report.parcel = p
+            report.parcelOutline = rel(p.outline.map { GIS.toLocal(lat0, lon0, $0[0], $0[1]) })
+            report.addressCheck?.parcelAddress = p.address
+            report.sources.append("Lot lines and assessor details: \(p.source) (public record)")
+        }
+        report.addressCheck = PropertyCapture.judge(report.addressCheck!, typed: report.address)
 
         // Distances and bearings from the building center.
         func nearest(_ pts: [Vec2], closed: Bool) -> Vec2 {
@@ -264,7 +312,8 @@ public final class PropertyCaptureEngine {
         }
         let streetTypes: Set = ["residential", "living_street", "unclassified", "tertiary", "secondary", "primary", "trunk", "road"]
         var features: [SiteFeature] = []
-        for el in elements where el.id != main?.id {
+        let mainID = choice.osmIndex.map { buildings[$0].id }
+        for el in elements where el.id != mainID {
             let t = el.tags ?? [:]
             let pts: [Vec2]
             if let g = el.geometry { pts = local(g) } else if let la = el.lat, let lo = el.lon { pts = [GIS.toLocal(lat0, lon0, la, lo)] } else { continue }
@@ -551,6 +600,7 @@ public final class PropertyCaptureEngine {
                     step("Street View image unavailable"); continue
                 }
                 let f = try save(img, String(format: "street-level/streetview_%02d_h%03.0f_fov%02.0f.jpg", n + 1, h, s.fov))
+                streetViewImages += 1
                 add(CapturedImage(file: f, source: "Google Street View", kind: "street",
                                   description: String(format: "From the street %.0f m %@ of the building, %@", dist, PropertyCapture.compass(PropertyCapture.bearing(Vec2(0, 0), pos)), s.what),
                                   headingDeg: h.rounded(), lookDownDeg: -s.pitch, distanceM: dist.rounded(),
