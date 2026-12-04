@@ -1,0 +1,360 @@
+// Presentation stage panel: photo mode, video storyboard, presentation mode, AR/VR.
+import { useEffect, useState } from 'react';
+import { Camera, Plus, Play, Square, Film, Music, Download, X, Pin, Glasses, Smartphone, Box, Presentation } from 'lucide-react';
+import { store, useStore } from '../app/store';
+import { viewport } from '../three/Viewport3D';
+import { uid } from '../lib/random';
+import { Section, Row, Button, Select, Segmented, TextInput, NumberInput, ColorInput, Slider, cx } from '../ui/kit';
+import { EFFECTS, applyEffect, drawCaption, type PhotoEffect, type Caption } from './effects';
+import { previewStoryboard, stopPreview, renderVideo, totalDuration, RES } from './video';
+import { addMedia, downloadBlob, safeName, pickFile, readFileAsDataURL } from '../app/persistence';
+import { exportGLB, exportUSDZ, startXR, xrSupported } from './xr';
+import { fmtTime } from '../ui/Editor';
+import type { VideoKey } from '../model/types';
+
+const PHOTO_RES: Record<string, [number, number]> = { '1080p': [1920, 1080], '2K': [2560, 1440], '4K': [3840, 2160], '8K': [7680, 4320] };
+
+async function thumbOf(): Promise<string | undefined> {
+  if (!viewport) return undefined;
+  const c = await viewport.capture(240, 135);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+
+export function PresentationPanel() {
+  const [tab, setTab] = useState<'photo' | 'video' | 'present'>('photo');
+  useEffect(() => {
+    if (store.get().view === '2d') store.set({ view: '3d' });
+  }, []);
+  return (
+    <div>
+      <div className="panel-sub">Save camera views, capture photos up to 8K, build a video storyboard, and walk clients through the design.</div>
+      <div style={{ padding: '0 14px 10px' }}>
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'photo', label: 'Photos' },
+            { value: 'video', label: 'Video' },
+            { value: 'present', label: 'Present & AR' },
+          ]}
+        />
+      </div>
+      {tab === 'photo' && <PhotoMode />}
+      {tab === 'video' && <VideoMode />}
+      {tab === 'present' && <PresentMode />}
+    </div>
+  );
+}
+
+function Locations() {
+  const cams = useStore((s) => s.project.cameras);
+  const [active, setActive] = useState<string | null>(null);
+  return (
+    <Section title={`Saved locations (${cams.length})`}>
+      <div className="loc-strip" style={{ flexWrap: 'wrap' }}>
+        {cams.map((c, i) => (
+          <div
+            key={c.id}
+            className={cx('loc-thumb', active === c.id && 'active')}
+            title={c.name}
+            onClick={() => {
+              setActive(c.id);
+              viewport?.animateTo({ position: c.position, target: c.target, fov: c.fov }, 1);
+              if (c.time !== undefined) store.update((p) => void (p.env.time = c.time!), { history: false });
+            }}
+          >
+            {c.thumb ? <img src={c.thumb} /> : <div style={{ height: 58 }} />}
+            <span>
+              {i + 1}. {c.name}
+            </span>
+            <button className="x" onClick={(e) => (e.stopPropagation(), store.update((p) => void p.cameras.splice(i, 1)))} aria-label="Delete">
+              <X size={11} />
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="btn-row">
+        <Button
+          small
+          icon={<Plus size={14} />}
+          onClick={async () => {
+            if (!viewport) return;
+            const cam = viewport.getCamera();
+            const thumb = await thumbOf();
+            store.update((p) => void p.cameras.push({ id: uid('cam'), name: `View ${p.cameras.length + 1}`, ...cam, time: p.env.time, thumb }));
+          }}
+        >
+          Save current view
+        </Button>
+        {active && (
+          <Button
+            small
+            icon={<Pin size={14} />}
+            onClick={async () => {
+              if (!viewport) return;
+              const cam = viewport.getCamera();
+              const thumb = await thumbOf();
+              store.update((p) => {
+                const c = p.cameras.find((x) => x.id === active);
+                if (c) Object.assign(c, cam, { thumb, time: p.env.time });
+              });
+            }}
+          >
+            Update selected
+          </Button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function PhotoMode() {
+  const [res, setRes] = useState('4K');
+  const [fmt, setFmt] = useState<'png' | 'jpg'>('jpg');
+  const [effect, setEffect] = useState<PhotoEffect>('none');
+  const [cap, setCap] = useState<Caption>({ text: '', position: 'bottom', color: '#ffffff', size: 0.045 });
+  const [busy, setBusy] = useState(false);
+  const name = useStore((s) => s.project.name);
+  const capture = async () => {
+    if (!viewport) return;
+    setBusy(true);
+    try {
+      const [w, h] = PHOTO_RES[res];
+      let c = await viewport.capture(w, h);
+      c = applyEffect(c, effect);
+      drawCaption(c, cap);
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), fmt === 'png' ? 'image/png' : 'image/jpeg', 0.93));
+      const fname = `${safeName(name)}-${Date.now().toString(36)}.${fmt}`;
+      await addMedia('photo', blob, fname, { w, h });
+      downloadBlob(blob, fname);
+      store.toast(`Saved ${res} photo to the media viewer`, 'success');
+    } catch (e) {
+      store.toast('Capture failed: ' + (e as Error).message, 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <Locations />
+      <Section title="Capture photo">
+        <Row label="Resolution">
+          <Segmented value={res} onChange={setRes} options={Object.keys(PHOTO_RES).map((k) => ({ value: k, label: k }))} />
+        </Row>
+        <Row label="Format">
+          <Segmented value={fmt} onChange={setFmt} options={[{ value: 'jpg', label: 'JPG' }, { value: 'png', label: 'PNG' }]} />
+        </Row>
+        <Row label="Effect">
+          <Select value={effect} onChange={setEffect} options={EFFECTS.map((e) => ({ value: e.id, label: e.label }))} />
+        </Row>
+        <Row label="Caption">
+          <TextInput value={cap.text} placeholder="Optional text on the photo" onChange={(v) => setCap({ ...cap, text: v })} />
+        </Row>
+        {cap.text && (
+          <>
+            <Row label="Caption position">
+              <Segmented value={cap.position} onChange={(v) => setCap({ ...cap, position: v })} options={[{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }]} />
+            </Row>
+            <Row label="Caption color">
+              <ColorInput value={cap.color} onChange={(v) => setCap({ ...cap, color: v })} />
+            </Row>
+            <Row label="Caption size">
+              <Slider value={cap.size} min={0.02} max={0.1} step={0.005} onChange={(v) => setCap({ ...cap, size: v })} />
+            </Row>
+          </>
+        )}
+        <Button variant="primary" icon={<Camera size={14} />} disabled={busy} onClick={capture}>
+          {busy ? 'Rendering…' : 'Capture photo'}
+        </Button>
+        <Button small onClick={() => store.set({ dialog: { kind: 'media' } })}>
+          Open media viewer
+        </Button>
+      </Section>
+    </>
+  );
+}
+
+function VideoMode() {
+  const sb = useStore((s) => s.project.storyboard);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [signal] = useState({ cancel: false });
+  const up = (fn: (k: VideoKey[]) => void) => store.update((p) => void fn(p.storyboard.keys));
+  const render = async () => {
+    signal.cancel = false;
+    setProgress(0);
+    try {
+      const blob = await renderVideo(sb, setProgress, signal);
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      const fname = `${safeName(store.get().project.name)}-tour.${ext}`;
+      await addMedia('video', blob, fname, { w: RES[sb.resolution][0], h: RES[sb.resolution][1] });
+      downloadBlob(blob, fname);
+      store.toast(`Video saved (${ext.toUpperCase()})`, 'success');
+    } catch (e) {
+      if ((e as Error).message !== 'canceled') store.toast('Video failed: ' + (e as Error).message, 'error');
+    }
+    setProgress(null);
+  };
+  return (
+    <>
+      <Section title={`Storyboard (${sb.keys.length} shots, ${totalDuration(sb.keys).toFixed(1)} s)`}>
+        {sb.keys.map((k, i) => (
+          <div key={k.id} style={{ display: 'grid', gridTemplateColumns: '96px 1fr', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
+            <div className="loc-thumb" onClick={() => viewport?.animateTo({ position: k.position, target: k.target, fov: k.fov }, 0.8)}>
+              {k.thumb ? <img src={k.thumb} /> : <div style={{ height: 58 }} />}
+              <span>{i + 1}</span>
+              <button className="x" onClick={(e) => (e.stopPropagation(), up((ks) => void ks.splice(i, 1)))} aria-label="Delete shot">
+                <X size={11} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <Row label="Hold (s)">
+                <NumberInput value={k.hold} min={0} step={0.5} onChange={(v) => up((ks) => void (ks[i].hold = v))} />
+              </Row>
+              {i < sb.keys.length - 1 && (
+                <>
+                  <Row label="Move (s)">
+                    <NumberInput value={k.duration} min={0.2} step={0.5} onChange={(v) => up((ks) => void (ks[i].duration = v))} />
+                  </Row>
+                  <Row label="Transition">
+                    <Select value={k.transition} onChange={(v) => up((ks) => void (ks[i].transition = v))} options={[{ value: 'smooth', label: 'Smooth' }, { value: 'linear', label: 'Linear' }, { value: 'fade', label: 'Fade' }, { value: 'cut', label: 'Cut' }]} />
+                  </Row>
+                </>
+              )}
+              <Row label="Time of day">
+                <Select value={k.time === undefined ? '' : String(k.time)} onChange={(v) => up((ks) => void (ks[i].time = v === '' ? undefined : Number(v)))} options={[{ value: '', label: 'Keep current' }, ...[9, 12, 15, 18, 19.5, 20.5, 22].map((t) => ({ value: String(t), label: fmtTime(t) }))]} />
+              </Row>
+              <Row label="Title text">
+                <TextInput value={k.text ?? ''} onChange={(v) => up((ks) => void (ks[i].text = v || undefined))} />
+              </Row>
+            </div>
+          </div>
+        ))}
+        <div className="btn-row">
+          <Button
+            small
+            icon={<Plus size={14} />}
+            onClick={async () => {
+              if (!viewport) return;
+              const cam = viewport.getCamera();
+              const thumb = await thumbOf();
+              up((ks) => void ks.push({ id: uid('k'), ...cam, duration: 4, hold: 1, transition: 'smooth', thumb }));
+            }}
+          >
+            Add current view
+          </Button>
+          <Button
+            small
+            onClick={() =>
+              store.update((p) => {
+                p.storyboard.keys = p.cameras.map((c) => ({ id: uid('k'), position: c.position, target: c.target, fov: c.fov, duration: 4, hold: 1, transition: 'smooth', thumb: c.thumb, time: c.time }));
+              })
+            }
+          >
+            Use saved locations
+          </Button>
+        </div>
+      </Section>
+      <Section title="Render">
+        <Row label="Resolution">
+          <Segmented value={sb.resolution} onChange={(v) => store.update((p) => void (p.storyboard.resolution = v))} options={[{ value: '720p', label: 'HD' }, { value: '1080p', label: 'Full HD' }, { value: '1440p', label: 'QHD' }]} />
+        </Row>
+        <Row label="Frame rate">
+          <Segmented value={String(sb.fps) as '24' | '30' | '60'} onChange={(v) => store.update((p) => void (p.storyboard.fps = Number(v) as 24 | 30 | 60))} options={[{ value: '24', label: '24' }, { value: '30', label: '30' }, { value: '60', label: '60' }]} />
+        </Row>
+        <Row label="Music">
+          <span className="btn-row">
+            <Button
+              small
+              icon={<Music size={14} />}
+              onClick={async () => {
+                const f = await pickFile('audio/*');
+                if (!f) return;
+                const url = await readFileAsDataURL(f);
+                store.update((p) => void ((p.storyboard.music = url), (p.storyboard.musicName = f.name)));
+              }}
+            >
+              {sb.musicName ? sb.musicName.slice(0, 22) : 'Add MP3'}
+            </Button>
+            {sb.music && (
+              <Button small onClick={() => store.update((p) => void ((p.storyboard.music = undefined), (p.storyboard.musicName = undefined)))}>
+                Remove
+              </Button>
+            )}
+          </span>
+        </Row>
+        <div className="btn-row">
+          <Button
+            small
+            icon={playing ? <Square size={14} /> : <Play size={14} />}
+            disabled={!sb.keys.length || progress !== null}
+            onClick={() => {
+              if (playing) {
+                stopPreview();
+                setPlaying(false);
+              } else {
+                setPlaying(true);
+                previewStoryboard(sb, () => setPlaying(false));
+              }
+            }}
+          >
+            {playing ? 'Stop preview' : 'Preview'}
+          </Button>
+          <Button small variant="primary" icon={<Film size={14} />} disabled={sb.keys.length < 1 || progress !== null} onClick={render}>
+            Render MP4
+          </Button>
+        </div>
+        {progress !== null && (
+          <>
+            <div className="progress">
+              <div style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+            <Button small onClick={() => (signal.cancel = true)}>
+              Cancel ({Math.round(progress * 100)}%)
+            </Button>
+          </>
+        )}
+      </Section>
+    </>
+  );
+}
+
+function PresentMode() {
+  const [vr, setVr] = useState(false);
+  const [ar, setAr] = useState(false);
+  useEffect(() => {
+    xrSupported('immersive-vr').then(setVr);
+    xrSupported('immersive-ar').then(setAr);
+  }, []);
+  return (
+    <>
+      <Section title="Presentation mode">
+        <div className="panel-sub" style={{ padding: 0 }}>
+          Full screen, interactive tour for the client. Number keys jump to saved locations; walk and fly with the keyboard; change the time of day live.
+        </div>
+        <Button variant="primary" icon={<Presentation size={14} />} onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
+          Start presentation
+        </Button>
+      </Section>
+      <Section title="Augmented & virtual reality">
+        <div className="btn-row">
+          <Button small icon={<Glasses size={14} />} disabled={!vr} onClick={() => startXR('immersive-vr').catch((e) => store.toast((e as Error).message, 'error'))}>
+            Enter VR
+          </Button>
+          <Button small icon={<Smartphone size={14} />} disabled={!ar} onClick={() => startXR('immersive-ar').catch((e) => store.toast((e as Error).message, 'error'))}>
+            View in AR
+          </Button>
+        </div>
+        {!vr && !ar && <div className="panel-sub" style={{ padding: 0 }}>This browser has no WebXR headset or AR support. Export a model below instead.</div>}
+        <div className="btn-row">
+          <Button small icon={<Box size={14} />} onClick={() => exportGLB(true)}>
+            Export GLB (Android / web AR)
+          </Button>
+          <Button small icon={<Download size={14} />} onClick={() => exportUSDZ(false)}>
+            Export USDZ (iPhone / iPad AR)
+          </Button>
+        </div>
+        <div className="tip">Open the USDZ file on an iPhone or iPad to place the design at full scale with AR Quick Look. GLB files open in Android Scene Viewer and most 3D viewers.</div>
+      </Section>
+    </>
+  );
+}

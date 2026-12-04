@@ -1,0 +1,338 @@
+// Builders for flat-shape objects: hardscapes, planters, custom shapes, kitchen islands.
+import * as THREE from 'three';
+import type { CustomObj, HardscapeObj, KitchenObj, PlanterObj, Vec2 } from '../../model/types';
+import type { SiteModel } from '../../model/site';
+import { prepared, kitchenFootprint } from '../../model/site';
+import { Geo, Multi, sideBand, topFace, type HeightFn, beam } from './geo';
+import { boolean, clipPolylines, offsetShape, type ExPoly, exRings } from '../../geom/clip';
+import { colorMat, materials, uvScale } from '../materials';
+import { tessellate, tessellateWithSeg, boundsOf, pathCentroid } from '../../geom/path';
+import { buildRailing } from './fence';
+
+const DENSE = 0.6;
+
+function exTop(multi: Multi, ex: ExPoly[], h: number | HeightFn, ref: HardscapeObj['surface'], dense: boolean) {
+  const g = multi.mat(ref);
+  for (const e of ex) topFace(g, e.outer, e.holes, h, ref, dense ? DENSE : 0);
+}
+
+function exSides(multi: Multi, ex: ExPoly[], top: number | HeightFn, bottom: number | HeightFn, ref: HardscapeObj['surface'], innerOnly = false) {
+  const g = multi.mat(ref);
+  for (const e of ex) {
+    if (!innerOnly) sideBand(g, e.outer, top, bottom, ref);
+    for (const h of e.holes) sideBand(g, h, top, bottom, ref);
+  }
+}
+
+export function buildHardscape(o: HardscapeObj, site: SiteModel): THREE.Group {
+  const pr = prepared(o);
+  const multi = new Multi();
+  const t = site.terrain;
+  const follow = o.followTerrain;
+  const top: HeightFn = (x, y) => site.hardscapeTopAt(o, x, y);
+  const levelTop = follow ? 0 : site.hardscapeTop(o);
+  const T: number | HeightFn = follow ? top : levelTop;
+  const bottom: HeightFn = (x, y) => Math.min(t.heightAt(x, y), follow ? top(x, y) : levelTop) - 0.12;
+  const sideRef = o.sides ?? o.surface;
+  const base: ExPoly[] = [{ outer: pr.outer, holes: pr.holes }];
+
+  let surface = base;
+  if (o.coping.enabled && o.coping.width > 0.005) {
+    const inner = offsetShape(pr.outer, pr.holes, -o.coping.width);
+    const outerC = o.coping.lip > 0.001 ? offsetShape(pr.outer, pr.holes, o.coping.lip) : base;
+    const band = boolean(exRings(outerC), exRings(inner), 'difference');
+    const raise = o.coping.raise;
+    const cTop: number | HeightFn = follow ? (x, y) => top(x, y) + raise : levelTop + raise;
+    const cg = multi.mat(o.coping.material);
+    for (const e of band) topFace(cg, e.outer, e.holes, cTop, o.coping.material, follow ? DENSE : 0);
+    // outside face of coping (down to terrain), inside face down to surface
+    const lipThick = 0.05;
+    for (const e of outerC) {
+      sideBand(cg, e.outer, cTop, follow ? (x: number, y: number) => top(x, y) + raise - lipThick : levelTop + raise - lipThick, o.coping.material);
+      for (const h of e.holes) sideBand(cg, h, cTop, typeof cTop === 'number' ? cTop - lipThick : (x: number, y: number) => top(x, y) + raise - lipThick, o.coping.material);
+    }
+    if (o.coping.lip > 0.001) {
+      // underside of the lip
+      const ug = multi.mat(o.coping.material);
+      for (const e of boolean(exRings(outerC), exRings(base), 'difference')) topFace(ug, e.outer, e.holes, follow ? (x: number, y: number) => top(x, y) + raise - lipThick : levelTop + raise - lipThick, o.coping.material, 0, true);
+    }
+    if (raise > 0.003) exSides(multi, inner, cTop, T, o.coping.material);
+    surface = inner;
+  }
+  exTop(multi, surface, T, o.surface, follow);
+  // slab sides from top down below terrain
+  exSides(multi, base, T, bottom, sideRef);
+
+  // concrete score lines
+  const lines: Vec2[][] = o.scoring.lines.map((l) => [l.a, l.b]);
+  if (o.scoring.grid > 0.3) {
+    const b = boundsOf(pr.outer);
+    const cx = (b.minX + b.maxX) / 2,
+      cy = (b.minY + b.maxY) / 2;
+    const R = Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 2 + 1;
+    const a = (o.scoring.gridAngle * Math.PI) / 180;
+    const ux = Math.cos(a),
+      uy = Math.sin(a);
+    for (let k = -Math.ceil(R / o.scoring.grid); k <= Math.ceil(R / o.scoring.grid); k++) {
+      const off = k * o.scoring.grid;
+      lines.push([
+        { x: cx - uy * off - ux * R, y: cy + ux * off - uy * R },
+        { x: cx - uy * off + ux * R, y: cy + ux * off + uy * R },
+      ]);
+      lines.push([
+        { x: cx + ux * off + uy * R, y: cy + uy * off - ux * R },
+        { x: cx + ux * off - uy * R, y: cy + uy * off + ux * R },
+      ]);
+    }
+  }
+  if (lines.length) {
+    const clipped = clipPolylines(lines, exRings(surface), true);
+    const g = multi.geo(colorMat('#5b5650', 0.95), 'score');
+    const w = 0.012;
+    for (const l of clipped) {
+      for (let i = 0; i < l.length - 1; i++) {
+        const a = l[i],
+          b = l[i + 1];
+        const L = Math.hypot(b.x - a.x, b.y - a.y);
+        if (L < 0.01) continue;
+        const steps = follow ? Math.max(1, Math.ceil(L / 0.5)) : 1;
+        const nx = (-(b.y - a.y) / L) * w,
+          ny = ((b.x - a.x) / L) * w;
+        for (let s = 0; s < steps; s++) {
+          const p = { x: a.x + ((b.x - a.x) * s) / steps, y: a.y + ((b.y - a.y) * s) / steps };
+          const q = { x: a.x + ((b.x - a.x) * (s + 1)) / steps, y: a.y + ((b.y - a.y) * (s + 1)) / steps };
+          const hp = (follow ? top(p.x, p.y) : levelTop) + 0.002;
+          const hq = (follow ? top(q.x, q.y) : levelTop) + 0.002;
+          const i0 = g.vert(p.x - nx, hp, p.y - ny);
+          const i1 = g.vert(q.x - nx, hq, q.y - ny);
+          const i2 = g.vert(q.x + nx, hq, q.y + ny);
+          const i3 = g.vert(p.x + nx, hp, p.y + ny);
+          g.quad(i0, i1, i2, i3);
+        }
+      }
+    }
+  }
+
+  const group = multi.toGroup('hardscape');
+  if (o.railing.enabled) {
+    const rTop = (x: number, y: number) => (follow ? top(x, y) : levelTop) + (o.coping.enabled ? o.coping.raise : 0);
+    const rail = buildRailing(offsetRingSafe(pr.outer, -0.08), true, rTop, o.railing.height, o.railing.style, o.railing.color, []);
+    group.add(rail);
+  }
+  return group;
+}
+
+function offsetRingSafe(ring: Vec2[], d: number): Vec2[] {
+  const ex = offsetShape(ring, [], d);
+  return ex.length ? ex[0].outer : ring;
+}
+
+export function buildPlanter(o: PlanterObj, site: SiteModel): THREE.Group {
+  const pr = prepared(o);
+  const multi = new Multi();
+  const t = site.terrain;
+  const base: ExPoly[] = [{ outer: pr.outer, holes: pr.holes }];
+  const inner = offsetShape(pr.outer, pr.holes, -o.wallThickness);
+  const groundAt: HeightFn = (x, y) => t.heightAt(x, y);
+  if (o.height >= 0) {
+    const top: number | HeightFn = o.followTerrain ? (x, y) => site.planterTopAt(o, x, y) : site.planterTop(o);
+    const topFn: HeightFn = typeof top === 'number' ? () => top : top;
+    const ring = boolean(exRings(base), exRings(inner), 'difference');
+    const wallG = multi.mat(o.wall);
+    let wallTop: number | HeightFn = top;
+    if (o.cap.enabled) {
+      const capOuter = offsetShape(pr.outer, pr.holes, o.cap.overhang);
+      const capInner = offsetShape(pr.outer, pr.holes, -o.wallThickness - o.cap.overhang);
+      const capRing = boolean(exRings(capOuter), exRings(capInner), 'difference');
+      const capT = 0.05;
+      const cTop: HeightFn = (x, y) => topFn(x, y);
+      const cBot: HeightFn = (x, y) => topFn(x, y) - capT;
+      const cg = multi.mat(o.cap.material);
+      for (const e of capRing) {
+        topFace(cg, e.outer, e.holes, cTop, o.cap.material, o.followTerrain ? DENSE : 0);
+        topFace(cg, e.outer, e.holes, cBot, o.cap.material, o.followTerrain ? DENSE : 0, true);
+        sideBand(cg, e.outer, cTop, cBot, o.cap.material);
+        for (const h of e.holes) sideBand(cg, h, cTop, cBot, o.cap.material);
+      }
+      wallTop = (x: number, y: number) => topFn(x, y) - capT;
+    } else {
+      for (const e of ring) topFace(wallG, e.outer, e.holes, top, o.wall, o.followTerrain ? DENSE : 0);
+    }
+    const bottom: HeightFn = (x, y) => groundAt(x, y) - 0.15;
+    for (const e of base) {
+      sideBand(wallG, e.outer, wallTop, bottom, o.wall);
+      for (const h of e.holes) sideBand(wallG, h, wallTop, bottom, o.wall);
+    }
+    // inner faces of walls down to the fill
+    const fillTop: HeightFn = (x, y) => topFn(x, y) - o.fillDepth;
+    for (const e of inner) {
+      sideBand(wallG, e.outer, wallTop, fillTop, o.wall, true, true);
+      for (const h of e.holes) sideBand(wallG, h, wallTop, fillTop, o.wall, true, true);
+    }
+    const fg = multi.mat(o.fill);
+    for (const e of inner) topFace(fg, e.outer, e.holes, fillTop, o.fill, o.followTerrain || o.height > 0.01 ? DENSE : 0);
+  } else {
+    // sunken planter: terrain is carved; build inner walls + fill at the bottom
+    const ref = o.followTerrain ? site.terrain.baseAt(pr.centroid.x, pr.centroid.y) : site.planterTop(o) - o.height;
+    const bottomLevel = ref + o.height;
+    const wallG = multi.mat(o.wall);
+    for (const e of base) {
+      sideBand(wallG, e.outer, (x, y) => Math.max(groundAt(x, y), bottomLevel) + 0.0, bottomLevel - 0.01, o.wall, true, true);
+    }
+    const fg = multi.mat(o.fill);
+    for (const e of base) topFace(fg, e.outer, e.holes, bottomLevel + 0.01, o.fill);
+  }
+  if (o.curb.enabled) {
+    const c = o.curb;
+    const ringIn = c.inside ? offsetShape(pr.outer, pr.holes, -c.width) : base;
+    const ringOut = c.inside ? base : offsetShape(pr.outer, pr.holes, c.width);
+    const band = boolean(exRings(ringOut), exRings(ringIn), 'difference');
+    const cg = multi.mat(c.material);
+    const cTop: HeightFn = (x, y) => groundAt(x, y) + c.height;
+    const cBot: HeightFn = (x, y) => groundAt(x, y) - c.sunken;
+    for (const e of band) {
+      topFace(cg, e.outer, e.holes, cTop, c.material, DENSE);
+      sideBand(cg, e.outer, cTop, cBot, c.material);
+      for (const h of e.holes) sideBand(cg, h, cTop, cBot, c.material);
+    }
+  }
+  return multi.toGroup('planter');
+}
+
+export function buildCustom(o: CustomObj, site: SiteModel): THREE.Group {
+  const pr = prepared(o);
+  const base = site.customBase(o);
+  const c = pr.centroid;
+  const multi = new Multi();
+  const local = (pts: Vec2[]) => pts.map((p) => ({ x: p.x - c.x, y: p.y - c.y }));
+  const outer = local(pr.outer);
+  const holes = pr.holes.map(local);
+  const hasPointH = o.pointHeights.length === o.points.length && o.pointHeights.some((h) => Math.abs(h) > 1e-4);
+  const mat = o.material;
+  const sideMat = o.sideMaterial ?? o.material;
+  if (!hasPointH && o.edge.profile !== 'square' && o.edge.size > 0.002 && o.height > o.edge.size * 2.2) {
+    // Bevel/bullnose via ExtrudeGeometry
+    const shape = new THREE.Shape(outer.map((p) => new THREE.Vector2(p.x, p.y)));
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y))));
+    const bs = Math.min(o.edge.size, o.height / 2.5);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: o.height - bs * 2,
+      bevelEnabled: true,
+      bevelThickness: bs,
+      bevelSize: bs * 0.98,
+      bevelOffset: -bs,
+      bevelSegments: o.edge.profile === 'bullnose' ? 4 : 1,
+      curveSegments: 12,
+    });
+    geo.translate(0, 0, bs);
+    // extrude is along +Z: rotate so +Z -> up, and plan y -> -z
+    geo.rotateX(-Math.PI / 2);
+    const s = uvScale(mat);
+    const uv = geo.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * s, uv.getY(i) * s);
+    const mesh = new THREE.Mesh(geo, materials.get(mat));
+    mesh.castShadow = mesh.receiveShadow = true;
+    const g = new THREE.Group();
+    g.add(mesh);
+    return finishCustom(g, o, c, base);
+  }
+  let topH: number | HeightFn = o.height;
+  if (hasPointH) {
+    // interpolate per-vertex heights along segments
+    const { pts, seg } = tessellateWithSeg(o.points, true);
+    const lp = pts.map((p) => ({ x: p.x - c.x, y: p.y - c.y }));
+    const heights = pts.map((p, i) => {
+      const s = seg[i];
+      const a = o.points[s],
+        b = o.points[(s + 1) % o.points.length];
+      const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const f = Math.hypot(p.x - a.x, p.y - a.y) / L;
+      return o.height + o.pointHeights[s] * (1 - f) + o.pointHeights[(s + 1) % o.points.length] * f;
+    });
+    // inverse distance interpolation for interior points
+    topH = (x, y) => {
+      let ws = 0,
+        hs = 0;
+      for (let i = 0; i < lp.length; i++) {
+        const d = Math.hypot(x - lp[i].x, y - lp[i].y);
+        if (d < 1e-5) return heights[i];
+        const w = 1 / (d * d);
+        ws += w;
+        hs += w * heights[i];
+      }
+      return hs / ws;
+    };
+  }
+  const g = multi.mat(mat);
+  topFace(g, outer, holes, topH, mat, hasPointH ? 0.5 : 0);
+  topFace(g, outer, holes, 0, mat, hasPointH ? 0.5 : 0, true);
+  const sg = multi.mat(sideMat);
+  sideBand(sg, outer, topH, 0, sideMat);
+  for (const h of holes) sideBand(sg, h, topH, 0, sideMat);
+  return finishCustom(multi.toGroup('custom'), o, c, base);
+}
+
+function finishCustom(inner: THREE.Group, o: CustomObj, c: Vec2, base: number): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.add(inner);
+  pivot.position.set(c.x, base, -c.y);
+  pivot.rotation.order = 'YXZ';
+  pivot.rotation.x = (o.tilt.x * Math.PI) / 180;
+  pivot.rotation.z = -(o.tilt.y * Math.PI) / 180;
+  if (o.fire) {
+    pivot.userData.fire = { pos: [0, o.height, 0], radius: 0.35, height: 0.5 };
+  }
+  const g = new THREE.Group();
+  g.add(pivot);
+  return g;
+}
+
+export function buildKitchen(o: KitchenObj, site: SiteModel): THREE.Group {
+  const fp = kitchenFootprint(o);
+  const multi = new Multi();
+  if (!fp) return multi.toGroup('kitchen');
+  const base = site.kitchenBase(o);
+  const counterBottom = base + o.height - o.counterThickness;
+  const bg = multi.mat(o.base);
+  const inset = offsetShape(fp.outer, [], -0.0);
+  for (const e of inset) {
+    sideBand(bg, e.outer, counterBottom, base - 0.05, o.base);
+  }
+  // countertop
+  const ct = offsetShape(fp.outer, [], o.overhang);
+  const cg = multi.mat(o.counter);
+  for (const e of ct) {
+    topFace(cg, e.outer, e.holes, base + o.height, o.counter);
+    topFace(cg, e.outer, e.holes, counterBottom, o.counter, 0, true);
+    sideBand(cg, e.outer, base + o.height, counterBottom, o.counter);
+  }
+  if (o.bar.enabled) {
+    // raised bar along the front: offset the back line by depth .. depth + bar depth
+    const pts = tessellate(o.points, false);
+    const sgn = o.side === 'right' ? -1 : 1;
+    const off = (d: number) =>
+      pts.map((p, i) => {
+        const a = pts[Math.max(0, i - 1)],
+          b = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = b.x - a.x,
+          dy = b.y - a.y;
+        const l = Math.hypot(dx, dy) || 1;
+        return { x: p.x + (-dy / l) * d * sgn, y: p.y + (dx / l) * d * sgn };
+      });
+    const wallA = off(o.depth - 0.15),
+      wallB = off(o.depth);
+    const ring = [...wallA, ...wallB.reverse()];
+    const wg = multi.mat(o.base);
+    sideBand(wg, ring, base + o.bar.height - o.counterThickness, base + o.height, o.base);
+    topFace(wg, ring, [], base + o.bar.height - o.counterThickness, o.base);
+    const barA = off(o.depth - 0.18),
+      barB = off(o.depth + o.bar.depth);
+    const bring = [...barA, ...barB.reverse()];
+    topFace(cg, bring, [], base + o.bar.height, o.counter);
+    topFace(cg, bring, [], base + o.bar.height - o.counterThickness, o.counter, 0, true);
+    sideBand(cg, bring, base + o.bar.height, base + o.bar.height - o.counterThickness, o.counter);
+  }
+  return multi.toGroup('kitchen');
+}
+
+export { beam };

@@ -1,74 +1,44 @@
 # Groundwork Windows
 
-Windows desktop port of Groundwork, the 3D landscape design app, built with **Tauri v2 (Rust)**, **TypeScript**, and **Three.js**.
+Windows desktop edition of Groundwork, the 3D landscape and outdoor living design app, packaged with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Three.js**.
 
-It opens and saves the exact same `.groundwork.json` (format `"groundwork"`, version `1`) project files and shared catalogs (`plants.json`, `items.json`, `materials.json`, `wall-presets.json`) as **Groundwork Native** (macOS).
+It opens and saves `.groundwork.json` (format `"groundwork"`, version `1`) project files compatible with **Groundwork Native** (macOS).
 
 ## One-Click Windows Installer (No Dev Tools Needed)
 
-You do **not** need Node.js, Rust, or Visual Studio installed on your Windows PC to install and run Groundwork.
+You do **not** need Node.js, Rust, or Visual Studio installed on a Windows PC to install and run Groundwork.
 
 Every push to `main` (or tag `v*`) automatically runs [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
 
 - **NSIS Setup (`Groundwork_0.1.0_x64-setup.exe`)** — recommended one-click installer (installs for the current user with no admin prompt, and silently installs WebView2 if missing)
 - **MSI (`Groundwork_0.1.0_x64_en-US.msi`)** — standard Windows Installer package
 
-Download the latest build from your repository's **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `v*`), double-click the `.exe`, and run Groundwork.
+Download the latest build from **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `v*`), double-click the `.exe`, and run Groundwork. *(Unsigned builds show a one-time Windows SmartScreen "More info → Run anyway" prompt.)*
+
+## What's Included
+
+- **2D Plan & 3D Viewport**: full drawing/editing tools, houses with straight-skeleton roofs & openings, walls/fences/gates, hardscape & coping, wood decks with framing & stairs, planters, pergolas, outdoor kitchens, custom shapes
+- **Procedural Libraries**: 270 procedural materials, ~230+ plants (with shared 403-species catalog in `public/catalogs/` ready to merge), 220 3D objects
+- **Terrain & Environment**: slope, elevation points/lines, 3D sculpt & ground-cover paint, contours, cut/fill volumes, real sun position, dusk/night lights & fire, walk/fly modes
+- **Workflows & Exports**: Smart Data (quantities & cost estimate CSV), Construction documents (markup, cross sections, page layouts, PDF/PNG/DXF), Presentation (8K photos, MP4 video tours, GLB & USDZ export), GIS Load Lot from Address
+- **Native Windows File Dialogs**: `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
 
 ## Local Development Prerequisites (Windows 10 / 11)
 
-1. **Node.js 20+** — https://nodejs.org
+1. **Node.js 22+** — https://nodejs.org
 2. **Rust toolchain (rustup)** — https://rustup.rs
-3. **Visual Studio C++ Build Tools** (Desktop development with C++) — required by Rust/Tauri on Windows
+3. **Visual Studio C++ Build Tools** (Desktop development with C++)
 4. **WebView2 Runtime** — pre-installed on Windows 11 (and most Windows 10 systems)
-
-## Quick Start
 
 ```powershell
 npm install
 npm run tauri dev
 ```
 
-To test only the frontend viewport in a browser without building Rust:
-
-```powershell
-npm run dev
-```
-
-## Build a Windows Installer
+To build the Windows installers locally:
 
 ```powershell
 npm run tauri build
 ```
 
-This produces Windows installers (`.exe` NSIS and `.msi`) under `src-tauri/target/release/bundle/`.
-
-## Repository Layout
-
-```text
-public/
-  catalogs/                 Shared plant (403), item (220), material (270), and wall preset JSON catalogs
-  fixtures/                 Sample-Backyard.groundwork.json test project
-src/
-  main.ts                   App shell, Tauri open/save integration, catalog loader
-  model/
-    types.ts                .groundwork.json v1 TypeScript schema (matches Groundwork Native)
-    project.ts              Project parser, serializer, and catalog loader
-  scene/
-    viewport.ts             Three.js 3D viewport with OrbitControls and starter object previews
-src-tauri/
-  Cargo.toml                Tauri v2 Rust backend
-  tauri.conf.json           Window config, app icons, and Windows NSIS/MSI bundling
-  src/lib.rs                Native file I/O commands (and future local MCP / GIS helpers)
-```
-
-## Coordinate Convention
-
-Matches `groundwork-native` so projects round-trip identically:
-
-- **Plan (2D):** `x` east, `y` north, meters
-- **3D scene:** `(x, height, -y)` with Y up and north toward `-Z`
-- **Paths:** DXF bulges (`b = tan(sweep / 4)`)
-- **Rotation:** counter-clockwise in plan (positive rotation about `+Y` in 3D)
-
-See [ROADMAP.md](ROADMAP.md) for the porting plan from Groundwork Native.
+See [ROADMAP.md](ROADMAP.md) for remaining parity items with Groundwork Native.

@@ -3,37 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Groundwork</title>
+    <title>Groundwork 3D Landscape Studio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6b3b'/%3E%3Cpath d='M10 46 L26 24 L36 36 L44 28 L56 46 Z' fill='%23d9eccf'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <div id="app">
-      <header class="toolbar">
-        <div class="toolbar-brand">
-          <span class="brand-mark"></span>
-          <strong>Groundwork</strong>
-          <span id="project-name" class="project-name">No project loaded</span>
-        </div>
-        <div class="toolbar-actions">
-          <button id="btn-open" type="button">Open Project…</button>
-          <button id="btn-sample" type="button">Load Sample Backyard</button>
-          <button id="btn-save" type="button" disabled>Save As…</button>
-          <button id="btn-frame" type="button">Frame Site (F)</button>
-        </div>
-      </header>
-      <main class="workspace">
-        <div id="viewport" class="viewport"></div>
-        <aside class="inspector">
-          <h2>Project Summary</h2>
-          <dl id="summary" class="summary-grid"></dl>
-          <h2>Catalogs</h2>
-          <dl id="catalog-summary" class="summary-grid"></dl>
-        </aside>
-      </main>
-      <footer class="statusbar">
-        <span id="status">Ready</span>
-        <span class="hint">Left-drag: Orbit · Right-drag: Pan · Scroll: Zoom · F: Frame</span>
-      </footer>
-    </div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
