@@ -105,10 +105,15 @@ private struct MCPRequest {
                 "instructions": instructions,
             ])
         case "server/discover":
+            // ttlMs and cacheScope follow the 2026-07-28 spec's example. The spec doesn't mark them
+            // required, but Codex's client (0.173) rejects a discover result without them and never
+            // loads the tools. The result only changes with the helper's version.
             reply([
                 "supportedVersions": [statelessVersion] + handshakeVersions.sorted(by: >),
                 "capabilities": capabilities,
                 "instructions": instructions,
+                "ttlMs": 3_600_000,
+                "cacheScope": "public",
             ])
         case "ping":
             reply([:])
