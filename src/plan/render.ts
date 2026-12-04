@@ -751,6 +751,74 @@ function drawMarkup(ctx: CanvasRenderingContext2D, v: PlanView, o: MarkupObj, st
       drawSymbol(ctx, o.symbol ?? 'outlet', sx, sy, Math.max(8 * ts, (o.fontSize ?? 0.3) * v.zoom), color);
       break;
     }
+    case 'irrigationPipe': {
+      ctx.beginPath();
+      pathTo(ctx, v, o.points, false);
+      ctx.stroke();
+      const tag = [o.lineLabel ?? 'IR', o.pipeSize].filter(Boolean).join(' ');
+      if (tag) {
+        const flat = tessellate(o.points, false);
+        let acc = 0;
+        const spacing = Math.max(80 * ts, 0);
+        for (let i = 1; i < flat.length; i++) {
+          const [x0, y0] = W2S(v, flat[i - 1].x, flat[i - 1].y),
+            [x1, y1] = W2S(v, flat[i].x, flat[i].y);
+          const L = Math.hypot(x1 - x0, y1 - y0);
+          for (let s = spacing / 2 - acc; s < L; s += spacing) {
+            const f = s / L;
+            ctx.setLineDash([]);
+            label(ctx, tag, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, style, { size: 9, color, bg: '#ffffff', bold: true });
+          }
+          acc = (acc + L) % spacing;
+        }
+      }
+      break;
+    }
+    case 'sprinkler': {
+      if (!o.points.length) break;
+      const [sx, sy] = W2S(v, o.points[0].x, o.points[0].y);
+      const radPx = Math.max(6 * ts, (o.radius ?? 3.6) * v.zoom);
+      const bearing = ((o.bearing ?? 0) * Math.PI) / 180;
+      const sweep = Math.min(360, Math.max(10, o.sweep ?? 360));
+      const sweepRad = (sweep * Math.PI) / 180;
+      ctx.setLineDash([5 * ts, 4 * ts]);
+      ctx.beginPath();
+      if (sweep >= 359) {
+        ctx.arc(sx, sy, radPx, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(sx, sy);
+        // screen y is flipped -> negate angles and draw counter-clockwise
+        ctx.arc(sx, sy, radPx, -bearing, -(bearing + sweepRad), true);
+        ctx.closePath();
+      }
+      if (style.mode !== 'bw') {
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.lineWidth = 1.1 * ts;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(4 * ts, 0.14 * v.zoom), 0, Math.PI * 2);
+      ctx.fillStyle = style.mode === 'bw' ? '#ffffff' : color;
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'irrigationValve': {
+      if (!o.points.length) break;
+      const [sx, sy] = W2S(v, o.points[0].x, o.points[0].y);
+      const sz = Math.max(10 * ts, 0.35 * v.zoom);
+      ctx.setLineDash([]);
+      ctx.fillStyle = style.mode === 'bw' ? '#ffffff' : '#e6f4ea';
+      ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      ctx.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      label(ctx, o.text || o.zone || 'V', sx, sy, style, { size: 9, color, bold: true });
+      break;
+    }
   }
   ctx.restore();
 }
@@ -903,7 +971,14 @@ export function drawSymbol(ctx: CanvasRenderingContext2D, id: string, x: number,
 }
 
 /** Draw the plan. */
-export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Project, site: SiteModel, style: PlanStyle, redraw?: () => void) {
+export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Project, site: SiteModel, rawStyle: PlanStyle, redraw?: () => void) {
+  const appearance = project.planAppearance?.style ?? 'standard';
+  const style: PlanStyle =
+    appearance === 'cad'
+      ? { ...rawStyle, mode: 'bw', textures: false }
+      : appearance === 'color-wash'
+        ? { ...rawStyle, mode: 'color', textures: false }
+        : rawStyle;
   const ts = style.textScale;
   ctx.save();
   // background
@@ -1110,6 +1185,14 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
   switch (o.type) {
     case 'hardscape': {
       const lawn = o.kind === 'lawn';
+      const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+      const waterColor = o.water?.waterColor ?? (o.kind === 'pond' || o.kind === 'stream' ? '#3a7f7c' : '#3ba8dc');
+      const fillForSurface = () =>
+        isWater
+          ? style.mode === 'bw'
+            ? '#ffffff'
+            : mixHex(waterColor, '#d8f3ff', 0.28)
+          : materialFill(ctx, v, o.surface, style);
       if (o.coping.enabled) {
         // coping band (outer) then surface inside
         const pr = prepared(o);
@@ -1127,19 +1210,27 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
           ctx.beginPath();
           polyTo(ctx, v, e.outer);
           for (const h of e.holes) polyTo(ctx, v, h);
-          ctx.fillStyle = materialFill(ctx, v, o.surface, style);
+          ctx.fillStyle = fillForSurface();
           ctx.fill('evenodd');
           if (style.mode === 'bw') {
             ctx.beginPath();
             polyTo(ctx, v, e.outer);
             for (const h of e.holes) polyTo(ctx, v, h);
-            hatch(ctx, v, bwHatchFor(o.surface.id), o.surface.rot ?? 0);
+            hatch(ctx, v, isWater ? 'deck' : bwHatchFor(o.surface.id), o.surface.rot ?? 0);
           }
           ctx.beginPath();
           polyTo(ctx, v, e.outer);
           for (const h of e.holes) polyTo(ctx, v, h);
-          strokeOutline(ctx, style, 'rgba(60,60,50,0.6)', 0.8);
+          strokeOutline(ctx, style, isWater ? '#1c6ea4' : 'rgba(60,60,50,0.6)', isWater ? 1.1 : 0.8);
         }
+      } else if (isWater) {
+        ctx.beginPath();
+        pathTo(ctx, v, o.points, true);
+        for (const h of o.holes) pathTo(ctx, v, h, true);
+        ctx.fillStyle = fillForSurface();
+        ctx.fill('evenodd');
+        if (style.mode === 'bw') hatch(ctx, v, 'deck', 0);
+        strokeOutline(ctx, style, '#1c6ea4', 1.4);
       } else drawShapeFill(ctx, v, o.points, o.holes, o.surface, style, lawn ? 'rgba(40,80,30,0.5)' : '#4a4a42', lawn ? 0.8 : 1.2);
       // score lines
       if (o.scoring.lines.length || o.scoring.grid > 0.3) {

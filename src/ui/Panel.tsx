@@ -27,20 +27,26 @@ import {
   Grid3x3,
   Layers,
   Crosshair,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  Upload,
 } from 'lucide-react';
-import { store, useStore, type ToolId, type CreateSpec } from '../app/store';
+import { store, useStore, addObjects, select, type ToolId, type CreateSpec } from '../app/store';
 import { startDrawing } from '../app/tools';
 import { STAGES } from './Editor';
 import { Section, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx, Empty } from './kit';
 import { Properties } from './Properties';
 import { WALL_PRESETS, applyWallPreset } from '../app/templates';
-import { newHouse, newLabel } from '../model/defaults';
+import { newHouse, newLabel, TYPE_LABELS } from '../model/defaults';
 import { rectPath } from '../geom/path';
 import { FT, IN, fmtLen } from '../lib/units';
 import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
+import { parseSurveyPoints } from '../gis/survey';
 import { uid } from '../lib/random';
 import { fmtTime } from './Editor';
 import type { Surroundings } from '../model/types';
@@ -67,7 +73,77 @@ export function Panel() {
       )}
       {selCount > 0 && !wide && <Properties />}
       {selCount > 0 && wide && stage === 'construction' && <Properties />}
+      {!wide && <DesignObjectsSection />}
     </div>
+  );
+}
+
+function DesignObjectsSection() {
+  const objects = useStore((s) => s.project.objects);
+  const selection = useStore((s) => s.selection);
+  const [query, setQuery] = React.useState('');
+  const q = query.trim().toLowerCase();
+  const filtered = objects.filter((o) => {
+    if (!q) return true;
+    const label = (o.name || TYPE_LABELS[o.type] || o.type).toLowerCase();
+    return label.includes(q) || o.type.toLowerCase().includes(q) || ('kind' in o && String((o as any).kind).toLowerCase().includes(q));
+  });
+  return (
+    <Section title={`Design Objects (${objects.length})`} defaultOpen={false}>
+      <TextInput value={query} onChange={setQuery} placeholder="Search objects…" />
+      <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3, marginTop: 6 }}>
+        {filtered.slice(0, 120).map((o) => {
+          const active = selection.includes(o.id);
+          const label = o.name || `${TYPE_LABELS[o.type] || o.type}${'kind' in o && (o as any).kind ? ` (${(o as any).kind})` : ''}`;
+          return (
+            <div
+              key={o.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '3px 6px',
+                borderRadius: 4,
+                fontSize: 12,
+                background: active ? 'rgba(47,107,59,0.16)' : 'transparent',
+                opacity: o.hidden ? 0.5 : 1,
+                cursor: 'pointer',
+              }}
+              onClick={() => select([o.id])}
+            >
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+              <button
+                className="icon-btn"
+                title={o.hidden ? 'Show object' : 'Hide object'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  store.update((p) => {
+                    const target = p.objects.find((x) => x.id === o.id);
+                    if (target) target.hidden = !target.hidden;
+                  });
+                }}
+              >
+                {o.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+              </button>
+              <button
+                className="icon-btn"
+                title={o.locked ? 'Unlock object' : 'Lock object'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  store.update((p) => {
+                    const target = p.objects.find((x) => x.id === o.id);
+                    if (target) target.locked = !target.locked;
+                  });
+                }}
+              >
+                {o.locked ? <Lock size={13} /> : <Unlock size={13} />}
+              </button>
+            </div>
+          );
+        })}
+        {filtered.length === 0 && <div className="empty">No matching objects</div>}
+      </div>
+    </Section>
   );
 }
 
@@ -157,6 +233,17 @@ function ProjectTools() {
       <Section title="Client & project">
         <Row label="Client">
           <TextInput value={p.info.client} onChange={(v) => up((d) => void (d.info.client = v))} />
+        </Row>
+        <Row label="Plan style">
+          <Segmented
+            value={p.planAppearance?.style ?? 'standard'}
+            onChange={(v) => up((d) => void (d.planAppearance = { ...(d.planAppearance ?? { style: 'standard' }), style: v as 'standard' | 'cad' | 'color-wash' }))}
+            options={[
+              { value: 'standard', label: 'Standard' },
+              { value: 'cad', label: 'CAD' },
+              { value: 'color-wash', label: 'Color Wash' },
+            ]}
+          />
         </Row>
         <Row label="Phone">
           <TextInput value={p.info.clientPhone} onChange={(v) => up((d) => void (d.info.clientPhone = v))} />
@@ -479,6 +566,23 @@ function TerrainTools() {
           />
         </Row>
         <CutFill />
+        <Button
+          small
+          icon={<Upload size={14} />}
+          onClick={async () => {
+            const f = await pickFile('.csv,.tsv,.txt,text/csv,text/tab-separated-values');
+            if (!f) return;
+            const res = parseSurveyPoints(await f.text(), store.get().project.units);
+            if (!res.points.length) {
+              store.toast('No valid (x, y, elevation) rows found in survey file.', 'error');
+              return;
+            }
+            addObjects(res.points);
+            store.toast(`Imported ${res.points.length} survey elevation points${res.skipped ? ` (${res.skipped} skipped)` : ''}`, 'success');
+          }}
+        >
+          Import Survey CSV / TSV…
+        </Button>
       </Section>
     </>
   );
@@ -520,6 +624,10 @@ function HardscapeTools() {
             { value: 'lawn', label: 'Lawn area' },
             { value: 'bed', label: 'Mulch bed' },
             { value: 'gravel', label: 'Gravel area' },
+            { value: 'pool', label: 'Swimming pool (freeform)' },
+            { value: 'spa', label: 'Spa / hot tub' },
+            { value: 'pond', label: 'Pond' },
+            { value: 'stream', label: 'Stream' },
             { value: 'other', label: 'Other hardscape' },
           ]}
         />
@@ -767,6 +875,42 @@ function LightingTools() {
         </Row>
         <Row label="Exposure">
           <Slider value={env.exposure} min={0.4} max={2} onChange={(v) => up((d) => void (d.env.exposure = v), false)} />
+        </Row>
+        <Row label="Plant growth">
+          <Slider
+            value={env.plantGrowthYears ?? 0}
+            min={0}
+            max={20}
+            step={1}
+            format={(v) => (v === 0 ? 'Mature' : `${v} yr`)}
+            onChange={(v) => up((d) => void (d.env.plantGrowthYears = v), false)}
+          />
+        </Row>
+        <Row label="Snow cover">
+          <Slider value={env.snowCover ?? 0} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => up((d) => void (d.env.snowCover = v), false)} />
+        </Row>
+        <Row label="Ground variation">
+          <Slider value={env.groundVariation ?? 0.35} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => up((d) => void (d.env.groundVariation = v), false)} />
+        </Row>
+        <Row label="Panoramic sky">
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Button
+              small
+              onClick={async () => {
+                const f = await pickFile('image/*');
+                if (!f) return;
+                const url = await readFileAsDataURL(f);
+                up((d) => void (d.env.importedSky = url));
+              }}
+            >
+              {env.importedSky ? 'Replace…' : 'Import 360°…'}
+            </Button>
+            {env.importedSky && (
+              <Button small onClick={() => up((d) => void (d.env.importedSky = undefined))}>
+                Clear
+              </Button>
+            )}
+          </div>
         </Row>
       </Section>
     </>

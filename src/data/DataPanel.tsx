@@ -1,7 +1,8 @@
 // Smart Data panel: automatic quantities, selected data, and estimate.
 import { useMemo, useState } from 'react';
-import { Download, AlertTriangle } from 'lucide-react';
+import { Download, AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { store, useStore, select, selectedObjects } from '../app/store';
+import { uid } from '../lib/random';
 import { computeSmartData, computeEstimate, DEFAULT_PRICES } from './smartData';
 import type { DataCategory, DataValue } from './types';
 import { Section, Segmented, Button, Swatch } from '../ui/kit';
@@ -139,25 +140,84 @@ export function DataPanel() {
               </tr>
             </thead>
             <tbody>
-              {est.map((l) => (
-                <tr key={l.key}>
-                  <td>{l.label}</td>
-                  <td className="num">{l.qty.toLocaleString()}</td>
-                  <td>{l.unit}</td>
-                  <td className="num">
-                    <input
-                      className="input"
-                      type="number"
-                      value={l.unitPrice}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        store.update((p) => void (p.prices[l.key] = v));
-                      }}
-                    />
-                  </td>
-                  <td className="num">{fmtMoney(l.total)}</td>
-                </tr>
-              ))}
+              {est.map((l) => {
+                const isCustom = l.key.startsWith('custom:');
+                const cid = isCustom ? l.key.slice('custom:'.length) : '';
+                return (
+                  <tr key={l.key}>
+                    <td>
+                      {isCustom ? (
+                        <input
+                          className="input"
+                          value={l.label}
+                          onChange={(e) =>
+                            store.update((p) => {
+                              const item = (p.customEstimateItems ?? []).find((x) => x.id === cid);
+                              if (item) item.label = e.target.value;
+                            })
+                          }
+                        />
+                      ) : (
+                        l.label
+                      )}
+                    </td>
+                    <td className="num">
+                      {isCustom ? (
+                        <input
+                          className="input"
+                          type="number"
+                          style={{ width: 64 }}
+                          value={l.qty}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            store.update((p) => {
+                              const item = (p.customEstimateItems ?? []).find((x) => x.id === cid);
+                              if (item) item.qty = v;
+                            });
+                          }}
+                        />
+                      ) : (
+                        l.qty.toLocaleString()
+                      )}
+                    </td>
+                    <td>{l.unit}</td>
+                    <td className="num">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }}>
+                        <input
+                          className="input"
+                          type="number"
+                          value={l.unitPrice}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            store.update((p) => {
+                              if (isCustom) {
+                                const item = (p.customEstimateItems ?? []).find((x) => x.id === cid);
+                                if (item) item.unitPrice = v;
+                              } else {
+                                p.prices[l.key] = v;
+                              }
+                            });
+                          }}
+                        />
+                        {isCustom && (
+                          <button
+                            className="icon-btn"
+                            title="Delete custom line"
+                            onClick={() =>
+                              store.update((p) => {
+                                p.customEstimateItems = (p.customEstimateItems ?? []).filter((x) => x.id !== cid);
+                              })
+                            }
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="num">{fmtMoney(l.total)}</td>
+                  </tr>
+                );
+              })}
               <tr className="total">
                 <td colSpan={4}>Project total</td>
                 <td className="num">{fmtMoney(total)}</td>
@@ -165,9 +225,23 @@ export function DataPanel() {
             </tbody>
           </table>
           <div className="tip">Unit prices are editable placeholders (installed cost, US averages). Imperial units are used for pricing. Edits are saved with the project.</div>
-          <Button small onClick={() => store.update((p) => void (p.prices = {}))}>
-            Reset prices to defaults ({Object.keys(DEFAULT_PRICES).length} items)
-          </Button>
+          <div className="btn-row">
+            <Button
+              small
+              icon={<Plus size={14} />}
+              onClick={() =>
+                store.update((p) => {
+                  if (!p.customEstimateItems) p.customEstimateItems = [];
+                  p.customEstimateItems.push({ id: uid('est'), label: 'Labor / Delivery / Permit', category: 'custom', qty: 1, unit: 'ea', unitPrice: 500 });
+                })
+              }
+            >
+              Add custom line
+            </Button>
+            <Button small onClick={() => store.update((p) => void (p.prices = {}))}>
+              Reset prices ({Object.keys(DEFAULT_PRICES).length} items)
+            </Button>
+          </div>
         </Section>
       )}
       <div style={{ padding: '6px 14px 16px' }} className="btn-row">

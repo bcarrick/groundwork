@@ -22,6 +22,9 @@ import {
   newPlant,
   newItem,
   newProject,
+  newIrrigationPipe,
+  newSprinkler,
+  newIrrigationValve,
   TYPE_LABELS,
 } from '../model/defaults';
 import { FT, parseLength, fmtLen, fmtArea } from '../lib/units';
@@ -591,6 +594,30 @@ const tools: Record<string, Handler> = {
       case 'hardscape':
         o = newHardscape(shape(a.shape, true), (a.kind as any) ?? 'patio');
         break;
+      case 'pool':
+      case 'spa':
+      case 'pond':
+      case 'stream':
+        o = newHardscape(shape(a.shape, true), t);
+        break;
+      case 'irrigation_pipe':
+        o = newIrrigationPipe(shape(a.shape, false));
+        break;
+      case 'sprinkler': {
+        if (!a.position) throw new ToolError('sprinkler needs position [x, y].');
+        const p = pt(a.position);
+        const rad = optLen((a.properties as any)?.radius, 'radius') ?? 12 * FT;
+        const bearing = typeof (a.properties as any)?.bearing === 'number' ? (a.properties as any).bearing : 0;
+        const sweep = typeof (a.properties as any)?.sweep === 'number' ? (a.properties as any).sweep : 180;
+        o = newSprinkler(p.x, p.y, rad, bearing, sweep);
+        break;
+      }
+      case 'irrigation_valve': {
+        if (!a.position) throw new ToolError('irrigation_valve needs position [x, y].');
+        const p = pt(a.position);
+        o = newIrrigationValve(p.x, p.y, a.text ?? 'Zone 1');
+        break;
+      }
       case 'deck':
         o = newDeck(ensureCCWPath(shape(a.shape, true)));
         break;
@@ -650,17 +677,18 @@ const tools: Record<string, Handler> = {
         break;
       }
       default:
-        throw new ToolError(`Unknown type "${t}". Types: house, hardscape, deck, wall, fence, planter, custom, pergola, kitchen, steps, string_lights, terrain_line, property_line, label.`);
+        throw new ToolError(`Unknown type "${t}". Types: house, hardscape, pool, spa, pond, stream, deck, wall, fence, planter, custom, pergola, kitchen, steps, string_lights, terrain_line, property_line, label, irrigation_pipe, sprinkler, irrigation_valve.`);
     }
     applyCommon(o, a);
     if (a.rotation_deg && hasPath(o)) rotateObject(o, (a.rotation_deg * Math.PI) / 180, objectCenter(o));
     return addAndReport([o]);
   },
 
-  add_opening: (a: { house_id: string; edge?: number; wall?: 'north' | 'south' | 'east' | 'west'; offset?: unknown; kind?: string; width?: unknown; height?: unknown; sill?: unknown; color?: string }) => {
+  add_opening: (a: { house_id: string; edge?: number; wall?: 'north' | 'south' | 'east' | 'west'; offset?: unknown; kind?: string; width?: unknown; height?: unknown; sill?: unknown; recess?: unknown; color?: string }) => {
     const p = proj();
     const h = p.objects.find((o) => o.id === a.house_id && o.type === 'house');
     if (!h || h.type !== 'house') throw new ToolError(`No house with id ${a.house_id}`);
+    if (h.locked) throw new ToolError(`House ${a.house_id} is locked.`);
     const n = h.points.length;
     let edge = a.edge;
     if (edge === undefined && a.wall) {
@@ -687,10 +715,12 @@ const tools: Record<string, Handler> = {
     const op = newOpening((a.kind as any) ?? 'window', edge, optLen(a.offset, 'offset') ?? L / 2);
     const w = optLen(a.width),
       hh = optLen(a.height),
-      s = optLen(a.sill);
+      s = optLen(a.sill),
+      rec = optLen(a.recess, 'recess');
     if (w) op.width = w;
     if (hh) op.height = hh;
     if (s !== undefined) op.sill = s;
+    if (rec !== undefined) op.recess = rec;
     if (a.color) op.color = a.color;
     op.offset = Math.max(op.width / 2 + 0.05, Math.min(L - op.width / 2 - 0.05, op.offset));
     store.update((d) => {
@@ -760,6 +790,7 @@ const tools: Record<string, Handler> = {
     const p = proj();
     const cur = p.objects.find((o) => o.id === a.id);
     if (!cur) throw new ToolError(`No object with id ${a.id}`);
+    if (cur.locked) throw new ToolError(`Object ${a.id} is locked. Unlock it before editing.`);
     store.update((d) => {
       const o = d.objects.find((x) => x.id === a.id) as any;
       applyCommon(o, a);
@@ -779,7 +810,10 @@ const tools: Record<string, Handler> = {
   delete_objects: (a: { ids: string[] }) => {
     proj();
     const set = new Set(a.ids);
-    const n = store.get().project.objects.filter((o) => set.has(o.id)).length;
+    const objs = store.get().project.objects;
+    const locked = objs.filter((o) => set.has(o.id) && o.locked).map((o) => o.id);
+    if (locked.length) throw new ToolError(`Cannot delete locked object(s): ${locked.join(', ')}`);
+    const n = objs.filter((o) => set.has(o.id)).length;
     store.update((d) => {
       d.objects = d.objects.filter((o) => !set.has(o.id));
     });

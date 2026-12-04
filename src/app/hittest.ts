@@ -77,9 +77,10 @@ export function hitObject(o: AnyObject, p: Vec2, tol: number): number | null {
       return d <= tol ? d / tol : null;
     }
     case 'markup': {
-      if (o.kind === 'text' || o.kind === 'symbol') {
+      if (o.kind === 'text' || o.kind === 'symbol' || o.kind === 'sprinkler' || o.kind === 'irrigationValve') {
         const q = o.points[0];
-        const r = Math.max(tol, (o.fontSize ?? 0.3) * (o.kind === 'symbol' ? 1.2 : Math.max(1.5, (o.text?.length ?? 4) * 0.35)));
+        if (!q) return null;
+        const r = Math.max(tol, (o.fontSize ?? 0.35) * (o.kind === 'text' ? Math.max(1.5, (o.text?.length ?? 4) * 0.35) : 1.4));
         const d = Math.hypot(p.x - q.x, p.y - q.y);
         return d <= r ? d / r : null;
       }

@@ -275,7 +275,12 @@ export class Viewport3D {
     if (!this.fitted || s.project.id !== this.fittedId) {
       this.fitted = true;
       this.fittedId = s.project.id;
-      this.frameSite();
+      const initCam = s.project.initialCameraID ? s.project.cameras.find((c) => c.id === s.project.initialCameraID) : undefined;
+      if (initCam) {
+        this.setCamera({ position: initCam.position, target: initCam.target, fov: initCam.fov });
+      } else {
+        this.frameSite();
+      }
     }
     this.updateOutline();
     this.updateGizmo();
@@ -815,6 +820,75 @@ export class Viewport3D {
     this.renderer.setSize(prevSize.x, prevSize.y, false);
     this.resize();
     if (cam) this.setCamera(prev);
+    return out;
+  }
+
+  /** Render a 360° equirectangular panorama from the current camera position. */
+  async capturePanorama(width = 4096, height = 2048): Promise<HTMLCanvasElement> {
+    this.doSync(true);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d')!;
+    const prevSize = new THREE.Vector2();
+    this.renderer.getSize(prevSize);
+    const prevRatio = this.renderer.getPixelRatio();
+    const helpersVis = this.helpers.visible;
+    this.helpers.visible = false;
+    const tvis = (this.transform as any).getHelper?.().visible;
+    if ((this.transform as any).getHelper) (this.transform as any).getHelper().visible = false;
+    const outlineObjs = this.outline.selectedObjects;
+    this.outline.selectedObjects = [];
+    this.outline.enabled = false;
+
+    const cubeSize = Math.min(2048, Math.max(512, Math.round(height / 2)));
+    const cubeRT = new THREE.WebGLCubeRenderTarget(cubeSize, {
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      colorSpace: THREE.SRGBColorSpace,
+    });
+    const cubeCam = new THREE.CubeCamera(0.1, 4500, cubeRT);
+    cubeCam.position.copy(this.camera.position);
+    this.env.update(store.get().project.env, store.get().project, this.renderer, this.scene, false);
+    this.assignLights();
+    cubeCam.update(this.renderer, this.scene);
+
+    const panoScene = new THREE.Scene();
+    const panoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tCube: { value: cubeRT.texture } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: `
+        uniform samplerCube tCube;
+        varying vec2 vUv;
+        void main() {
+          float lon = (vUv.x - 0.5) * 6.28318530718;
+          float lat = (vUv.y - 0.5) * 3.14159265359;
+          vec3 dir = vec3(cos(lat) * sin(lon), sin(lat), -cos(lat) * cos(lon));
+          gl_FragColor = textureCube(tCube, dir);
+        }
+      `,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+    panoScene.add(quad);
+
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.render(panoScene, panoCam);
+    ctx.drawImage(this.renderer.domElement, 0, 0, width, height);
+
+    quad.geometry.dispose();
+    mat.dispose();
+    cubeRT.dispose();
+
+    this.helpers.visible = helpersVis;
+    if ((this.transform as any).getHelper) (this.transform as any).getHelper().visible = tvis ?? true;
+    this.outline.selectedObjects = outlineObjs;
+    this.outline.enabled = outlineObjs.length > 0;
+    this.renderer.setPixelRatio(prevRatio);
+    this.renderer.setSize(prevSize.x, prevSize.y, false);
+    this.resize();
     return out;
   }
 

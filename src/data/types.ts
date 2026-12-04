@@ -25,6 +25,8 @@ export interface DataRow {
 export interface DataCategory {
   id:
     | 'hardscapes'
+    | 'water'
+    | 'irrigation'
     | 'decks'
     | 'walls'
     | 'fences'

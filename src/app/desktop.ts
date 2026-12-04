@@ -44,7 +44,7 @@ export async function saveBlobNative(blob: Blob, filename: string): Promise<stri
 export async function openProjectTextNative(): Promise<{ path: string; text: string } | null> {
   const selected = await open({
     multiple: false,
-    filters: [{ name: 'Groundwork Project', extensions: ['json'] }],
+    filters: [{ name: 'Groundwork Project', extensions: ['json', 'gwnative'] }],
   });
   if (typeof selected !== 'string') return null;
   const text = await invoke<string>('read_project_file', { path: selected });

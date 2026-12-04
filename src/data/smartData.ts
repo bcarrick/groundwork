@@ -51,9 +51,10 @@ export function computeSmartData(project: Project, site: SiteModel, only?: AnyOb
   const objs = (only ?? project.objects).filter((o) => !o.hidden);
   const cats: (DataCategory | null)[] = [];
 
-  // hardscapes
+  // hardscapes & water features
   {
     const rows: DataRow[] = [];
+    const waterRows: DataRow[] = [];
     for (const o of objs) {
       if (o.type !== 'hardscape') continue;
       const area = pathArea(o.points, o.holes);
@@ -66,6 +67,26 @@ export function computeSmartData(project: Project, site: SiteModel, only?: AnyOb
         surf = inner.reduce((s, e) => s + Math.abs(areaOf(e.outer)) - e.holes.reduce((h, r) => h + Math.abs(areaOf(r)), 0), 0);
         cop = area - surf;
       }
+      const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+      if (isWater) {
+        const depth = o.water?.depth ?? (o.kind === 'pool' ? 1.5 : o.kind === 'spa' ? 0.9 : 0.7);
+        const fillDepth = Math.max(0.1, depth - (o.water?.waterLevel ?? 0.14));
+        const volM3 = surf * fillDepth;
+        waterRows.push({
+          key: o.id,
+          label: nm(o) + ` (${o.water?.kind ?? o.kind})`,
+          ids: [o.id],
+          ref: o.surface.id,
+          values: {
+            area: A(surf),
+            depth: L(depth),
+            volume: V(volM3),
+            copingLf: L(o.coping.enabled ? perim : 0),
+            perimeter: L(perim),
+          },
+        });
+        continue;
+      }
       const depth = o.kind === 'bed' || o.kind === 'gravel' ? 3 * IN : o.thickness;
       rows.push({
         key: o.id,
@@ -76,6 +97,37 @@ export function computeSmartData(project: Project, site: SiteModel, only?: AnyOb
       });
     }
     cats.push(cat('hardscapes', 'Hardscapes', [['material', 'Material'], ['area', 'Area'], ['coping', 'Coping'], ['copingLf', 'Coping LF'], ['perimeter', 'Perimeter'], ['volume', 'Base / fill']], rows, ['area', 'coping', 'copingLf', 'perimeter', 'volume']));
+    cats.push(cat('water', 'Water Features', [['area', 'Water Area'], ['depth', 'Depth'], ['volume', 'Volume'], ['copingLf', 'Coping LF'], ['perimeter', 'Perimeter']], waterRows, ['area', 'volume', 'copingLf', 'perimeter']));
+  }
+  // irrigation
+  {
+    const irrRows: DataRow[] = [];
+    for (const o of objs) {
+      if (o.type !== 'markup') continue;
+      if (o.kind === 'irrigationPipe') {
+        irrRows.push({
+          key: o.id,
+          label: `${o.name || 'Irrigation Pipe'}${o.pipeSize ? ` (${o.pipeSize})` : ''}`,
+          ids: [o.id],
+          values: { zone: T(o.zone ?? ''), length: L(pathLength(o.points, false)), heads: C(0), valves: C(0), flow: T('') },
+        });
+      } else if (o.kind === 'sprinkler') {
+        irrRows.push({
+          key: o.id,
+          label: `${o.name || 'Sprinkler'} (${Math.round(o.sweep ?? 360)}°)`,
+          ids: [o.id],
+          values: { zone: T(o.zone ?? ''), length: L(0), heads: C(1), valves: C(0), flow: T(o.flowGpm ? `${o.flowGpm} GPM` : '') },
+        });
+      } else if (o.kind === 'irrigationValve') {
+        irrRows.push({
+          key: o.id,
+          label: o.name || o.text || 'Irrigation Valve',
+          ids: [o.id],
+          values: { zone: T(o.zone ?? ''), length: L(0), heads: C(0), valves: C(1), flow: T('') },
+        });
+      }
+    }
+    cats.push(cat('irrigation', 'Irrigation', [['zone', 'Zone'], ['length', 'Pipe'], ['heads', 'Heads'], ['valves', 'Valves'], ['flow', 'Flow']], irrRows, ['length', 'heads', 'valves']));
   }
   // decks
   {
@@ -348,6 +400,11 @@ export const DEFAULT_PRICES: Record<string, PriceDef> = {
   'plant:large': { key: 'plant:large', label: 'Plants, 15 gal', unit: 'ea', price: 180 },
   'plant:tree': { key: 'plant:tree', label: 'Trees, box / B&B', unit: 'ea', price: 650 },
   'light:fixture': { key: 'light:fixture', label: 'Light fixture (installed)', unit: 'ea', price: 285 },
+  'water:pool': { key: 'water:pool', label: 'Pool / Spa (installed)', unit: 'sqft', price: 145 },
+  'water:pond': { key: 'water:pond', label: 'Pond / Stream', unit: 'sqft', price: 42 },
+  'irrigation:pipe': { key: 'irrigation:pipe', label: 'Irrigation pipe', unit: 'lf', price: 4.5 },
+  'irrigation:head': { key: 'irrigation:head', label: 'Sprinkler head', unit: 'ea', price: 45 },
+  'irrigation:valve': { key: 'irrigation:valve', label: 'Irrigation valve', unit: 'ea', price: 165 },
   'object:allowance': { key: 'object:allowance', label: 'Furnishings / fixtures allowance', unit: 'ea', price: 0 },
 };
 
@@ -356,6 +413,8 @@ const CUYD = 0.764555;
 
 function hardscapeKey(o: AnyObject): string {
   if (o.type !== 'hardscape') return '';
+  if (o.water || o.kind === 'pool' || o.kind === 'spa') return 'water:pool';
+  if (o.kind === 'pond' || o.kind === 'stream') return 'water:pond';
   if (o.kind === 'lawn') return 'hardscape:lawn';
   if (o.kind === 'bed') return 'hardscape:mulch';
   if (o.kind === 'gravel') return 'hardscape:gravel';
@@ -418,6 +477,11 @@ export function computeEstimate(project: Project, site: SiteModel): EstimateLine
       case 'stringLights':
         add('light:fixture', 1);
         break;
+      case 'markup':
+        if (o.kind === 'irrigationPipe') add('irrigation:pipe', pathLength(o.points, false) / FT);
+        else if (o.kind === 'sprinkler') add('irrigation:head', 1);
+        else if (o.kind === 'irrigationValve') add('irrigation:valve', 1);
+        break;
     }
   }
   const cf = site.terrain.cutFill();
@@ -429,6 +493,17 @@ export function computeEstimate(project: Project, site: SiteModel): EstimateLine
     const price = project.prices[k] ?? def.price;
     const rq = def.unit === 'ea' ? Math.round(q) : Math.round(q * 10) / 10;
     lines.push({ key: k, label: def.label, qty: rq, unit: def.unit, unitPrice: price, total: rq * price, category: k.split(':')[0] });
+  }
+  for (const item of project.customEstimateItems ?? []) {
+    lines.push({
+      key: `custom:${item.id}`,
+      label: item.label,
+      qty: item.qty,
+      unit: item.unit,
+      unitPrice: item.unitPrice,
+      total: item.qty * item.unitPrice,
+      category: item.category || 'custom',
+    });
   }
   return lines.sort((a, b) => a.category.localeCompare(b.category));
 }

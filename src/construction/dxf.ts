@@ -23,6 +23,8 @@ const LAYERS: [string, number][] = [
   ['PLANTS', 3],
   ['OBJECTS', 5],
   ['CONTOURS', 23],
+  ['WATER', 140],
+  ['IRRIGATION', 3],
   ['MARKUP', 7],
   ['TEXT', 7],
   ['DIMENSIONS', 4],
@@ -142,7 +144,39 @@ export function exportDXF(project: Project): string {
       continue;
     }
     if (o.type === 'markup') {
-      if (o.kind === 'text' || o.kind === 'symbol') text('TEXT', o.points[0], o.fontSize ?? 0.3, o.text ?? o.symbol ?? '');
+      if (o.kind === 'irrigationPipe') {
+        poly('IRRIGATION', o.points, false);
+        if (o.points.length >= 2) {
+          const mid = o.points[Math.floor(o.points.length / 2)];
+          text('IRRIGATION', mid, 0.22, [o.lineLabel ?? 'IR', o.pipeSize, o.zone].filter(Boolean).join(' '));
+        }
+      } else if (o.kind === 'sprinkler' && o.points.length >= 1) {
+        const p = o.points[0];
+        circle('IRRIGATION', p, 0.12);
+        const rad = o.radius ?? 3.6;
+        const sweep = o.sweep ?? 360;
+        if (sweep >= 359) {
+          circle('IRRIGATION', p, rad);
+        } else {
+          const a0 = ((o.bearing ?? 0) * Math.PI) / 180;
+          const a1 = a0 + (sweep * Math.PI) / 180;
+          w.g(0, 'ARC');
+          w.g(8, 'IRRIGATION');
+          w.g(10, s(p.x));
+          w.g(20, s(p.y));
+          w.g(30, 0);
+          w.g(40, s(rad));
+          w.g(50, ((a0 * 180) / Math.PI + 360) % 360);
+          w.g(51, ((a1 * 180) / Math.PI + 360) % 360);
+          line('IRRIGATION', p, { x: p.x + Math.cos(a0) * rad, y: p.y + Math.sin(a0) * rad });
+          line('IRRIGATION', p, { x: p.x + Math.cos(a1) * rad, y: p.y + Math.sin(a1) * rad });
+        }
+      } else if (o.kind === 'irrigationValve' && o.points.length >= 1) {
+        const p = o.points[0];
+        const r = 0.18;
+        poly('IRRIGATION', [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y - r }, { x: p.x + r, y: p.y + r }, { x: p.x - r, y: p.y + r }], true);
+        text('IRRIGATION', { x: p.x + r + 0.1, y: p.y }, 0.22, o.text || o.zone || 'VALVE');
+      } else if (o.kind === 'text' || o.kind === 'symbol') text('TEXT', o.points[0], o.fontSize ?? 0.3, o.text ?? o.symbol ?? '');
       else if (o.kind === 'dimension' && o.points.length >= 2) {
         line('DIMENSIONS', o.points[0], o.points[1]);
         const L = Math.hypot(o.points[1].x - o.points[0].x, o.points[1].y - o.points[0].y);
@@ -151,6 +185,11 @@ export function exportDXF(project: Project): string {
         line('TEXT', o.points[0], o.points[1]);
         text('TEXT', o.points[1], o.fontSize ?? 0.3, o.text ?? '');
       } else poly('MARKUP', o.points, isClosedShape(o));
+      continue;
+    }
+    if (o.type === 'hardscape' && (o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream')) {
+      poly('WATER', o.points, true);
+      for (const h of o.holes ?? []) poly('WATER', h, true);
       continue;
     }
     if ('points' in o && Array.isArray((o as any).points)) {

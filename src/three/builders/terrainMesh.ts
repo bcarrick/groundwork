@@ -58,6 +58,7 @@ export class TerrainMesh {
       paintOn: { value: new THREE.Vector4(0, 0, 0, 0) },
       macroMap: { value: macroTexture() },
       macroAmt: { value: 0.22 },
+      snowCover: { value: 0 },
       aerialMap: { value: null },
       aerialOn: { value: 0 },
       aerialM: { value: new THREE.Matrix3() },
@@ -77,7 +78,7 @@ varying vec2 vPlan;
 uniform sampler2D splatMap; uniform vec4 splatRect;
 uniform sampler2D paint0; uniform sampler2D paint1; uniform sampler2D paint2; uniform sampler2D paint3;
 uniform vec4 paintSize; uniform vec4 paintOn;
-uniform sampler2D macroMap; uniform float macroAmt;
+uniform sampler2D macroMap; uniform float macroAmt; uniform float snowCover;
 uniform sampler2D aerialMap; uniform float aerialOn; uniform mat3 aerialM; uniform float aerialOpacity;`,
         )
         .replace(
@@ -99,6 +100,10 @@ uniform sampler2D aerialMap; uniform float aerialOn; uniform mat3 aerialM; unifo
       diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(aerialMap, auv.xy).rgb, aerialOpacity);
     }
   }
+  if (snowCover > 0.001) {
+    float snowMask = smoothstep(0.15, 0.85, snowCover * 1.15 - (m1.g - 0.5) * 0.35);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 0.99), clamp(snowMask * snowCover, 0.0, 0.96));
+  }
 }`,
         );
     };
@@ -110,6 +115,8 @@ uniform sampler2D aerialMap; uniform float aerialOn; uniform mat3 aerialM; unifo
   }
 
   update(field: TerrainField, project: Project) {
+    this.uniforms.macroAmt.value = Math.max(0, Math.min(0.6, (project.env.groundVariation ?? 0.35) * 0.65));
+    this.uniforms.snowCover.value = Math.max(0, Math.min(1, project.env.snowCover ?? 0));
     const baseId = project.terrain.material.id;
     if (baseId !== this.lastBaseMat) {
       this.lastBaseMat = baseId;

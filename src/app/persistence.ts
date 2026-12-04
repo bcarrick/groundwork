@@ -94,6 +94,12 @@ export function migrate(p: Project): Project {
   out.customMaterials = p.customMaterials ?? [];
   out.prices = p.prices ?? {};
   out.objects = (p.objects ?? []).filter((o) => o && o.id && o.type);
+  out.planAppearance = p.planAppearance ?? { style: 'standard' };
+  out.customEstimateItems = p.customEstimateItems ?? [];
+  if (p.photoDesign) out.photoDesign = p.photoDesign;
+  if (p.importedModels) out.importedModels = p.importedModels;
+  if (p.importedMaterials) out.importedMaterials = p.importedMaterials;
+  if (p.initialCameraID) out.initialCameraID = p.initialCameraID;
   return out;
 }
 
@@ -186,7 +192,7 @@ export async function importProjectFile(): Promise<Project | null> {
       if (!picked) return null;
       text = picked.text;
     } else {
-      const f = await pickFile('.json,.groundwork.json,application/json');
+      const f = await pickFile('.json,.groundwork.json,.gwnative,application/json');
       if (!f) return null;
       text = await f.text();
     }

@@ -106,7 +106,7 @@ function addOpeningGeometry(multi: Multi, e: EdgeInfo, op: Opening, floor: numbe
     z1 = floor + op.sill + op.height;
   const w = op.width;
   const fw = 0.07; // frame width
-  const recess = thick * 0.35;
+  const recess = op.recess !== undefined ? Math.max(0.01, Math.min(thick * 0.9, op.recess)) : thick * 0.35;
   const cIn = { x: center.x - e.out.x * recess, y: center.y - e.out.y * recess };
   const along = (p: Vec2, d: number) => ({ x: p.x + e.dir.x * d, y: p.y + e.dir.y * d });
   if (op.kind === 'opening') return;

@@ -480,6 +480,9 @@ function HouseProps({ o, up }: { o: ObjOf<'house'>; up: Up<ObjOf<'house'>> }) {
               <Row label="From corner">
                 <LengthInput value={op.offset} min={0} onChange={(v) => up((d) => void (d.openings[i].offset = v))} />
               </Row>
+              <Row label="Recess">
+                <LengthInput small value={op.recess ?? o.wallThickness * 0.35} min={0.01} onChange={(v) => up((d) => void (d.openings[i].recess = v))} />
+              </Row>
               <Row label="Color">
                 <ColorInput value={op.color ?? '#ffffff'} onChange={(v) => up((d) => void (d.openings[i].color = v))} />
               </Row>
@@ -635,12 +638,68 @@ function WallProps({ o, up }: { o: ObjOf<'wall'>; up: Up<ObjOf<'wall'>> }) {
 }
 
 function HardscapeProps({ o, up }: { o: ObjOf<'hardscape'>; up: Up<ObjOf<'hardscape'>> }) {
+  const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+  const ensureWater = (d: ObjOf<'hardscape'>) => {
+    if (!d.water) {
+      d.water = {
+        kind: (d.kind === 'pool' || d.kind === 'spa' || d.kind === 'pond' || d.kind === 'stream' ? d.kind : 'pool') as any,
+        depth: d.kind === 'pool' ? 1.5 : d.kind === 'spa' ? 0.9 : 0.7,
+        waterLevel: 0.14,
+        waterColor: d.kind === 'pond' || d.kind === 'stream' ? '#2c6b68' : '#2a9fd6',
+      };
+    }
+    return d.water;
+  };
   return (
     <>
-      <Section title="Hardscape">
+      <Section title={isWater ? 'Water Feature' : 'Hardscape'}>
         <Row label="Kind">
-          <Select value={o.kind} onChange={(v) => up((d) => void (d.kind = v))} options={['patio', 'walkway', 'driveway', 'step', 'lawn', 'bed', 'gravel', 'kitchen', 'other'].map((k) => ({ value: k as any, label: k[0].toUpperCase() + k.slice(1) }))} />
+          <Select
+            value={o.kind}
+            onChange={(v) =>
+              up((d) => {
+                d.kind = v;
+                if (v === 'pool' || v === 'spa' || v === 'pond' || v === 'stream') {
+                  const wf = ensureWater(d);
+                  wf.kind = v;
+                } else {
+                  d.water = undefined;
+                }
+              })
+            }
+            options={['patio', 'walkway', 'driveway', 'step', 'lawn', 'bed', 'gravel', 'kitchen', 'pool', 'spa', 'pond', 'stream', 'other'].map((k) => ({ value: k as any, label: k[0].toUpperCase() + k.slice(1) }))}
+          />
         </Row>
+        {isWater && (
+          <>
+            <Row label="Depth">
+              <LengthInput value={o.water?.depth ?? 1.5} min={0.2} onChange={(v) => up((d) => void (ensureWater(d).depth = v))} />
+            </Row>
+            <Row label="Water level">
+              <LengthInput small value={o.water?.waterLevel ?? 0.14} min={0.02} onChange={(v) => up((d) => void (ensureWater(d).waterLevel = v))} />
+            </Row>
+            <Row label="Water tint">
+              <ColorInput value={o.water?.waterColor ?? '#2a9fd6'} onChange={(v) => up((d) => void (ensureWater(d).waterColor = v))} />
+            </Row>
+            <Row label="Entry stairs">
+              <Toggle value={!!o.water?.stairs} onChange={(v) => up((d) => void (ensureWater(d).stairs = v))} />
+            </Row>
+            <Row label="Spillover weir">
+              <Toggle value={!!o.water?.spillover} onChange={(v) => up((d) => void (ensureWater(d).spillover = v))} />
+            </Row>
+            <Row label="Spa jets">
+              <Toggle value={!!o.water?.jets} onChange={(v) => up((d) => void (ensureWater(d).jets = v))} />
+            </Row>
+            <Row label="Underwater lights">
+              <Toggle value={!!o.water?.lighting} onChange={(v) => up((d) => void (ensureWater(d).lighting = v))} />
+            </Row>
+            {o.water?.lighting && (
+              <Row label="Light color">
+                <ColorInput value={o.water?.lightColor ?? '#7be3ff'} onChange={(v) => up((d) => void (ensureWater(d).lightColor = v))} />
+              </Row>
+            )}
+          </>
+        )}
         <Row label="Follow terrain">
           <Toggle value={o.followTerrain} onChange={(v) => up((d) => void (d.followTerrain = v))} label={o.followTerrain ? 'slopes with ground' : 'level surface'} />
         </Row>
@@ -1055,6 +1114,9 @@ function PlantProps({ o, up }: { o: ObjOf<'plant'>; up: Up<ObjOf<'plant'>> }) {
       <Row label="Size">
         <Slider value={o.scale} min={0.1} max={2} step={0.05} format={(v) => Math.round(v * 100) + '%'} onChange={(v) => up((d) => void (d.scale = v))} />
       </Row>
+      <Row label="Crown width">
+        <Slider value={o.crownScale ?? 1} min={0.4} max={2} step={0.05} format={(v) => Math.round(v * 100) + '%'} onChange={(v) => up((d) => void (d.crownScale = v))} />
+      </Row>
       <Row label="Container">
         <Select value={o.container} onChange={(v) => up((d) => void (d.container = v))} options={CONTAINER_SIZES.map((c) => ({ value: c.id, label: c.label }))} />
       </Row>
@@ -1145,7 +1207,7 @@ function MarkupProps({ o, up }: { o: ObjOf<'markup'>; up: Up<ObjOf<'markup'>> })
       <Row label="Color">
         <ColorInput value={o.color ?? '#222222'} onChange={(v) => up((d) => void (d.color = v))} />
       </Row>
-      {(o.kind === 'line' || o.kind === 'rect' || o.kind === 'circle') && (
+      {(o.kind === 'line' || o.kind === 'rect' || o.kind === 'circle' || o.kind === 'irrigationPipe') && (
         <>
           <Row label="Line">
             <Select value={o.dash ?? 'solid'} onChange={(v) => up((d) => void (d.dash = v))} options={[{ value: 'solid', label: 'Solid' }, { value: 'dash', label: 'Dashed' }, { value: 'dot', label: 'Dotted' }, { value: 'dashdot', label: 'Dash-dot' }]} />
@@ -1154,9 +1216,43 @@ function MarkupProps({ o, up }: { o: ObjOf<'markup'>; up: Up<ObjOf<'markup'>> })
             <NumberInput value={o.width ?? 1.5} min={0.5} max={8} step={0.5} onChange={(v) => up((d) => void (d.width = v))} />
           </Row>
           <Row label="Line label">
-            <TextInput value={o.lineLabel ?? ''} placeholder="e.g. G, W, E" onChange={(v) => up((d) => void (d.lineLabel = v || undefined))} />
+            <TextInput value={o.lineLabel ?? ''} placeholder="e.g. G, W, E, IR" onChange={(v) => up((d) => void (d.lineLabel = v || undefined))} />
           </Row>
         </>
+      )}
+      {o.kind === 'irrigationPipe' && (
+        <>
+          <Row label="Pipe size">
+            <TextInput value={o.pipeSize ?? '1"'} onChange={(v) => up((d) => void (d.pipeSize = v))} />
+          </Row>
+          <Row label="Zone">
+            <TextInput value={o.zone ?? 'Zone 1'} onChange={(v) => up((d) => void (d.zone = v))} />
+          </Row>
+        </>
+      )}
+      {o.kind === 'sprinkler' && (
+        <>
+          <Row label="Radius">
+            <LengthInput value={o.radius ?? 3.6} min={0.3} onChange={(v) => up((d) => void (d.radius = v))} />
+          </Row>
+          <Row label="Bearing">
+            <NumberInput value={o.bearing ?? 0} step={15} suffix="°" onChange={(v) => up((d) => void (d.bearing = v))} />
+          </Row>
+          <Row label="Sweep">
+            <NumberInput value={o.sweep ?? 180} min={15} max={360} step={15} suffix="°" onChange={(v) => up((d) => void (d.sweep = Math.max(15, Math.min(360, v)))} />
+          </Row>
+          <Row label="Flow (GPM)">
+            <NumberInput value={o.flowGpm ?? 1.5} min={0.1} step={0.25} onChange={(v) => up((d) => void (d.flowGpm = v))} />
+          </Row>
+          <Row label="Zone">
+            <TextInput value={o.zone ?? 'Zone 1'} onChange={(v) => up((d) => void (d.zone = v))} />
+          </Row>
+        </>
+      )}
+      {o.kind === 'irrigationValve' && (
+        <Row label="Zone">
+          <TextInput value={o.zone ?? o.text ?? 'Zone 1'} onChange={(v) => up((d) => void ((d.zone = v), (d.text = v)))} />
+        </Row>
       )}
       {(o.kind === 'rect' || o.kind === 'circle') && (
         <Row label="Fill">

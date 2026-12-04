@@ -60,13 +60,24 @@ export function drawSection(ctx: CanvasRenderingContext2D, size: { w: number; h:
     let bottom: (s: number) => number = (s) => ground(s) - 0.1;
     let label = '';
     switch (o.type) {
-      case 'hardscape':
+      case 'hardscape': {
         pr = prepared(o);
-        color = materials.colorOf(o.surface.id);
-        top = (s) => site.hardscapeTopAt(o, at(s).x, at(s).y);
-        bottom = (s) => Math.min(top!(s) - o.thickness, ground(s));
-        label = o.kind;
+        const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+        if (isWater) {
+          const depth = o.water?.depth ?? (o.kind === 'pool' ? 1.5 : o.kind === 'spa' ? 0.9 : 0.7);
+          const drop = o.water?.waterLevel ?? 0.14;
+          color = o.water?.waterColor ?? '#2a9fd6';
+          top = (s) => site.hardscapeTopAt(o, at(s).x, at(s).y) - drop;
+          bottom = (s) => site.hardscapeTopAt(o, at(s).x, at(s).y) - depth;
+          label = o.water?.kind ?? o.kind;
+        } else {
+          color = materials.colorOf(o.surface.id);
+          top = (s) => site.hardscapeTopAt(o, at(s).x, at(s).y);
+          bottom = (s) => Math.min(top!(s) - o.thickness, ground(s));
+          label = o.kind;
+        }
         break;
+      }
       case 'deck':
         pr = prepared(o);
         color = materials.colorOf(o.boards.material.id);

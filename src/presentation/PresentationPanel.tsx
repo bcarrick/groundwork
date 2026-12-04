@@ -1,6 +1,6 @@
 // Presentation stage panel: photo mode, video storyboard, presentation mode, AR/VR.
-import { useEffect, useState } from 'react';
-import { Camera, Plus, Play, Square, Film, Music, Download, X, Pin, Glasses, Smartphone, Box, Presentation } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Plus, Play, Square, Film, Music, Download, X, Pin, Glasses, Smartphone, Box, Presentation, Compass, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { store, useStore } from '../app/store';
 import { viewport } from '../three/Viewport3D';
 import { uid } from '../lib/random';
@@ -10,7 +10,10 @@ import { previewStoryboard, stopPreview, renderVideo, totalDuration, RES } from 
 import { addMedia, downloadBlob, safeName, pickFile, readFileAsDataURL } from '../app/persistence';
 import { exportGLB, exportUSDZ, startXR, xrSupported } from './xr';
 import { fmtTime } from '../ui/Editor';
-import type { VideoKey } from '../model/types';
+import type { PhotoDesignLayer, VideoKey } from '../model/types';
+import { PLANTS } from '../plants/catalog';
+import { ITEMS } from '../items/catalog';
+import { thumbs } from '../three/thumbs';
 
 const PHOTO_RES: Record<string, [number, number]> = { '1080p': [1920, 1080], '2K': [2560, 1440], '4K': [3840, 2160], '8K': [7680, 4320] };
 
@@ -21,13 +24,13 @@ async function thumbOf(): Promise<string | undefined> {
 }
 
 export function PresentationPanel() {
-  const [tab, setTab] = useState<'photo' | 'video' | 'present'>('photo');
+  const [tab, setTab] = useState<'photo' | 'video' | 'photo-design' | 'present'>('photo');
   useEffect(() => {
     if (store.get().view === '2d') store.set({ view: '3d' });
   }, []);
   return (
     <div>
-      <div className="panel-sub">Save camera views, capture photos up to 8K, build a video storyboard, and walk clients through the design.</div>
+      <div className="panel-sub">Save camera views, capture photos & 360° panoramas, design over client photos, and build video tours.</div>
       <div style={{ padding: '0 14px 10px' }}>
         <Segmented
           value={tab}
@@ -35,12 +38,14 @@ export function PresentationPanel() {
           options={[
             { value: 'photo', label: 'Photos' },
             { value: 'video', label: 'Video' },
+            { value: 'photo-design', label: 'Photo Design' },
             { value: 'present', label: 'Present & AR' },
           ]}
         />
       </div>
       {tab === 'photo' && <PhotoMode />}
       {tab === 'video' && <VideoMode />}
+      {tab === 'photo-design' && <PhotoDesignMode />}
       {tab === 'present' && <PresentMode />}
     </div>
   );
@@ -60,7 +65,14 @@ function Locations() {
             onClick={() => {
               setActive(c.id);
               viewport?.animateTo({ position: c.position, target: c.target, fov: c.fov }, 1);
-              if (c.time !== undefined) store.update((p) => void (p.env.time = c.time!), { history: false });
+              store.update(
+                (p) => {
+                  if (c.time !== undefined) p.env.time = c.time;
+                  if (c.sunDate !== undefined) p.env.date = c.sunDate;
+                  if (c.realSun !== undefined) p.env.realSun = c.realSun;
+                },
+                { history: false },
+              );
             }}
           >
             {c.thumb ? <img src={c.thumb} /> : <div style={{ height: 58 }} />}
@@ -81,7 +93,7 @@ function Locations() {
             if (!viewport) return;
             const cam = viewport.getCamera();
             const thumb = await thumbOf();
-            store.update((p) => void p.cameras.push({ id: uid('cam'), name: `View ${p.cameras.length + 1}`, ...cam, time: p.env.time, thumb }));
+            store.update((p) => void p.cameras.push({ id: uid('cam'), name: `View ${p.cameras.length + 1}`, ...cam, time: p.env.time, sunDate: p.env.date, realSun: p.env.realSun, thumb }));
           }}
         >
           Save current view
@@ -96,7 +108,7 @@ function Locations() {
               const thumb = await thumbOf();
               store.update((p) => {
                 const c = p.cameras.find((x) => x.id === active);
-                if (c) Object.assign(c, cam, { thumb, time: p.env.time });
+                if (c) Object.assign(c, cam, { thumb, time: p.env.time, sunDate: p.env.date, realSun: p.env.realSun });
               });
             }}
           >
@@ -133,6 +145,21 @@ function PhotoMode() {
     }
     setBusy(false);
   };
+  const capture360 = async () => {
+    if (!viewport) return;
+    setBusy(true);
+    try {
+      const c = await viewport.capturePanorama(4096, 2048);
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.93));
+      const fname = `${safeName(name)}-360-${Date.now().toString(36)}.jpg`;
+      await addMedia('photo', blob, fname, { w: 4096, h: 2048 });
+      downloadBlob(blob, fname);
+      store.toast('Saved 360° equirectangular panorama JPEG', 'success');
+    } catch (e) {
+      store.toast('360° panorama failed: ' + (e as Error).message, 'error');
+    }
+    setBusy(false);
+  };
   return (
     <>
       <Locations />
@@ -162,14 +189,203 @@ function PhotoMode() {
             </Row>
           </>
         )}
-        <Button variant="primary" icon={<Camera size={14} />} disabled={busy} onClick={capture}>
-          {busy ? 'Rendering…' : 'Capture photo'}
-        </Button>
+        <div className="btn-row">
+          <Button variant="primary" icon={<Camera size={14} />} disabled={busy} onClick={capture}>
+            {busy ? 'Rendering…' : 'Capture photo'}
+          </Button>
+          <Button small icon={<Compass size={14} />} disabled={busy} onClick={capture360}>
+            360° Panorama
+          </Button>
+        </div>
         <Button small onClick={() => store.set({ dialog: { kind: 'media' } })}>
           Open media viewer
         </Button>
       </Section>
     </>
+  );
+}
+
+function PhotoDesignMode() {
+  const name = useStore((s) => s.project.name);
+  const pd = useStore((s) => s.project.photoDesign) ?? { layers: [] };
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [kind, setKind] = useState<'plant' | 'item'>('plant');
+  const [refId, setRefId] = useState(PLANTS[0]?.id ?? '');
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const upPD = (fn: (d: { background?: string; backgroundName?: string; layers: PhotoDesignLayer[] }) => void) =>
+    store.update((p) => {
+      if (!p.photoDesign) p.photoDesign = { layers: [] };
+      fn(p.photoDesign);
+    });
+
+  const renderComposite = async (target: HTMLCanvasElement, exportSize = false) => {
+    const ctx = target.getContext('2d')!;
+    const bgImg = pd.background
+      ? await new Promise<HTMLImageElement>((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = pd.background!;
+        }).catch(() => null)
+      : null;
+    const w = exportSize && bgImg ? bgImg.naturalWidth : 640;
+    const h = exportSize && bgImg ? bgImg.naturalHeight : bgImg ? Math.round((640 * bgImg.naturalHeight) / bgImg.naturalWidth) : 380;
+    target.width = w;
+    target.height = h;
+    ctx.clearRect(0, 0, w, h);
+    if (bgImg) {
+      ctx.drawImage(bgImg, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = '#e9ecef';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#6c757d';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Load a client yard photo to start layering plants & objects', w / 2, h / 2);
+    }
+    for (const layer of pd.layers) {
+      let src: HTMLImageElement | HTMLCanvasElement | null = null;
+      if (layer.image) {
+        src = await new Promise<HTMLImageElement>((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = layer.image!;
+        }).catch(() => null);
+      } else if (layer.refId && (layer.kind === 'plant' || layer.kind === 'item')) {
+        src = thumbs.get(layer.kind, layer.refId, 'persp', 256);
+      }
+      if (!src) continue;
+      const lw = w * layer.scale;
+      const aspect = 'naturalHeight' in src ? src.naturalHeight / (src.naturalWidth || 1) : src.height / (src.width || 1);
+      const lh = lw * aspect;
+      ctx.save();
+      ctx.globalAlpha = layer.opacity ?? 1;
+      ctx.translate(layer.x * w, layer.y * h);
+      if (layer.flipX) ctx.scale(-1, 1);
+      ctx.drawImage(src, -lw / 2, -lh / 2, lw, lh);
+      ctx.restore();
+    }
+  };
+
+  useEffect(() => {
+    if (canvasRef.current) void renderComposite(canvasRef.current, false);
+  }, [pd.background, pd.layers]);
+
+  const sel = pd.layers.find((l) => l.id === selectedId) ?? null;
+
+  return (
+    <Section title="Photo-based design">
+      <div className="btn-row">
+        <Button
+          small
+          icon={<ImageIcon size={14} />}
+          onClick={async () => {
+            const f = await pickFile('image/*');
+            if (!f) return;
+            const url = await readFileAsDataURL(f);
+            upPD((d) => {
+              d.background = url;
+              d.backgroundName = f.name;
+            });
+          }}
+        >
+          {pd.background ? 'Change photo…' : 'Load yard photo…'}
+        </Button>
+        <Button
+          small
+          icon={<Download size={14} />}
+          disabled={!pd.background}
+          onClick={async () => {
+            const out = document.createElement('canvas');
+            await renderComposite(out, true);
+            const blob = await new Promise<Blob>((r) => out.toBlob((b) => r(b!), 'image/png'));
+            downloadBlob(blob, `${safeName(name)}-photo-design.png`);
+          }}
+        >
+          Export PNG
+        </Button>
+      </div>
+      <canvas ref={canvasRef} style={{ width: '100%', borderRadius: 6, border: '1px solid var(--border)', marginTop: 8 }} />
+      <Row label="Add cutout">
+        <Segmented
+          value={kind}
+          onChange={(v) => {
+            setKind(v);
+            setRefId(v === 'plant' ? PLANTS[0]?.id ?? '' : ITEMS[0]?.id ?? '');
+          }}
+          options={[
+            { value: 'plant', label: 'Plant' },
+            { value: 'item', label: 'Object' },
+          ]}
+        />
+      </Row>
+      <Row label={kind === 'plant' ? 'Species' : 'Item'}>
+        <Select
+          value={refId}
+          onChange={setRefId}
+          options={kind === 'plant' ? PLANTS.slice(0, 120).map((p) => ({ value: p.id, label: p.common })) : ITEMS.slice(0, 120).map((i) => ({ value: i.id, label: i.name }))}
+        />
+      </Row>
+      <Button
+        small
+        icon={<Plus size={14} />}
+        onClick={() => {
+          const label = kind === 'plant' ? PLANTS.find((p) => p.id === refId)?.common ?? refId : ITEMS.find((i) => i.id === refId)?.name ?? refId;
+          const id = uid('pd');
+          upPD((d) => void d.layers.push({ id, kind, refId, label, x: 0.5, y: 0.6, scale: 0.22, opacity: 1 }));
+          setSelectedId(id);
+        }}
+      >
+        Add layer
+      </Button>
+      {pd.layers.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+          {pd.layers.map((l) => (
+            <div
+              key={l.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 6px',
+                borderRadius: 4,
+                fontSize: 12,
+                background: l.id === selectedId ? 'rgba(47,107,59,0.16)' : 'transparent',
+                cursor: 'pointer',
+              }}
+              onClick={() => setSelectedId(l.id)}
+            >
+              <span style={{ flex: 1 }}>{l.label}</span>
+              <button
+                className="icon-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  upPD((d) => void (d.layers = d.layers.filter((x) => x.id !== l.id)));
+                  if (selectedId === l.id) setSelectedId(null);
+                }}
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {sel && (
+        <div style={{ marginTop: 8 }}>
+          <Row label="Horizontal">
+            <Slider value={sel.x} min={0} max={1} step={0.01} onChange={(v) => upPD((d) => void ((d.layers.find((x) => x.id === sel.id)!.x = v)))} />
+          </Row>
+          <Row label="Vertical">
+            <Slider value={sel.y} min={0} max={1} step={0.01} onChange={(v) => upPD((d) => void ((d.layers.find((x) => x.id === sel.id)!.y = v)))} />
+          </Row>
+          <Row label="Scale">
+            <Slider value={sel.scale} min={0.05} max={0.8} step={0.01} onChange={(v) => upPD((d) => void ((d.layers.find((x) => x.id === sel.id)!.scale = v)))} />
+          </Row>
+        </div>
+      )}
+    </Section>
   );
 }
 

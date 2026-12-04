@@ -108,6 +108,8 @@ export interface Opening {
   /** number of horizontal x vertical grid divisions in the glass */
   grid?: [number, number];
   shutters?: boolean;
+  /** recess depth from outer wall face into wall, meters */
+  recess?: number;
 }
 
 export interface HouseObj extends BaseObject {
@@ -142,6 +144,8 @@ export interface HouseObj extends BaseObject {
   openings: Opening[];
   /** windows glow at night */
   interiorLights: boolean;
+  /** optional editable facade details from Property Capture */
+  facadeDetail?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------- Walls / fences / railings
@@ -202,8 +206,50 @@ export interface WallObj extends BaseObject {
   retain: { side: 'left' | 'right'; backfill: boolean; distance: number };
 }
 
-// ---------------------------------------------------------------- Hardscapes
-export type HardscapeKind = 'patio' | 'walkway' | 'driveway' | 'step' | 'lawn' | 'bed' | 'gravel' | 'kitchen' | 'other';
+// ---------------------------------------------------------------- Hardscapes & Water Features
+export type HardscapeKind =
+  | 'patio'
+  | 'walkway'
+  | 'driveway'
+  | 'step'
+  | 'lawn'
+  | 'bed'
+  | 'gravel'
+  | 'kitchen'
+  | 'pool'
+  | 'spa'
+  | 'pond'
+  | 'stream'
+  | 'other';
+
+export type WaterFeatureKind = 'pool' | 'spa' | 'pond' | 'stream';
+
+export interface WaterFeature {
+  kind: WaterFeatureKind;
+  /** basin depth below rim, meters */
+  depth: number;
+  /** optional deep-end depth for pools, meters */
+  deepDepth?: number;
+  /** distance from rim down to water surface, meters */
+  waterLevel?: number;
+  /** hex tint color of water */
+  waterColor?: string;
+  /** optional liner material id */
+  liner?: MatRef;
+  /** built-in entry steps */
+  stairs?: boolean;
+  /** stair edge index */
+  stairsEdge?: number;
+  /** raised spillover weir / waterfall lip */
+  spillover?: boolean;
+  /** spillover edge index */
+  spilloverEdge?: number;
+  /** spa jets / aerators */
+  jets?: boolean;
+  /** underwater lights */
+  lighting?: boolean;
+  lightColor?: string;
+}
 
 export interface ScoreLine {
   a: Vec2;
@@ -237,6 +283,8 @@ export interface HardscapeObj extends BaseObject {
   /** distance over which surrounding terrain is graded to meet a level slab */
   grade: number;
   railing: { enabled: boolean; style: FenceStyle; height: number; color: string };
+  /** optional water feature configuration (pools, spas, ponds, streams) */
+  water?: WaterFeature;
 }
 
 // ---------------------------------------------------------------- Decks
@@ -383,6 +431,10 @@ export interface PlantObj extends BaseObject {
   elevation: number;
   symbol?: string;
   tint?: string;
+  /** independent horizontal crown spread multiplier (e.g. from LiDAR capture) */
+  crownScale?: number;
+  /** marks existing site trees estimated from Property Capture */
+  estimatedExisting?: boolean;
 }
 
 export interface ItemObj extends BaseObject {
@@ -397,6 +449,10 @@ export interface ItemObj extends BaseObject {
   scale: number;
   colors: Record<string, string>;
   light?: { on: boolean; color?: string; intensity?: number; tilt?: number };
+  /** optional embedded imported 3D model asset id */
+  modelAsset?: string;
+  /** optional bounding size [w, d, h] in meters for imported models */
+  modelSize?: [number, number, number];
 }
 
 // ---------------------------------------------------------------- Terrain shaping
@@ -439,7 +495,19 @@ export interface LabelObj extends BaseObject {
   show3d: boolean;
 }
 
-export type MarkupKind = 'text' | 'dimension' | 'callout' | 'line' | 'symbol' | 'rect' | 'circle' | 'cloud' | 'arrow';
+export type MarkupKind =
+  | 'text'
+  | 'dimension'
+  | 'callout'
+  | 'line'
+  | 'symbol'
+  | 'rect'
+  | 'circle'
+  | 'cloud'
+  | 'arrow'
+  | 'irrigationPipe'
+  | 'sprinkler'
+  | 'irrigationValve';
 
 export interface MarkupObj extends BaseObject {
   type: 'markup';
@@ -457,6 +525,18 @@ export interface MarkupObj extends BaseObject {
   /** label repeated along lines, e.g. 'G' for gas */
   lineLabel?: string;
   image?: string;
+  /** irrigation sprinkler throw radius, meters */
+  radius?: number;
+  /** irrigation sprinkler start bearing, degrees (0 = east, CCW or plan angle) */
+  bearing?: number;
+  /** irrigation sprinkler sweep angle, degrees (e.g. 90, 180, 360) */
+  sweep?: number;
+  /** irrigation flow rate (GPM) */
+  flowGpm?: number;
+  /** irrigation pipe nominal diameter (e.g. '1"', '3/4"') */
+  pipeSize?: string;
+  /** irrigation zone name/number */
+  zone?: string;
 }
 
 export interface MeasureObj extends BaseObject {
@@ -609,6 +689,14 @@ export interface Environment {
   /** 0..1 */
   fog: number;
   exposure: number;
+  /** years of plant growth preview (0 = as planted / mature, or 0..20 growth preview) */
+  plantGrowthYears?: number;
+  /** 0..1 ground texture anti-repetition variation */
+  groundVariation?: number;
+  /** 0..1 snow accumulation cover */
+  snowCover?: number;
+  /** optional imported equirectangular panoramic sky (data URL or asset id) */
+  importedSky?: string;
 }
 
 export interface SavedCamera {
@@ -618,6 +706,8 @@ export interface SavedCamera {
   target: [number, number, number];
   fov: number;
   time?: number;
+  sunDate?: string;
+  realSun?: boolean;
   thumb?: string;
 }
 
@@ -701,6 +791,51 @@ export interface CustomMaterial {
   color: string;
 }
 
+export interface PlanAppearance {
+  style: 'standard' | 'cad' | 'color-wash';
+  [key: string]: unknown;
+}
+
+export interface PhotoDesignLayer {
+  id: string;
+  kind: 'plant' | 'item' | 'image';
+  refId?: string;
+  label: string;
+  image?: string;
+  /** normalized position 0..1 on the base photo */
+  x: number;
+  y: number;
+  /** normalized width 0..1 relative to base photo width */
+  scale: number;
+  opacity?: number;
+  flipX?: boolean;
+}
+
+export interface PhotoDesign {
+  background?: string;
+  backgroundName?: string;
+  layers: PhotoDesignLayer[];
+}
+
+export interface EmbeddedAsset {
+  id: string;
+  name: string;
+  format?: string;
+  mimeType?: string;
+  /** base64-encoded binary data */
+  data: string;
+  [key: string]: unknown;
+}
+
+export interface CustomEstimateItem {
+  id: string;
+  label: string;
+  category?: string;
+  qty: number;
+  unit: string;
+  unitPrice: number;
+}
+
 export interface Project {
   format: 'groundwork';
   version: 1;
@@ -732,4 +867,16 @@ export interface Project {
   prices: Record<string, number>;
   /** USDA zone filter for the plant library */
   plantZoneFilter: boolean;
+  /** plan rendering style (standard, CAD, color-wash) */
+  planAppearance?: PlanAppearance;
+  /** layered photo-based design workspace */
+  photoDesign?: PhotoDesign;
+  /** embedded imported 3D models (base64 USDZ/GLB) */
+  importedModels?: EmbeddedAsset[];
+  /** embedded imported PBR material textures (base64) */
+  importedMaterials?: EmbeddedAsset[];
+  /** optional default camera to open on load (e.g. Property Approach) */
+  initialCameraID?: string;
+  /** user-added estimate line items (labor, delivery, permits, etc.) */
+  customEstimateItems?: CustomEstimateItem[];
 }

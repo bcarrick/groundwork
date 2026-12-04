@@ -27,6 +27,7 @@ import type {
   WallObj,
   WallKind,
   HardscapeKind,
+  WaterFeatureKind,
   Opening,
   OpeningKind,
   GuideObj,
@@ -112,22 +113,53 @@ export function newHardscape(points: PathPoint[], kind: HardscapeKind = 'patio')
     bed: 'mulch-brown',
     gravel: 'gravel-pea',
     kitchen: 'stacked-stone-tan',
+    pool: 'tile-glass-mosaic',
+    spa: 'tile-glass-mosaic',
+    pond: 'gravel-pea',
+    stream: 'gravel-pea',
     other: 'concrete-smooth',
   };
-  const follow = kind === 'driveway' || kind === 'walkway' || kind === 'lawn' || kind === 'bed' || kind === 'gravel';
+  const isWater = kind === 'pool' || kind === 'spa' || kind === 'pond' || kind === 'stream';
+  const follow = kind === 'driveway' || kind === 'walkway' || kind === 'lawn' || kind === 'bed' || kind === 'gravel' || kind === 'stream';
   return {
     id: uid('hs'),
     type: 'hardscape',
     kind,
     points,
     holes: [],
-    height: kind === 'step' ? 6 * IN : kind === 'kitchen' ? 0.85 : kind === 'lawn' || kind === 'bed' || kind === 'gravel' ? 0.015 : 0.03,
+    height: kind === 'step' ? 6 * IN : kind === 'kitchen' ? 0.85 : kind === 'spa' ? 18 * IN : kind === 'lawn' || kind === 'bed' || kind === 'gravel' ? 0.015 : 0.03,
     thickness: kind === 'driveway' ? 6 * IN : 4 * IN,
     elevationMode: 'relative',
     followTerrain: follow,
     surface: m(surfaces[kind]),
-    coping: { enabled: kind === 'patio', width: 12 * IN, lip: 0.5 * IN, raise: 0.5 * IN, material: m('bluestone-pattern'), profile: 'bullnose' },
+    coping: {
+      enabled: kind === 'patio' || kind === 'pool' || kind === 'spa',
+      width: 12 * IN,
+      lip: kind === 'pool' || kind === 'spa' ? 1.5 * IN : 0.5 * IN,
+      raise: kind === 'pool' || kind === 'spa' ? 1.5 * IN : 0.5 * IN,
+      material: m(kind === 'pond' || kind === 'stream' ? 'flagstone-gray' : 'bluestone-pattern'),
+      profile: 'bullnose',
+    },
     scoring: { lines: [], grid: kind === 'driveway' ? 10 * FT : 0, gridAngle: 0 },
+    ...(isWater
+      ? {
+          water: {
+            kind: kind as WaterFeatureKind,
+            depth: kind === 'pool' ? 5 * FT : kind === 'spa' ? 3 * FT : kind === 'pond' ? 2.5 * FT : 0.35,
+            deepDepth: kind === 'pool' ? 6.5 * FT : undefined,
+            waterLevel: kind === 'pond' || kind === 'stream' ? 0.08 : 0.14,
+            waterColor: kind === 'pond' || kind === 'stream' ? '#2c6b68' : '#2a9fd6',
+            liner: m(surfaces[kind]),
+            stairs: kind === 'pool' || kind === 'spa',
+            stairsEdge: 0,
+            spillover: kind === 'spa',
+            spilloverEdge: 0,
+            jets: kind === 'spa',
+            lighting: kind === 'pool' || kind === 'spa',
+            lightColor: '#7be3ff',
+          },
+        }
+      : {}),
     grade: 4 * FT,
     railing: { enabled: false, style: 'baluster', height: 36 * IN, color: '#f4f1ea' },
   };
@@ -290,6 +322,51 @@ export function newImage3D(x: number, y: number, image: string, aspect: number):
   return { id: uid('im'), type: 'image3d', x, y, rotation: 0, elevation: 0, width: w, height: w / aspect, image, billboard: false };
 }
 
+export function newIrrigationPipe(points: PathPoint[], pipeSize = '1"', zone = 'Zone 1'): MarkupObj {
+  return {
+    id: uid('irr'),
+    type: 'markup',
+    kind: 'irrigationPipe',
+    layer: 'irr',
+    points,
+    color: '#2b8a3e',
+    width: 2.5,
+    dash: 'dash',
+    lineLabel: 'IR',
+    pipeSize,
+    zone,
+  };
+}
+
+export function newSprinkler(x: number, y: number, radius = 12 * FT, bearing = 0, sweep = 180): MarkupObj {
+  return {
+    id: uid('spk'),
+    type: 'markup',
+    kind: 'sprinkler',
+    layer: 'irr',
+    points: [{ x, y }],
+    color: '#1971c2',
+    radius,
+    bearing,
+    sweep,
+    flowGpm: 1.5,
+    zone: 'Zone 1',
+  };
+}
+
+export function newIrrigationValve(x: number, y: number, zone = 'Zone 1'): MarkupObj {
+  return {
+    id: uid('vlv'),
+    type: 'markup',
+    kind: 'irrigationValve',
+    layer: 'irr',
+    points: [{ x, y }],
+    color: '#2b8a3e',
+    text: zone,
+    zone,
+  };
+}
+
 export function defaultLayers(): MarkupLayer[] {
   return [
     { id: 'dim', name: 'Dimensions', color: '#1d3557', visible: true, locked: false, dash: 'solid' },
@@ -315,6 +392,9 @@ export function defaultEnv(): Environment {
     fireOn: true,
     fog: 0.25,
     exposure: 1,
+    plantGrowthYears: 0,
+    groundVariation: 0.35,
+    snowCover: 0,
   };
 }
 

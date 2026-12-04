@@ -76,20 +76,28 @@ export function Library() {
 function PlantsLibrary() {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
+  const [onlyUsed, setOnlyUsed] = useState(false);
   const placing = useStore((s) => s.placing);
   const zone = useStore((s) => s.project.site.zone);
   const zoneFilter = useStore((s) => s.project.plantZoneFilter);
+  const objects = useStore((s) => s.project.objects);
   const container = useStore((s) => s.toolOpts.container ?? '5gal');
   const scale = useStore((s) => s.toolOpts.plantScale ?? 1);
+  const usedSpecies = useMemo(() => {
+    const set = new Set<string>();
+    for (const o of objects) if (o.type === 'plant') set.add(o.species);
+    return set;
+  }, [objects]);
   const list = useMemo(() => {
     const ql = q.toLowerCase();
     return PLANTS.filter(
       (p) =>
         (!cat || p.category === cat) &&
         (!ql || p.common.toLowerCase().includes(ql) || p.botanical.toLowerCase().includes(ql) || p.tags?.some((t) => t.includes(ql))) &&
-        (!zoneFilter || !zone || (zone >= p.zones[0] && zone <= p.zones[1])),
+        (!zoneFilter || !zone || (zone >= p.zones[0] && zone <= p.zones[1])) &&
+        (!onlyUsed || usedSpecies.has(p.id)),
     );
-  }, [q, cat, zone, zoneFilter]);
+  }, [q, cat, zone, zoneFilter, onlyUsed, usedSpecies]);
   const cats = [...new Set(PLANTS.map((p) => p.category))];
   return (
     <>
@@ -109,6 +117,12 @@ function PlantsLibrary() {
           <span className="row-label">Planting zone</span>
           <span className="row-ctl">
             <Toggle value={zoneFilter} onChange={(v) => store.update((p) => void (p.plantZoneFilter = v))} label={zone ? `USDA ${zone} only` : 'set zone in Property'} />
+          </span>
+        </div>
+        <div className="row">
+          <span className="row-label">Filter</span>
+          <span className="row-ctl">
+            <Toggle value={onlyUsed} onChange={setOnlyUsed} label={`Currently used (${usedSpecies.size})`} />
           </span>
         </div>
         <div className="row">

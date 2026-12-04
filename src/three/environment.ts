@@ -80,6 +80,8 @@ export class EnvironmentRig {
   private envRT: THREE.WebGLRenderTarget | null = null;
   private skyScene = new THREE.Scene();
   private lastEnvKey = '';
+  private lastImportedSky = '';
+  private importedSkyTex: THREE.Texture | null = null;
   state: SunState = { elevation: 0.8, azimuth: Math.PI, night: 0, dusk: 0, moonElevation: 0.5, moonAzimuth: 2, moonPhase: 0.5 };
   center = new THREE.Vector3();
   radius = 30;
@@ -171,10 +173,35 @@ export class EnvironmentRig {
     this.hemi.color.set(st.night > 0.5 ? '#3a4a72' : '#cfe3ff');
     this.hemi.groundColor.set(st.night > 0.5 ? '#1a1f18' : '#5b6b45');
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, st.night - 0.2) * (1 - cloudy);
-    this.sky.visible = st.night < 0.97;
+    this.sky.visible = !env.importedSky && st.night < 0.97;
     const skyFade = 1 - Math.min(1, st.night * 1.05);
     const nightColor = new THREE.Color('#0b1020');
-    scene.background = st.night > 0.97 ? nightColor : null;
+    if (env.importedSky && env.importedSky.startsWith('data:')) {
+      if (env.importedSky !== this.lastImportedSky) {
+        this.lastImportedSky = env.importedSky;
+        this.importedSkyTex?.dispose();
+        const loader = new THREE.TextureLoader();
+        this.importedSkyTex = loader.load(env.importedSky, (tex) => {
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          scene.background = tex;
+          if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(renderer);
+          const rt = this.pmrem.fromEquirectangular(tex);
+          this.envRT?.dispose();
+          this.envRT = rt;
+          scene.environment = rt.texture;
+        });
+      }
+      if (this.importedSkyTex) scene.background = this.importedSkyTex;
+    } else {
+      if (this.lastImportedSky) {
+        this.lastImportedSky = '';
+        this.importedSkyTex?.dispose();
+        this.importedSkyTex = null;
+        this.lastEnvKey = '';
+      }
+      scene.background = st.night > 0.97 ? nightColor : null;
+    }
     // fog
     const fogColor = new THREE.Color('#c9d8e6').lerp(new THREE.Color('#f2b47e'), st.dusk * 0.6).lerp(nightColor, st.night);
     const fogDensity = (0.0012 + env.fog * 0.0045 + cloudy * 0.002) * (40 / Math.max(25, this.radius));
@@ -183,10 +210,12 @@ export class EnvironmentRig {
     (scene.fog as THREE.FogExp2).density = fogDensity;
     renderer.toneMappingExposure = env.exposure * (0.62 + skyFade * 0.18) * (st.night > 0.5 ? 1.25 : 1);
     // environment reflections from the sky (throttled by key)
-    const key = `${Math.round(st.elevation * 40)}|${Math.round(st.azimuth * 20)}|${env.sky}|${Math.round(st.night * 10)}`;
-    if (key !== this.lastEnvKey) {
-      this.lastEnvKey = key;
-      this.updateEnvMap(renderer, scene, st.night);
+    if (!env.importedSky) {
+      const key = `${Math.round(st.elevation * 40)}|${Math.round(st.azimuth * 20)}|${env.sky}|${Math.round(st.night * 10)}`;
+      if (key !== this.lastEnvKey) {
+        this.lastEnvKey = key;
+        this.updateEnvMap(renderer, scene, st.night);
+      }
     }
     this.updateSurroundings(env.surroundings, project.site);
   }
