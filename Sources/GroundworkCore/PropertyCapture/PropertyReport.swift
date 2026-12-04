@@ -342,6 +342,7 @@ extension PropertyReport {
         md.append("- Address: \(address)")
         if resolvedAddress != address { md.append("- Matched as: \(resolvedAddress)") }
         md.append("- Coordinates: \(f(lat, 6)), \(f(lon, 6))" + (footprint != nil ? " (center of the main building)" : " (geocoded point; no building outline was found)"))
+        md.append("- 3D views to look around in (online; Google's terms don't allow exporting its 3D models, so use the lidar files for measurements): [Google Earth](https://earth.google.com/web/@\(f(lat, 6)),\(f(lon, 6)),\(f((lidar?.groundZ ?? 100) + 10, 0))a,150d,35y,0h,60t,0r) · [Google Maps 3D](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),120a,35y,0h,60t/data=!3m1!1e3) · [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19)")
         md.append("- Maps: [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19) · [Google Maps](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=\(f(lat, 6))&mlon=\(f(lon, 6))#map=19/\(f(lat, 6))/\(f(lon, 6)))")
         md.append("")
 
