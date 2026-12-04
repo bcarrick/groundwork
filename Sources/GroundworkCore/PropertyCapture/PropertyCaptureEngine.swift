@@ -417,9 +417,34 @@ public final class PropertyCaptureEngine {
         var sat = SnapshotRequest(kind: .region, lat: report.lat, lon: report.lon, width: 1200, height: 1200)
         sat.spanM = span
         sat.style = "satellite"
-        if await mapSnapshot(sat, to: "aerial/apple_satellite_top_down.jpg").ok {
-            let f = "aerial/apple_satellite_top_down.jpg"
-            add(CapturedImage(file: f, source: "Apple Maps", kind: "aerial", description: String(format: "Apple satellite view, north up, about %.0f m square", span), lookDownDeg: 90))
+        // MapKit won't zoom in past its limit for the image size, so the view usually covers far more
+        // than asked. Two probe points 20 m apart measure the real scale; the image is then cropped to
+        // the asked-for span at full resolution and gets an annotated copy with a true scale bar.
+        let east = PropertyCapture.offset(lat: report.lat, lon: report.lon, bearing: 90, meters: 20)
+        sat.probes = [[report.lat, report.lon], [east.lat, east.lon]]
+        let satRes = await mapSnapshot(sat, to: "aerial/apple_satellite_top_down.jpg")
+        let f = "aerial/apple_satellite_top_down.jpg"
+        if satRes.ok, let img = HouseNumberReader.image(at: folder.appendingPathComponent(f)) {
+            var desc = String(format: "Apple satellite view, north up, about %.0f m square", span)
+            if satRes.points.count == 2, abs(satRes.points[1][0] - satRes.points[0][0]) > 1 {
+                let pxPerPt = Double(img.width) / sat.width
+                let mpp = 20 / (abs(satRes.points[1][0] - satRes.points[0][0]) * pxPerPt)
+                let cx = satRes.points[0][0] * pxPerPt, cy = satRes.points[0][1] * pxPerPt
+                let side = min(Double(img.width), span / mpp)
+                let rect = CGRect(x: max(0, cx - side / 2), y: max(0, cy - side / 2), width: side, height: side).integral
+                if side < Double(img.width) * 0.95, let crop = img.cropping(to: rect) {
+                    try save(crop, f)
+                    desc = String(format: "Apple satellite view, north up, %.0f m square, %.3f m per pixel (cropped from a %.0f m view MapKit returned)",
+                                  Double(crop.width) * mpp, mpp, Double(img.width) * mpp)
+                    if let annotated = annotate(crop, mpp: mpp) {
+                        let af = try save(annotated, "aerial/apple_satellite_annotated.jpg")
+                        add(CapturedImage(file: af, source: "Apple Maps", kind: "aerial", description: "Apple satellite with the outlines, lot lines, a scale bar and a north arrow (sharper than the Esri photo)", lookDownDeg: 90))
+                    }
+                } else {
+                    desc = String(format: "Apple satellite view, north up, %.0f m square, %.3f m per pixel", Double(img.width) * mpp, mpp)
+                }
+            }
+            add(CapturedImage(file: f, source: "Apple Maps", kind: "aerial", description: desc, lookDownDeg: 90))
             step("Apple satellite saved", image: folder.appendingPathComponent(f))
         } else { step("Apple satellite unavailable") }
 

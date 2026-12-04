@@ -67,6 +67,11 @@ public enum HouseNumberReader {
         return zip(a, b).filter { $0 != $1 }.count == 1
     }
 
+    public static func image(at url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
     static func upscaled(_ img: CGImage, _ k: Int) -> CGImage? {
         guard let ctx = CGContext(data: nil, width: img.width * k, height: img.height * k, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
