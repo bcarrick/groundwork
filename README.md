@@ -61,6 +61,8 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 **Lidar (US).** Turn on **USGS lidar** to measure the house and yard from the public 3DEP lidar survey: roof ridge and eave heights, the pitch and direction of each roof plane, every tree with its height and crown radius, a classified point cloud (`lidar/points.ply`) and a bare-earth mesh (`lidar/terrain_1m.obj`) in the same coordinates as `context.md`, ready to import into Blender. The points come from the USGS cloud copy on AWS (only the pieces around the house), falling back to the USGS tile server. The first time, the app sets up a small Python environment with laspy, numpy and pyproj in `~/Library/Application Support/Groundwork Native/lidar-venv` (Python 3 from the Xcode Command Line Tools). Site facts also use the USGS 1 m bare-earth elevation for the slope when it's available.
 
+**Landscape inventory.** With lidar on, `context.md` lists the trees on the lot (front, back or side yard, position, height and crown spread), patches of low planting such as shrubs and hedges, and how much of the lot is under tree canopy, along with the close-up photos to identify species from.
+
 Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates are meters from the building center with x east, y north and z up, the same as Blender's axes. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
 
 ## Releasing

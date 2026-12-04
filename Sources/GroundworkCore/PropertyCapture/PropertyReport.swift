@@ -307,6 +307,25 @@ extension PropertyCapture {
 // MARK: - context.md
 
 extension PropertyReport {
+    /// Where a point is relative to the house: front, back or side yard (as seen from the street),
+    /// plus distance and direction from the house center.
+    public func yardDescription(_ x: Double, _ y: Double) -> String {
+        let d = hypot(x, y)
+        let dir = PropertyCapture.compass(PropertyCapture.bearing(Vec2(0, 0), Vec2(x, y)))
+        guard let fp = footprint, fp.count > 2 else { return "\(f(d, 0)) m \(dir) of the house" }
+        let b = (street?.bearingDeg ?? 180) * .pi / 180
+        let s = Vec2(sin(b), cos(b)), t = Vec2(s.y, -s.x)
+        let ps = fp.map { $0[0] * s.x + $0[1] * s.y }, pt = fp.map { $0[0] * t.x + $0[1] * t.y }
+        let along = x * s.x + y * s.y, across = x * t.x + y * t.y
+        let zone: String
+        if along > ps.max()! + 0.5 { zone = "front yard" }
+        else if along < ps.min()! - 0.5 { zone = "back yard" }
+        else if across > pt.max()! { zone = "left side yard" }   // +t is the viewer's left, facing the house
+        else if across < pt.min()! { zone = "right side yard" }
+        else { zone = "against the house" }
+        return "\(zone), \(f(d, 0)) m \(dir) of the house center"
+    }
+
     func f(_ v: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", v) }
 
     /// The Markdown file a person hands to Claude or ChatGPT along with the images.
@@ -488,6 +507,51 @@ extension PropertyReport {
                 md.append("  All trees are in `metadata.json` under `lidar.trees`.")
             }
             md.append("- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green; import in Blender with File > Import > Stanford PLY) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.")
+            md.append("")
+        }
+
+        if lidar != nil || features.contains(where: { $0.kind.hasPrefix("tree") }) || images.contains(where: { $0.file.contains("/closeups/") }) {
+            md.append("## Landscape inventory")
+            md.append("")
+            md.append("What the data shows growing around the house. Lidar gives positions and sizes but not species; identify them in the close-up photos listed below.")
+            md.append("")
+            if let l = lidar {
+                if let c = l.canopyOnLotPercent { md.append("- Tree canopy covers about \(f(c, 0)) % of the lot.") }
+                let trees = l.trees.filter { $0.onLot ?? (hypot($0.x, $0.y) < 30) }.sorted { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
+                if !trees.isEmpty {
+                    md.append("- Trees \(l.trees.first?.onLot != nil ? "on the lot" : "within 30 m") (\(trees.count)), nearest first:")
+                    md.append("")
+                    md.append("| Where | x, y (m) | Height | Crown spread |")
+                    md.append("|---|---|---|---|")
+                    for t in trees.prefix(30) {
+                        md.append("| \(yardDescription(t.x, t.y)) | (\(f(t.x)), \(f(t.y))) | \(f(t.heightM)) m (\(f(t.heightM * 3.28084, 0)) ft) | \(f(t.crownRadiusM * 2)) m |")
+                    }
+                    md.append("")
+                }
+                if let shrubs = l.shrubs, !shrubs.isEmpty {
+                    md.append("- Low plantings (0.5–3 m tall: shrubs, hedges, bed plantings; lidar can't tell these from fences or parked cars, so check the photos):")
+                    md.append("")
+                    md.append("| Where | x, y (m) | Height | Size |")
+                    md.append("|---|---|---|---|")
+                    for sh in shrubs.prefix(25) {
+                        md.append("| \(yardDescription(sh.x, sh.y)) | (\(f(sh.x)), \(f(sh.y))) | \(f(sh.heightM)) m | \(f(sh.areaM2, 0)) m², \(f(sh.lengthM)) m long |")
+                    }
+                    md.append("")
+                }
+            }
+            let osmTrees = features.filter { $0.kind.hasPrefix("tree") }
+            if !osmTrees.isEmpty {
+                md.append("- Trees mapped in OpenStreetMap: " + osmTrees.prefix(10).map { "\($0.kind), \(f($0.distanceM, 0)) m \(PropertyCapture.compass($0.bearingDeg))" }.joined(separator: "; ") + ".")
+            }
+            let closeups = images.filter { $0.file.contains("/closeups/") }
+            if !closeups.isEmpty {
+                md.append("- Photos for identifying plants and beds:")
+                for im in closeups where im.file.contains("beds") || im.file.contains("yard") || im.file.contains("side") || im.file.hasSuffix("front.jpg") {
+                    md.append("  - `\(im.file)`: \(im.description)")
+                }
+            }
+            md.append("")
+            md.append("When modeling, list each bed's outline and each plant's species, position and mature size; ask for species from the photos where the leaves, bark or form are clear, and say when a guess is uncertain.")
             md.append("")
         }
 

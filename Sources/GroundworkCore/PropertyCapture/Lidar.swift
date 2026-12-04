@@ -32,6 +32,17 @@ public struct LidarTree: Codable, Sendable, Equatable {
     public var y: Double
     public var heightM: Double
     public var crownRadiusM: Double
+    /// Inside the tax parcel's lot lines, when the lot is known.
+    public var onLot: Bool?
+}
+
+/// A patch of low vegetation (0.5–3 m): a shrub, a hedge or a group of them.
+public struct LidarShrub: Codable, Sendable, Equatable {
+    public var x: Double
+    public var y: Double
+    public var areaM2: Double
+    public var heightM: Double
+    public var lengthM: Double
 }
 
 public struct LidarSummary: Codable, Sendable, Equatable {
@@ -44,6 +55,9 @@ public struct LidarSummary: Codable, Sendable, Equatable {
     public var terrainRangeM: Double
     public var building: LidarBuilding?
     public var trees: [LidarTree]
+    public var shrubs: [LidarShrub]?
+    /// Share of the lot under tree canopy taller than 3 m.
+    public var canopyOnLotPercent: Double?
     public var files: [String]
 }
 
@@ -134,11 +148,11 @@ public enum LidarHelper {
     }
 
     /// Runs the analysis for a building and writes its files into `folder/lidar`.
-    public static func analyze(lat: Double, lon: Double, radiusM: Double, footprint: [[Double]]?, buildings: [[[Double]]], folder: URL,
+    public static func analyze(lat: Double, lon: Double, radiusM: Double, footprint: [[Double]]?, buildings: [[[Double]]], lot: [[Double]]? = nil, folder: URL,
                                progress: @escaping @Sendable (String) -> Void) async throws -> LidarSummary {
         guard let script else { throw ToolError("The lidar script is missing from the app.") }
         try await ensureEnvironment(progress: progress)
-        let input: [String: Any] = ["lat": lat, "lon": lon, "radius": radiusM, "footprint": footprint ?? [], "buildings": buildings,
+        let input: [String: Any] = ["lat": lat, "lon": lon, "radius": radiusM, "footprint": footprint ?? [], "buildings": buildings, "lot": lot ?? [],
                                     "out": folder.path, "cache": cache.path]
         let data = try JSONSerialization.data(withJSONObject: input)
         final class Box: @unchecked Sendable { var result: Data?; var error: String? }

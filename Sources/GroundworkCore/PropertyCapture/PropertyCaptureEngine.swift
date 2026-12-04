@@ -373,7 +373,7 @@ public final class PropertyCaptureEngine {
         emit("Starting the lidar analysis…")
         do {
             let outlines = report.neighbors.map(\.outline)
-            let summary = try await LidarHelper.analyze(lat: report.lat, lon: report.lon, radiusM: 60, footprint: report.footprint, buildings: outlines,
+            let summary = try await LidarHelper.analyze(lat: report.lat, lon: report.lon, radiusM: 60, footprint: report.footprint, buildings: outlines, lot: report.parcelOutline,
                                                         folder: folder) { [weak self] msg in Task { @MainActor in self?.emit(msg) } }
             report.lidar = summary
             report.sources.append("Lidar: USGS 3DEP \(summary.survey) (public domain), read with laspy")

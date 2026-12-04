@@ -251,5 +251,17 @@ import Testing
         #expect(md.contains("roof ridge 9.5 m (31 ft)"))
         #expect(md.contains("| 90° east | 43° | 11.1/12 | 24 m² |"))
         #expect(md.contains("| (6.5, -5.5) | 6.6 m | 1.6 m |"))
+        #expect(md.contains("## Landscape inventory"))
+    }
+
+    @Test func describesYards() {
+        var r = PropertyReport(address: "1 Test", resolvedAddress: "1 Test", lat: 0, lon: 0)
+        r.footprint = [[-10, -6], [10, -6], [10, 6], [-10, 6]]
+        r.street = SiteFeature(kind: "street", name: "Test", distanceM: 20, bearingDeg: 180)
+        #expect(r.yardDescription(0, -15).hasPrefix("front yard"))
+        #expect(r.yardDescription(0, 15).hasPrefix("back yard"))
+        // Facing the house from the street (looking north), west is on the left.
+        #expect(r.yardDescription(-15, 0).hasPrefix("left side yard"))
+        #expect(r.yardDescription(15, 0).hasPrefix("right side yard"))
     }
 }

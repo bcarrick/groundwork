@@ -303,6 +303,44 @@ def roof_planes(bx, by, bz):
     return planes[:8]
 
 
+def find_shrubs(x, y, hag, cls, veg_mask, x0, y0, n, cell):
+    """Shrubs and hedges: connected patches of low vegetation (0.5–3 m tall) at least 1 m² in area,
+    within 40 m of the house. Lidar can't tell a shrub from a fence or parked car, so treat these as
+    places to look in the photos."""
+    low = veg_mask & (hag > 0.5) & (hag < 3.0) | (((cls >= 3) & (cls <= 4)) & (hag > 0.5) & (hag < 3.0))
+    tall = grid_stat(x[veg_mask & (hag >= 3.0)], y[veg_mask & (hag >= 3.0)], hag[veg_mask & (hag >= 3.0)], x0, y0, cell, n, n, "max")
+    g = grid_stat(x[low], y[low], hag[low], x0, y0, cell, n, n, "max")
+    occupied = ~np.isnan(g) & np.isnan(tall)  # under a tree canopy it is the tree, not a shrub
+    seen = np.zeros_like(occupied)
+    out = []
+    for j0 in range(n):
+        for i0 in range(n):
+            if not occupied[j0, i0] or seen[j0, i0]:
+                continue
+            stack, cells = [(j0, i0)], []
+            seen[j0, i0] = True
+            while stack:
+                j, i = stack.pop()
+                cells.append((j, i))
+                for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    jj, ii = j + dj, i + di
+                    if 0 <= jj < n and 0 <= ii < n and occupied[jj, ii] and not seen[jj, ii]:
+                        seen[jj, ii] = True
+                        stack.append((jj, ii))
+            if len(cells) < 2 or len(cells) > 400:
+                continue
+            js = np.array([c[0] for c in cells]); is_ = np.array([c[1] for c in cells])
+            cx, cy = x0 + (is_.mean() + 0.5) * cell, y0 + (js.mean() + 0.5) * cell
+            if math.hypot(cx, cy) > 40:
+                continue
+            hs = g[js, is_]
+            ext = max(is_.max() - is_.min() + 1, js.max() - js.min() + 1) * cell
+            out.append({"x": round(float(cx), 1), "y": round(float(cy), 1), "areaM2": round(len(cells) * cell * cell, 1),
+                        "heightM": round(float(np.max(hs)), 1), "lengthM": round(float(ext), 1)})
+    out.sort(key=lambda s: math.hypot(s["x"], s["y"]))
+    return out[:60]
+
+
 def find_trees(chm, x0, y0, cell, exclude):
     """Treetops: local maxima of the canopy height model taller than 3 m, at least 3 m apart."""
     ny, nx = chm.shape
@@ -488,7 +526,19 @@ def main():
         return bool((d2 < 1.0).any())
 
     trees = find_trees(chm, x0, y0, cell, near_building)
-    say(f"Found {len(trees)} trees")
+    lot = [tuple(p) for p in args.get("lot") or []]
+    canopy_on_lot = None
+    if len(lot) >= 3:
+        for t in trees:
+            t["onLot"] = bool(points_in_polygon(np.array([t["x"]]), np.array([t["y"]]), lot)[0])
+        gx = x0 + (np.arange(n) + 0.5) * cell
+        GX, GY = np.meshgrid(gx, gx)
+        in_lot = points_in_polygon(GX.ravel(), GY.ravel(), lot).reshape(n, n)
+        if in_lot.any():
+            canopy = np.count_nonzero((np.nan_to_num(chm, nan=0) > 3) & in_lot)
+            canopy_on_lot = round(canopy / float(np.count_nonzero(in_lot)) * 100, 1)
+    shrubs = find_shrubs(x, y, hag, cls, veg_mask=veg, x0=x0, y0=y0, n=n, cell=cell)
+    say(f"Found {len(trees)} trees and {len(shrubs)} shrub masses")
 
     # Files, in the local frame with z from the ground at the house.
     keep = np.ones(len(x), dtype=bool)
@@ -500,7 +550,7 @@ def main():
     classes = {str(int(k)): int(v) for k, v in zip(*np.unique(cls, return_counts=True))}
     result = {"survey": survey, "tiles": [os.path.basename(p) for p in paths] or ["usgs-lidar-public (Entwine)"], "radiusM": R, "pointCount": int(len(x)),
               "classes": classes, "groundZ": round(z0, 2), "terrainRangeM": round(float(np.nanmax(dtm) - np.nanmin(dtm)), 2),
-              "building": building, "trees": trees, "files": ["lidar/points.ply", "lidar/terrain_1m.obj", "lidar/summary.json"]}
+              "building": building, "trees": trees, "shrubs": shrubs, "canopyOnLotPercent": canopy_on_lot, "files": ["lidar/points.ply", "lidar/terrain_1m.obj", "lidar/summary.json"]}
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({"result": result}), flush=True)
