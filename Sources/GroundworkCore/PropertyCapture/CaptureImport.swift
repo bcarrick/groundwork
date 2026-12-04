@@ -6,8 +6,9 @@
 import Foundation
 
 public enum CaptureImport {
-    /// The design file written into a capture folder.
-    public static func fileName(_ address: String) -> String { PropertyCapture.folderName(address) + ".groundwork.json" }
+    /// The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside).
+    public static let fileExtension = "gwnative"
+    public static func fileName(_ address: String) -> String { PropertyCapture.folderName(address) + "." + fileExtension }
 
     /// Builds the design, adds the aerial photo and terrain, and writes it into the capture folder.
     public static func writeDesign(_ r: PropertyReport, to folder: URL) async throws -> String {

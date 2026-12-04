@@ -1083,7 +1083,7 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "save_project",
-   "description": "Save the open design as a .groundwork.json document. If it has never been saved, macOS shows a Save dialog for the user.",
+   "description": "Save the open design as a .gwnative document (Groundwork Native design; JSON inside). If it has never been saved, macOS shows a Save dialog for the user.",
    "inputSchema": {
     "type": "object",
     "properties": {}

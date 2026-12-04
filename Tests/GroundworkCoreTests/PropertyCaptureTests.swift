@@ -348,6 +348,10 @@ import Testing
         _ = try Project.decode(try p.encoded())
     }
 
+    @Test func designFileIsAGroundworkNativeDesign() {
+        #expect(CaptureImport.fileName("335 Allenboro Drive, Webster 14580") == "335 Allenboro Drive, Webster 14580.gwnative")
+    }
+
     @Test func settlesHousesAndViewsOnSlopingGround() throws {
         var p = try CaptureImport.project(from: report())
         // Ground rising 0.1 m per meter toward the south (lower y): 41 x 41 over the site.

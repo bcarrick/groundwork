@@ -1,12 +1,18 @@
-// The document type: a .groundwork.json project file.
+// The document type: a Groundwork Native design, saved as "<name>.gwnative" (plain JSON inside, the same
+// format as the web version's .groundwork.json files, which still open and can still be saved).
 
 import GroundworkCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension UTType {
+    /// Declared in Info.plist (UTExportedTypeDeclarations): extension .gwnative, conforms to public.json.
+    static let groundworkDesign = UTType(exportedAs: "app.groundwork.native.design", conformingTo: .json)
+}
+
 struct ProjectDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    static var writableContentTypes: [UTType] { [.json] }
+    static var readableContentTypes: [UTType] { [.groundworkDesign, .json] }
+    static var writableContentTypes: [UTType] { [.groundworkDesign, .json] }
 
     var project: Project
 
