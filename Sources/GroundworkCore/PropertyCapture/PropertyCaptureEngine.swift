@@ -375,7 +375,8 @@ public final class PropertyCaptureEngine {
             if let annotated = annotate(img, mpp: a.mpp) {
                 let f = try save(annotated, "aerial/esri_top_down_annotated.jpg")
                 add(CapturedImage(file: f, source: "Esri World Imagery", kind: "aerial",
-                                  description: report.footprint == nil ? "Same aerial with a scale bar and a north arrow" : "Same aerial with the OpenStreetMap building outline (red), a scale bar and a north arrow",
+                                  description: "Same aerial with " + [report.footprint == nil ? nil : "the building outline (red)", report.parcelOutline == nil ? nil : "the lot lines (dashed yellow)",
+                                                                    report.neighbors.isEmpty ? nil : "neighboring buildings (white)", "a scale bar and a north arrow"].compactMap { $0 }.joined(separator: ", "),
                                   lookDownDeg: 90, key: true))
                 step("Annotated aerial saved", image: folder.appendingPathComponent(f))
             } else { step("Annotated aerial skipped") }
@@ -416,6 +417,23 @@ public final class PropertyCaptureEngine {
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
         let cx = Double(w) / 2, cy = Double(h) / 2
         let s = Double(w) / 1000
+        // Neighbors thin white, the lot dashed yellow, the house red on top.
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.7))
+        ctx.setLineWidth(max(1, 1.5 * s))
+        for n in report.neighbors where n.outline.count > 2 {
+            ctx.addLines(between: n.outline.map { CGPoint(x: cx + $0[0] / mpp, y: cy + $0[1] / mpp) })
+            ctx.closePath()
+            ctx.strokePath()
+        }
+        if let lot = report.parcelOutline, lot.count > 2 {
+            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 0.85, blue: 0.1, alpha: 1))
+            ctx.setLineWidth(max(2, 2.5 * s))
+            ctx.setLineDash(phase: 0, lengths: [10 * s, 6 * s])
+            ctx.addLines(between: lot.map { CGPoint(x: cx + $0[0] / mpp, y: cy + $0[1] / mpp) })
+            ctx.closePath()
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
         if let fp = report.footprint, fp.count > 2 {
             ctx.setStrokeColor(CGColor(srgbRed: 1, green: 0.15, blue: 0.1, alpha: 1))
             ctx.setLineWidth(max(2, 3 * s))
