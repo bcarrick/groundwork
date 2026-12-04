@@ -4,9 +4,10 @@
 import Foundation
 
 public enum MarkupKind: String, CaseIterable, Sendable {
-    case line, dimension, text, callout, cloud, rect, circle, arrow, symbol
+    case line, dimension, text, callout, cloud, rect, circle, arrow, symbol, irrigationPipe, sprinkler, irrigationValve
     /// Kinds drawn by clicking several points (the rest use two points or one click).
-    public var isPolyline: Bool { self == .line || self == .arrow }
+    public var isPolyline: Bool { self == .line || self == .arrow || self == .irrigationPipe }
+    public var isPoint: Bool { [.text, .symbol, .sprinkler, .irrigationValve].contains(self) }
     public var label: String {
         switch self {
         case .line: "Utility Line"
@@ -18,6 +19,9 @@ public enum MarkupKind: String, CaseIterable, Sendable {
         case .circle: "Circle"
         case .arrow: "Arrow"
         case .symbol: "Symbol"
+        case .irrigationPipe: "Irrigation Pipe"
+        case .sprinkler: "Sprinkler"
+        case .irrigationValve: "Irrigation Valve"
         }
     }
 }
@@ -28,9 +32,30 @@ public enum Markup {
             "id": .string(uid("mk")), "type": .string("markup"), "kind": .string(kind.rawValue), "layer": .string(layer),
             "points": .array(points.map { .object(["x": .number($0.x), "y": .number($0.y)]) }),
         ]
+        if kind == .sprinkler {
+            o["radius"] = .number(3)
+            o["sweep"] = .number(90)
+            o["bearing"] = .number(0)
+        }
         if let text { o["text"] = .string(text) }
         if let fontSize { o["fontSize"] = .number(fontSize) }
         return .other(type: "markup", raw: .object(o))
+    }
+
+    /// True-north bearing, clockwise, with a centered sweep. Returns a CCW plan outline.
+    public static func sprinklerCoverage(_ raw: JSONValue, north: Double = 0) -> [Vec2] {
+        guard let head = points(raw).first else { return [] }
+        let radius = max(0.1, min(100, raw["radius"]?.doubleValue ?? 3))
+        let sweep = max(1, min(360, raw["sweep"]?.doubleValue ?? 90))
+        let mid = (raw["bearing"]?.doubleValue ?? 0) - north
+        let steps = max(2, Int(ceil(sweep / 5)))
+        let start = mid + sweep / 2
+        let count = sweep >= 360 ? steps - 1 : steps
+        let arc = (0...count).map { i -> Vec2 in
+            let angle = (start - sweep * Double(i) / Double(steps)) * .pi / 180
+            return Vec2(head.x + sin(angle) * radius, head.y + cos(angle) * radius)
+        }
+        return sweep >= 360 ? arc : [head] + arc
     }
 
     /// The default markup layers (same as the web app's).
@@ -45,6 +70,11 @@ public enum Markup {
         var o: [String: JSONValue] = ["id": .string(id), "name": .string(name), "color": .string(color), "visible": .bool(true), "locked": .bool(false), "dash": .string(dash)]
         if let label { o["lineLabel"] = .string(label) }
         return .object(o)
+    }
+
+    public static func runLength(_ raw: JSONValue) -> Double {
+        let pts = points(raw)
+        return zip(pts, pts.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }
 
     /// Plan points of a markup or section object.
@@ -78,6 +108,20 @@ extension JSONValue {
 }
 
 extension Project {
+    public func isLocked(_ object: DesignObject) -> Bool {
+        if object.isLocked { return true }
+        guard case .other("markup", let raw) = object, let id = raw["layer"]?.stringValue,
+              case .array(let layers) = markupLayerList else { return false }
+        return layers.first { $0["id"]?.stringValue == id }?["locked"] == .bool(true)
+    }
+
+    public func isVisible(_ object: DesignObject) -> Bool {
+        if object.isHidden { return false }
+        guard case .other("markup", let raw) = object, let id = raw["layer"]?.stringValue,
+              case .array(let layers) = markupLayerList else { return true }
+        return layers.first { $0["id"]?.stringValue == id }?["visible"] != .bool(false)
+    }
+
     /// Markup layers, with the defaults when the project has none.
     public var markupLayerList: JSONValue {
         if case .array(let a) = layers, !a.isEmpty { return layers }

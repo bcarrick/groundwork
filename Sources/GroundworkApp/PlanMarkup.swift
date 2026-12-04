@@ -76,7 +76,7 @@ extension PlanCanvas {
             guard type == "markup" else { continue }
             let layer = layers[raw["layer"]?.stringValue ?? ""]
             if layer?.visible == false { continue }
-            let color = raw["color"]?.stringValue.map { NSColor(hex: $0) } ?? layer?.color ?? .black
+            let color = planInk(raw["color"]?.stringValue.map { NSColor(hex: $0) } ?? layer?.color ?? .black)
             let width = CGFloat(raw["width"]?.doubleValue ?? 1.5)
             let dash = raw["dash"]?.stringValue ?? layer?.dash ?? "solid"
             let pts = points(raw)
@@ -88,7 +88,7 @@ extension PlanCanvas {
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
             switch raw["kind"]?.stringValue ?? "" {
-            case "line":
+            case "line", "irrigationPipe":
                 guard pts.count >= 2 else { break }
                 ctx.setLineDash(phase: 0, lengths: dashPattern(dash, width))
                 ctx.addPath(cgPath(pts, closed: raw["closed"] == .bool(true)))
@@ -171,8 +171,30 @@ extension PlanCanvas {
                 ctx.move(to: b); ctx.addLine(to: CGPoint(x: b.x - hl * cos(ang - 0.4), y: b.y - hl * sin(ang - 0.4)))
                 ctx.addLine(to: CGPoint(x: b.x - hl * cos(ang + 0.4), y: b.y - hl * sin(ang + 0.4))); ctx.closePath()
                 ctx.setFillColor(color.cgColor); ctx.fillPath()
+            case "sprinkler", "irrigationValve":
+                guard let head = pts.first else { break }
+                if raw["kind"]?.stringValue == "sprinkler" {
+                    let sector = Markup.sprinklerCoverage(raw, north: project.site.north)
+                    ctx.setFillColor(color.withAlphaComponent(0.13).cgColor)
+                    ctx.setLineDash(phase: 0, lengths: [3, 3])
+                    ctx.addPath(cgPath(sector, closed: true))
+                    ctx.drawPath(using: .fillStroke)
+                    ctx.setLineDash(phase: 0, lengths: [])
+                }
+                let point = toView(head)
+                ctx.setFillColor(color.cgColor)
+                if raw["kind"]?.stringValue == "irrigationValve" {
+                    ctx.move(to: CGPoint(x: point.x - 5, y: point.y))
+                    ctx.addLine(to: CGPoint(x: point.x, y: point.y + 5))
+                    ctx.addLine(to: CGPoint(x: point.x + 5, y: point.y))
+                    ctx.addLine(to: CGPoint(x: point.x, y: point.y - 5))
+                    ctx.closePath()
+                    ctx.fillPath()
+                } else {
+                    ctx.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
+                }
             case "symbol":
-                if let p = pts.first { label(raw["symbol"]?.stringValue ?? "●", at: toView(p), size: fs * 1.4, color: color, ctx: ctx) }
+                if let p = pts.first { label(raw["symbol"]?.stringValue ?? raw["text"]?.stringValue ?? "●", at: toView(p), size: fs * 1.4, color: color, ctx: ctx) }
             default: break
             }
             ctx.restoreGState()

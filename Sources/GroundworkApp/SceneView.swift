@@ -9,12 +9,13 @@ import SwiftUI
 struct SceneView: View {
     let project: Project
     let camera: OrbitCamera
+    var onSelect: ((String?) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Reading the revision makes SwiftUI update the view when the camera moves.
         _ = camera.revision
-        return SceneContainer(project: project, camera: camera)
+        return SceneContainer(project: project, camera: camera, onSelect: onSelect)
             .overlay(alignment: .bottomLeading) { cameraGuide }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { camera.updateViewport($0, project: project) }
             .onChange(of: project.id) { camera.frame(project) }
@@ -58,6 +59,7 @@ struct CameraModePicker: View {
 struct SceneContainer: NSViewRepresentable {
     let project: Project
     let camera: OrbitCamera
+    let onSelect: ((String?) -> Void)?
 
     func makeNSView(context: Context) -> GroundworkARView {
         let v = GroundworkARView(frame: .zero)
@@ -69,6 +71,7 @@ struct SceneContainer: NSViewRepresentable {
 
     func updateNSView(_ v: GroundworkARView, context: Context) {
         v.camera = camera
+        v.onSelect = onSelect
         v.show(project)
         v.applyCamera()
         if camera.focusRequest != v.focusRequestSeen {
@@ -91,6 +94,7 @@ final class GroundworkARView: ARView {
         }
     }
     var focusRequestSeen = 0
+    var onSelect: ((String?) -> Void)?
     private let fog = LiveFog()
     private let builder = SceneBuilder()
     private var built: Project?
@@ -119,7 +123,7 @@ final class GroundworkARView: ARView {
 
     func show(_ project: Project) {
         guard built != project else { return }
-        let skyKey = "\(project.env.time)|\(project.env.date)|\(project.env.realSun)|\(project.site.north)|\(project.site.lat ?? 0)"
+        let skyKey = "\(project.env.time)|\(project.env.date)|\(project.env.realSun)|\(project.env.sky)|\(project.env.importedSky?.id ?? "")|\(project.site.north)|\(project.site.lat ?? 0)"
         let design = builder.update(project)
         if design.parent == nil { world.addChild(design) }
         updateFog(project)
@@ -171,17 +175,56 @@ final class GroundworkARView: ARView {
 
     override var acceptsFirstResponder: Bool { true }
     private var dragButtonIsPan = false
+    private var mouseDraggedSincePress = false
     private var firstPerson: Bool { (camera?.mode ?? .orbit) != .orbit }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        mouseDraggedSincePress = false
         dragButtonIsPan = event.modifierFlags.contains(.option) || event.modifierFlags.contains(.shift)
     }
 
     override func mouseDragged(with event: NSEvent) {
+        mouseDraggedSincePress = true
         if firstPerson { camera?.look(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
         else if dragButtonIsPan { camera?.pan(dx: Float(event.deltaX), dy: Float(-event.deltaY)) }
         else { camera?.orbit(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard !mouseDraggedSincePress, !dragButtonIsPan, !firstPerson,
+              let onSelect, let design = world.children.first, let project = built else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let screen = isFlipped ? point : CGPoint(x: point.x, y: bounds.height - point.y)
+        guard let ray = ray(through: screen) else { return }
+
+        func rayDistance(_ bounds: BoundingBox) -> Float? {
+            var low: Float = 0, high: Float = .infinity
+            for axis in 0..<3 {
+                let dir = ray.direction[axis], origin = ray.origin[axis]
+                if abs(dir) < 1e-6 {
+                    if origin < bounds.min[axis] || origin > bounds.max[axis] { return nil }
+                    continue
+                }
+                let a = (bounds.min[axis] - origin) / dir, b = (bounds.max[axis] - origin) / dir
+                low = max(low, min(a, b))
+                high = min(high, max(a, b))
+                if high < low { return nil }
+            }
+            return low
+        }
+
+        let ids = Set(project.objects.filter { !$0.isHidden }.map(\.id))
+        var nearest: (String, Float)?
+        for group in design.children where group.name == "placed" || group.name == "world" {
+            for entity in group.children where ids.contains(entity.name) {
+                let bounds = entity.visualBounds(relativeTo: nil)
+                guard max(bounds.extents.x, bounds.extents.y, bounds.extents.z) > 0.01,
+                      let distance = rayDistance(bounds), distance < (nearest?.1 ?? .infinity) else { continue }
+                nearest = (entity.name, distance)
+            }
+        }
+        onSelect(nearest?.0)
     }
 
     override func rightMouseDragged(with event: NSEvent) {

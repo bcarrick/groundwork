@@ -93,12 +93,17 @@ extension SceneBuilder {
         return root
     }
 
+    func groundMaterial(_ project: Project, _ ref: MatRef) -> PhysicallyBasedMaterial {
+        material(ref, varied: project.env.groundVariation == true,
+                 snow: project.env.season == "winter" ? project.env.snowCover ?? 0 : 0)
+    }
+
     /// Ground beyond the terrain mesh, colored for the surroundings.
     func apronMaterial(_ p: Project) -> PhysicallyBasedMaterial {
         switch p.env.surroundings {
         case "desert": material(MatRef("sand-coarse"))
         case "ocean": material(MatRef("sand"))
-        default: material(p.terrain.material)
+        default: material(p.terrain.material, snow: p.env.season == "winter" ? p.env.snowCover ?? 0 : 0)
         }
     }
 }

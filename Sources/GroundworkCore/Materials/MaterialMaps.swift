@@ -41,6 +41,41 @@ public enum MaterialGenerator {
         return maps
     }
 
+    /// Native ground textures use a wider repeat with deterministic broad color variation and snow.
+    public static func groundMaps(for id: String, varied: Bool, snow: Double) -> MaterialMaps? {
+        let cover = max(0, min(10, Int((snow * 10).rounded())))
+        guard varied || cover > 0 else { return maps(for: id) }
+        guard let entry = MaterialSpecStore.shared.entry(id) else { return nil }
+        let vary = varied && ["grass", "mulch", "gravel", "soil", "sand"].contains(entry.def.category)
+        guard vary || cover > 0 else { return maps(for: id) }
+        let key = "\(id)|ground|\(vary)|\(cover)"
+        lock.lock()
+        if let cached = cache[key] { lock.unlock(); return cached }
+        lock.unlock()
+
+        let n = vary ? 1024 : 512
+        let size = entry.def.size * (vary ? 4 : 1)
+        let ctx = MaterialGen.Ctx(id: vary ? id + "-natural" : id, n: n, S: size)
+        let pixels = MaterialGen.run(ctx, entry.gen, entry.params)
+        let patches = MaterialGen.field(ctx, size / 3, 3, 0.48)
+        for i in 0..<(n * n) {
+            let variation = vary ? max(0.87, min(1.12, 1 + patches[i] * 0.07)) : 1
+            let threshold = 1 - 2 * Double(cover) / 10
+            let frost = cover == 0 ? 0 : cover == 10 ? 1 : MaterialGen.smoothstep(threshold - 0.15, threshold + 0.22, patches[i])
+            pixels.r[i] = pixels.r[i] * variation * (1 - frost) + 0.88 * frost
+            pixels.g[i] = pixels.g[i] * variation * (1 - frost) + 0.91 * frost
+            pixels.b[i] = pixels.b[i] * variation * (1 - frost) + 0.94 * frost
+            pixels.h[i] *= 1 - frost * 0.68
+        }
+        let maps = MaterialMaps(albedo: MaterialImage.color(pixels), normal: entry.normal ? MaterialImage.normal(pixels, bump: entry.bump) : nil,
+                                roughness: pixels.rough.map { MaterialImage.gray($0, n) }, tileSize: size,
+                                baseRoughness: cover > 0 ? max(0.9, entry.def.roughness) : entry.def.roughness)
+        lock.lock()
+        cache[key] = maps
+        lock.unlock()
+        return maps
+    }
+
     /// Ids of every material that has generator parameters, in catalog order.
     public static var materialIDs: [String] { MaterialSpecStore.shared.ids }
 

@@ -15,6 +15,9 @@ final class SceneBuilder {
     private(set) var lighting = LightingState()
     var skyCache: [String: EnvironmentResource] = [:]
     private var environment: EnvironmentResource?
+    private var materialAssets: [String: ImportedMaterial] = [:]
+    private var modelAssets: [String: ImportedModel] = [:]
+    private var modelTemplates: [String: Entity] = [:]
 
     // Incremental updates for the live view.
     private struct WorldKey: Equatable {
@@ -23,6 +26,8 @@ final class SceneBuilder {
         var background: BackgroundImage?
         var env: ProjectEnvironment
         var customMaterials: JSONValue
+        var materials: [String: ImportedMaterial]?
+        var models: [String: ImportedModel]?
         var objects: [DesignObject]
     }
     private struct Placed {
@@ -67,7 +72,7 @@ final class SceneBuilder {
 
     /// Shared textures per material id (albedo, normal, roughness), reused across scenes and renders.
     private static var textures: [String: (TextureResource, TextureResource?, TextureResource?, Double, Double)] = [:]
-    private static let repeatSampler: MaterialParameters.Texture.Sampler = {
+    static let repeatSampler: MaterialParameters.Texture.Sampler = {
         let d = MTLSamplerDescriptor()
         d.sAddressMode = .repeat
         d.tAddressMode = .repeat
@@ -78,25 +83,60 @@ final class SceneBuilder {
         return .init(d)
     }()
 
-    private static func textureSet(_ id: String) -> (TextureResource, TextureResource?, TextureResource?, Double, Double)? {
-        if let t = textures[id] { return t }
-        guard let maps = MaterialGenerator.maps(for: id, size: 512) else { return nil }
+    private static func textureSet(_ id: String, varied: Bool = false, snow: Double = 0) -> (TextureResource, TextureResource?, TextureResource?, Double, Double)? {
+        let key = varied || snow > 0 ? "\(id)|ground|\(varied)|\(snow)" : id
+        if let t = textures[key] { return t }
+        guard let maps = MaterialGenerator.groundMaps(for: id, varied: varied, snow: snow) else { return nil }
         func tex(_ img: CGImage?, _ semantic: TextureResource.Semantic) -> TextureResource? {
             guard let img else { return nil }
             return try? TextureResource.generate(from: img, options: .init(semantic: semantic, mipmapsMode: .allocateAndGenerateAll))
         }
         guard let albedo = tex(maps.albedo, .color) else { return nil }
         let set = (albedo, tex(maps.normal, .normal), tex(maps.roughness, .raw), maps.tileSize, maps.baseRoughness)
-        textures[id] = set
+        textures[key] = set
         return set
     }
 
+    private func setAssets(_ project: Project) {
+        let mat = project.importedMaterials ?? [:]
+        let models = project.importedModels ?? [:]
+        if mat != materialAssets {
+            materialAssets = mat
+            materialCache.removeAll()
+        }
+        if models != modelAssets {
+            modelAssets = models
+            modelTemplates.removeAll()
+        }
+    }
+
+    private func importedMaterial(_ asset: ImportedMaterial, ref: MatRef) -> PhysicallyBasedMaterial? {
+        func texture(_ data: Data?, _ semantic: TextureResource.Semantic) -> MaterialParameters.Texture? {
+            guard let data, let image = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let resource = try? TextureResource(image: image, options: .init(semantic: semantic, mipmapsMode: .allocateAndGenerateAll)) else { return nil }
+            return .init(resource, sampler: Self.repeatSampler)
+        }
+        guard let albedo = texture(asset.albedo, .color) else { return nil }
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: ref.tint.map { NSColor(hex: $0) } ?? .white, texture: albedo)
+        m.roughness = .init(floatLiteral: 0.78)
+        if let normal = texture(asset.normal, .normal) { m.normal = .init(texture: normal) }
+        if let roughness = texture(asset.roughness, .raw) { m.roughness = .init(scale: 1, texture: roughness) }
+        let tile = Float(max(0.01, asset.tileSize * (ref.scale ?? 1)))
+        m.textureCoordinateTransform = .init(offset: .zero, scale: SIMD2(1 / tile, 1 / tile), rotation: Float((ref.rot ?? 0) * .pi / 180))
+        return m
+    }
+
     /// A catalog material with its procedural textures, tint, rotation and scale.
-    func material(_ ref: MatRef) -> PhysicallyBasedMaterial {
-        let key = "ref|\(ref.id)|\(ref.tint ?? "")|\(ref.rot ?? 0)|\(ref.scale ?? 1)"
+    func material(_ ref: MatRef, varied: Bool = false, snow: Double = 0) -> PhysicallyBasedMaterial {
+        let key = "ref|\(ref.id)|\(ref.tint ?? "")|\(ref.rot ?? 0)|\(ref.scale ?? 1)|\(varied)|\(snow)"
         if let m = materialCache[key] { return m }
+        if let asset = materialAssets[ref.id], let m = importedMaterial(asset, ref: ref) {
+            materialCache[key] = m
+            return m
+        }
         let def = Catalog.shared.material(ref.id)
-        guard let t = Self.textureSet(ref.id) else {
+        guard let t = Self.textureSet(ref.id, varied: varied, snow: snow) else {
             return material(Catalog.shared.color(of: ref), roughness: Float(def?.roughness ?? 0.85))
         }
         var m = PhysicallyBasedMaterial()
@@ -122,6 +162,7 @@ final class SceneBuilder {
     func build(_ project: Project) -> Entity {
         let root = Entity()
         root.name = "design"
+        setAssets(project)
         site = SiteModel(project)
         lighting = LightingState(project)
         PlantModels.season = project.env.season
@@ -208,7 +249,7 @@ final class SceneBuilder {
             root.addChild(livePlacedGroup)
         }
         let key = WorldKey(site: project.site, terrain: project.terrain, background: project.background, env: project.env.sceneKey,
-                           customMaterials: project.customMaterials,
+                           customMaterials: project.customMaterials, materials: project.importedMaterials, models: project.importedModels,
                            objects: project.objects.filter { !Self.isPlaced($0) && Self.isDrawn($0) })
         let tk = Date()
         let worldChanged = key != liveWorld
@@ -216,11 +257,12 @@ final class SceneBuilder {
         // objects that changed (nil means all).
         let reseat: [Rect2]? = worldChanged ? liveWorld.flatMap { Self.changedAreas(from: $0, to: key) } : []
         Self.debugTimes["compare", default: 0] += Date().timeIntervalSince(tk)
+        setAssets(project)
         site = SiteModel(project)
         lighting = LightingState(project)
         if worldChanged {
             // Plants follow the season; fixtures and fire follow the time and light settings.
-            if liveWorld?.env != project.env.sceneKey || liveWorld?.customMaterials != project.customMaterials {
+            if liveWorld?.env != key.env || liveWorld?.customMaterials != key.customMaterials || liveWorld?.materials != key.materials || liveWorld?.models != key.models {
                 livePlaced.removeAll()
                 livePlacedGroup.children.removeAll()
             }
@@ -283,7 +325,7 @@ final class SceneBuilder {
     }
 
     /// The background image (aerial photo or plot plan) draped over the terrain.
-    private func backgroundDrape(_ bg: BackgroundImage, terrain t: TerrainField) -> Entity? {
+    private func backgroundDrape(_ bg: BackgroundImage, terrain t: TerrainField, cutouts: WaterCutouts) -> Entity? {
         guard let data = bg.imageData, let img = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let tex = try? TextureResource.generate(from: img, options: .init(semantic: .color, mipmapsMode: .allocateAndGenerateAll)) else { return nil }
         let w = Double(img.width) * bg.scale, h = Double(img.height) * bg.scale
@@ -314,7 +356,13 @@ final class SceneBuilder {
                 let (u0, v0) = uv(t.xAt(i), t.yAt(j)), (u1, v1) = uv(t.xAt(i + 1), t.yAt(j + 1))
                 guard min(u0, u1) >= 0, max(u0, u1) <= 1, min(v0, v1) >= 0, max(v0, v1) <= 1 else { continue }
                 let a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i + 1, j + 1), d = vertex(i, j + 1)
-                m.indices += [a, b, c, a, c, d]
+                let bounds = Rect2(minX: t.xAt(i), minY: t.yAt(j), maxX: t.xAt(i + 1), maxY: t.yAt(j + 1))
+                let cuts = cutouts.rings(over: bounds)
+                if cuts.isEmpty { m.indices += [a, b, c, a, c, d] }
+                else {
+                    cutouts.appendTriangle(a, b, c, cuts: cuts, to: &m)
+                    cutouts.appendTriangle(a, c, d, cuts: cuts, to: &m)
+                }
             }
         }
         guard let mesh = m.resource() else { return nil }
@@ -353,20 +401,24 @@ final class SceneBuilder {
         let root = Entity()
         var t0 = Date()
         func mark(_ k: String) { Self.debugTimes["ground." + k, default: 0] += Date().timeIntervalSince(t0); t0 = Date() }
-        let mat = material(p.terrain.material)
-        if let mesh = Mesh.terrain(site.terrain) {
+        let mat = groundMaterial(p, p.terrain.material)
+        let cutouts = WaterCutouts(p)
+        let groundType = Catalog.shared.material(p.terrain.material.id)?.category ?? ""
+        let variedUV = p.env.groundVariation == true && ["grass", "mulch", "gravel", "soil", "sand"].contains(groundType)
+        if let mesh = Mesh.terrain(site.terrain, cutouts: cutouts, variedUV: variedUV) {
             let e = ModelEntity(mesh: mesh, materials: [mat])
+            e.name = "Groundwork terrain"
             e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
             root.addChild(e)
         }
         mark("terrain mesh")
         let t = site.terrain
-        if let bg = p.background, bg.visible, bg.show3d, let drape = backgroundDrape(bg, terrain: t) { root.addChild(drape) }
+        if let bg = p.background, bg.visible, bg.show3d, let drape = backgroundDrape(bg, terrain: t, cutouts: cutouts) { root.addChild(drape) }
         // Painted ground cover, draped just above the terrain.
         for (i, region) in TerrainEdit.paintRegions(p).enumerated() {
             let lift = 0.008 + 0.002 * Double(i)
-            if let m = Mesh.slab(Polygon.group(region.rings), top: { t.heightAt($0, $1) + lift }, bottom: nil, maxEdge: 0.6) {
-                let e = ModelEntity(mesh: m, materials: [material(MatRef(region.material))])
+            if let m = Mesh.slab(Polygon.group(region.rings).flatMap(cutouts.subtract), top: { t.heightAt($0, $1) + lift }, bottom: nil, maxEdge: 0.6) {
+                let e = ModelEntity(mesh: m, materials: [groundMaterial(p, MatRef(region.material))])
                 e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
                 root.addChild(e)
             }
@@ -375,9 +427,17 @@ final class SceneBuilder {
         // A wide flat apron to the horizon, just under the terrain's lowest edge.
         let s = p.site
         let (mn, _) = site.terrain.minMax()
-        let apron = ModelEntity(mesh: Mesh.box(SIMD3(Float(s.width + 600), 0.1, Float(s.depth + 600))), materials: [apronMaterial(p)])
+        let apron: ModelEntity
+        if !cutouts.isEmpty {
+            let perimeter = PathOps.rect(s.x - 300, s.y - 300, s.x + s.width + 300, s.y + s.depth + 300).map(\.vec)
+            let siteRing = PathOps.rect(s.x, s.y, s.x + s.width, s.y + s.depth).map(\.vec)
+            let ring = Mesh.shape(perimeter, holes: [siteRing])
+            apron = ModelEntity(mesh: Mesh.slab([ring], top: { _, _ in mn - 0.07 }, bottom: nil) ?? .generatePlane(width: 1, depth: 1), materials: [apronMaterial(p)])
+        } else {
+            apron = ModelEntity(mesh: Mesh.box(SIMD3(Float(s.width + 600), 0.1, Float(s.depth + 600))), materials: [apronMaterial(p)])
+            apron.position = SIMD3(Float(s.x + s.width / 2), Float(mn - 0.12), Float(-(s.y + s.depth / 2)))
+        }
         apron.name = "apron"
-        apron.position = SIMD3(Float(s.x + s.width / 2), Float(mn - 0.12), Float(-(s.y + s.depth / 2)))
         apron.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
         root.addChild(apron)
         mark("apron")
@@ -398,7 +458,7 @@ final class SceneBuilder {
     private func entity(for o: DesignObject, project: Project) -> Entity? {
         switch o {
         case .house(let h): house(h)
-        case .hardscape(let h): hardscapeSlab(h)
+        case .hardscape(let h): h.water.map { waterBasin(h, water: $0) } ?? hardscapeSlab(h)
         case .deck(let d): deckFull(d, stairsAndRailing: deck(d))
         case .planter(let p): planterSlab(p)
         case .custom(let c): custom(c)
@@ -406,8 +466,9 @@ final class SceneBuilder {
         case .wall(let w): wall(w)
         case .stairs(let s): stairs(s)
         case .kitchen(let k): kitchen(k)
-        case .plant(let p): plant(p)
+        case .plant(let p): plant(p, scale: project.plantScale(p))
         case .item(let i): item(i)
+        case .other("stringLights", let raw): stringLights(raw)
         default: nil
         }
     }
@@ -432,10 +493,13 @@ final class SceneBuilder {
             }
         } else {
             if let m = Mesh.prism(outline, bottom: -0.6, top: h.floorHeight) { e.addChild(model(m, material(h.foundation))) }
-            if let m = Mesh.prism(outline, bottom: h.floorHeight, top: top) { e.addChild(model(m, material(h.wall))) }
+            if let m = facadeWalls(h, outline: outline, top: top) { e.addChild(model(m, material(h.wall))) }
         }
         addRoof(h, top: top, to: e)
-        if !h.roofOnly { addOpenings(h, to: e) }
+        if !h.roofOnly {
+            addFacadeTrim(h, to: e)
+            addOpenings(h, to: e)
+        }
         return e
     }
 
@@ -606,11 +670,13 @@ final class SceneBuilder {
         return e
     }
 
-    private func plant(_ p: PlantObj) -> Entity {
+    private func plant(_ p: PlantObj, scale: Double) -> Entity {
         // Procedural model (Plants/PlantModels.swift), shared geometry per species and seed variant.
         let seed = p.seed.isFinite ? Int(truncatingIfNeeded: Int64(abs(p.seed).truncatingRemainder(dividingBy: 1e9))) : 0
-        let e = PlantModels.entity(species: p.species, seed: seed, scale: p.scale, season: PlantModels.season,
+        let e = PlantModels.entity(species: p.species, seed: seed, scale: scale, season: PlantModels.season,
                                    quality: PlantModels.quality, tint: p.tint)
+        let crown = Float(max(0.1, min(4, p.crownScale ?? 1)))
+        e.scale *= SIMD3(crown, 1, crown)
         e.position = SIMD3(Float(p.x), Float(p.elevation), Float(-p.y))
         e.orientation = simd_quatf(angle: Float(p.rotation), axis: [0, 1, 0])
         return e
@@ -623,7 +689,16 @@ final class SceneBuilder {
         let glow: String? = lighting.lightsOn && i.light?.on != false
             ? (i.light?.color ?? def?.light?.objectValue?["color"]?.stringValue ?? "#ffd8a8") : nil
         let e = Entity()
-        e.addChild(ItemModels.entity(item: i.item, colors: i.colors, scale: i.scale, glow: glow))
+        if let id = i.modelAsset, let model = importedModel(id) {
+            let bounds = model.visualBounds(relativeTo: nil)
+            model.position -= [bounds.center.x, bounds.min.y, bounds.center.z]
+            let group = Entity()
+            group.scale = SIMD3(repeating: Float(max(0.01, i.scale)))
+            group.addChild(model)
+            e.addChild(group)
+        } else {
+            e.addChild(ItemModels.entity(item: i.item, colors: i.colors, scale: i.scale, glow: glow))
+        }
         e.position = SIMD3(Float(i.x), Float(i.elevation), Float(-i.y))
         e.orientation = simd_quatf(angle: Float(i.rotation), axis: [0, 1, 0])
         if lighting.fireOn, let f = def?.fire?.objectValue {
@@ -657,6 +732,21 @@ final class SceneBuilder {
     }
 
     /// Positions an entity whose local x axis should run from a to b (plan).
+    private func importedModel(_ id: String) -> Entity? {
+        if let cached = modelTemplates[id] { return cached.clone(recursive: true) }
+        guard let data = modelAssets[id]?.usdz else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let file = folder.appendingPathComponent("model.usdz")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file)
+            let entity = try Entity.load(contentsOf: file)
+            modelTemplates[id] = entity
+            return entity.clone(recursive: true)
+        } catch { return nil }
+    }
+
     func place(_ e: Entity, _ a: Vec2, _ b: Vec2, y: Double) {
         e.position = SIMD3(Float((a.x + b.x) / 2), Float(y), Float(-(a.y + b.y) / 2))
         e.orientation = simd_quatf(angle: Float(atan2(b.y - a.y, b.x - a.x)), axis: [0, 1, 0])
@@ -691,12 +781,12 @@ final class SceneBuilder {
 
 extension ProjectEnvironment {
     /// The settings that change what the scene builder makes. Fog is a post-process in the
-    /// live view, and the sky type and exposure aren't drawn, so they don't trigger rebuilds.
+    /// live view. Fog and exposure do not affect scene geometry.
     var sceneKey: ProjectEnvironment {
         var e = self
         e.fog = 0
         e.exposure = 1
-        e.sky = ""
+        e.importedSky = nil
         return e
     }
 }

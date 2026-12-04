@@ -47,10 +47,10 @@ extension DesignObject {
         if let pts = points { return Rect2(PathMath.tessellate(pts, closed: isClosed)) }
         switch self {
         case .plant(let p):
-            let r = (Catalog.shared.plant(p.species)?.spread ?? 1) * p.scale / 2
+            let r = (Catalog.shared.plant(p.species)?.spread ?? 1) * p.scale * (p.crownScale ?? 1) / 2
             return Rect2(minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r)
         case .item(let i):
-            let s = Catalog.shared.item(i.item)?.size ?? [0.6, 0.6, 0.6]
+            let s = i.footprintSize
             let r = max(s[0], s[1]) * i.scale / 2
             return Rect2(minX: i.x - r, minY: i.y - r, maxX: i.x + r, maxY: i.y + r)
         case .stairs(let s):
@@ -98,5 +98,12 @@ extension DesignObject {
         case .terrainPoint(var o): (o.x, o.y) = rv(o.x, o.y); return .terrainPoint(o)
         case .other: return self
         }
+    }
+}
+
+extension ItemObj {
+    public var footprintSize: [Double] {
+        if let modelSize, modelSize.count == 3 { return [modelSize[0], modelSize[2], modelSize[1]] }
+        return Catalog.shared.item(item)?.size ?? [0.6, 0.6, 0.6]
     }
 }

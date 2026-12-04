@@ -128,7 +128,7 @@ public final class SiteModel: @unchecked Sendable {
     static func affectsTerrain(_ o: DesignObject) -> Bool {
         switch o {
         case .wall(let w): w.kind == .retaining && w.retain.backfill
-        case .hardscape(let h): !h.followTerrain
+        case .hardscape(let h): h.water == nil && !h.followTerrain
         case .planter(let p): p.height < 0 || !p.followTerrain
         case .house, .deck: true
         default: false

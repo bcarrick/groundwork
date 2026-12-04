@@ -164,6 +164,13 @@ final class OrbitCamera {
     func frame(_ p: Project, force: Bool = false, animated: Bool = false) {
         guard force || framedProject != p.id else { return }
         framedProject = p.id
+        if !force, let id = p.initialCameraID, let camera = p.savedCameras.first(where: { $0.id == id }),
+           camera.position.count == 3, camera.target.count == 3 {
+            overviewPose = nil
+            mode = .orbit
+            set(eye: SIMD3(camera.position.map(Float.init)), target: SIMD3(camera.target.map(Float.init)), fov: Float(camera.fov))
+            return
+        }
         let animateOverview = animated && mode == .orbit
         mode = .orbit
         var cam = Renderers.Camera.overview(p)

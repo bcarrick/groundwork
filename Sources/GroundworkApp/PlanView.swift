@@ -173,6 +173,17 @@ final class PlanCanvas: NSView {
         return path
     }
 
+    private func planMaterial(_ ref: MatRef) -> NSColor {
+        if let asset = project.importedMaterials?[ref.id] { return NSColor(hex: ref.tint ?? asset.swatch) }
+        return Palette.material(ref)
+    }
+
+    var planAppearance: PlanAppearance { project.planAppearance ?? .color }
+
+    func planInk(_ color: NSColor) -> NSColor {
+        planAppearance == .drafting && color.alphaComponent > 0.01 ? NSColor(white: 0.18, alpha: color.alphaComponent) : color
+    }
+
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
@@ -187,7 +198,7 @@ final class PlanCanvas: NSView {
             drawSiteAndGrid(ctx)
             drawBackground(ctx)
         }
-        drawPaint(ctx)
+        if planAppearance != .drafting { drawPaint(ctx) }
         drawContours(ctx)
 
         let moving: (String, Double, Double)? = {
@@ -199,7 +210,7 @@ final class PlanCanvas: NSView {
             if let m = moving, m.0 == obj.id { o = obj.translated(dx: m.1, dy: m.2) }
             o = pathPreview(o)
             draw(o, ctx)
-            if o.id == selection { drawSelection(o, ctx) }
+            if o.id == selection, project.isVisible(o) { drawSelection(o, ctx) }
         }
         drawMarkup(ctx)
         if printMode {
@@ -214,7 +225,7 @@ final class PlanCanvas: NSView {
     private func drawSiteAndGrid(_ ctx: CGContext) {
         let s = project.site
         let site = CGRect(origin: toView(Vec2(s.x, s.y)), size: CGSize(width: CGFloat(s.width) * scale, height: CGFloat(s.depth) * scale))
-        ctx.setFillColor((showsWorkspaceGuides ? Self.draftingPaper : Palette.siteFill).cgColor)
+        ctx.setFillColor((planAppearance == .drafting ? NSColor.white : showsWorkspaceGuides ? Self.draftingPaper : Palette.siteFill).cgColor)
         ctx.fill(site)
         // Grid: 1 ft / 10 ft (imperial) or 1 m / 5 m (metric).
         let minor = project.units == .imperial ? FT : 1.0
@@ -280,6 +291,7 @@ final class PlanCanvas: NSView {
     }
 
     private func drawBackground(_ ctx: CGContext) {
+        guard planAppearance != .drafting else { return }
         guard let bg = project.background, bg.visible else { return }
         let key = String(bg.image.count) + String(bg.image.prefix(64)) + String(bg.image.suffix(64))
         if key != backgroundKey {
@@ -303,7 +315,7 @@ final class PlanCanvas: NSView {
             let path = CGMutablePath()
             for ring in region.rings { path.addPath(cgPath(ring, closed: true)) }
             ctx.addPath(path)
-            ctx.setFillColor(Palette.material(MatRef(region.material)).withAlphaComponent(0.92).cgColor)
+            ctx.setFillColor(planMaterial(MatRef(region.material)).withAlphaComponent(0.92).cgColor)
             ctx.fillPath(using: .winding)
         }
     }
@@ -334,16 +346,18 @@ final class PlanCanvas: NSView {
         case .plant: 10
         case .propertyLine: 11
         case .label: 12
+        case .other("stringLights", _): 9
         case .other: -1
         }
     }
 
     private func fillStroke(_ ctx: CGContext, _ path: CGPath, fill: NSColor, stroke: NSColor? = nil, width: CGFloat = 1) {
         ctx.addPath(path)
-        ctx.setFillColor(fill.cgColor)
+        let wash = planAppearance == .colorWash ? fill.mixed(with: .white, 0.48).withAlphaComponent(fill.alphaComponent) : fill
+        ctx.setFillColor((planAppearance == .drafting ? NSColor.white.withAlphaComponent(fill.alphaComponent) : wash).cgColor)
         ctx.fillPath()
         ctx.addPath(path)
-        ctx.setStrokeColor((stroke ?? fill.mixed(with: .black, 0.4)).cgColor)
+        ctx.setStrokeColor(planInk(stroke ?? fill.mixed(with: .black, 0.4)).cgColor)
         ctx.setLineWidth(width)
         ctx.strokePath()
     }
@@ -352,32 +366,45 @@ final class PlanCanvas: NSView {
         switch o {
         case .house(let h):
             let pts = PathMath.tessellate(h.points, closed: true)
-            fillStroke(ctx, cgPath(pts, closed: true), fill: Palette.material(h.roofMat).mixed(with: .white, 0.15), width: 1.5)
+            fillStroke(ctx, cgPath(pts, closed: true), fill: planMaterial(h.roofMat).mixed(with: .white, 0.15), width: 1.5)
             // Roof hint: lines from corners to the centroid.
             if h.roof.style == .hip, pts.count <= 8 {
                 let c = toView(Polygon.centroid(pts))
-                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.35).cgColor)
+                ctx.setStrokeColor((planAppearance == .drafting ? NSColor.gray : NSColor.white.withAlphaComponent(0.35)).cgColor)
                 ctx.setLineWidth(0.8)
                 for p in pts { ctx.move(to: toView(p)); ctx.addLine(to: c) }
                 ctx.strokePath()
             }
+        case .hardscape(let h) where h.water != nil:
+            let ring = PathMath.tessellate(h.points, closed: true)
+            let path = cgPath(ring, closed: true)
+            let water = NSColor(hex: h.water?.color ?? "#318fae")
+            fillStroke(ctx, path, fill: water.withAlphaComponent(0.55), stroke: water, width: 1.4)
+            if h.coping.enabled {
+                for inner in Offset.polygon(Mesh.ccw(ring), by: -h.coping.width) {
+                    ctx.addPath(cgPath(inner, closed: true))
+                    ctx.setStrokeColor(planInk(water).cgColor)
+                    ctx.setLineWidth(0.7)
+                    ctx.strokePath()
+                }
+            }
         case .hardscape(let h):
-            fillStroke(ctx, cgPath(PathMath.tessellate(h.points, closed: true), closed: true), fill: Palette.material(h.surface))
+            fillStroke(ctx, cgPath(PathMath.tessellate(h.points, closed: true), closed: true), fill: planMaterial(h.surface))
         case .deck(let d):
             let pts = PathMath.tessellate(d.points, closed: true)
             let path = cgPath(pts, closed: true)
-            fillStroke(ctx, path, fill: Palette.material(d.boards.material))
+            fillStroke(ctx, path, fill: planMaterial(d.boards.material))
             drawHatch(ctx, clip: path, pts: pts, spacing: d.boards.width + d.boards.gap, angle: d.boards.angle, color: NSColor.black.withAlphaComponent(0.12))
         case .planter(let p):
             let pts = PathMath.tessellate(p.points, closed: true)
-            fillStroke(ctx, cgPath(pts, closed: true), fill: Palette.material(p.wall))
-            fillStroke(ctx, cgPath(inset(pts, by: p.wallThickness), closed: true), fill: Palette.material(p.fill), stroke: .clear)
+            fillStroke(ctx, cgPath(pts, closed: true), fill: planMaterial(p.wall))
+            fillStroke(ctx, cgPath(inset(pts, by: p.wallThickness), closed: true), fill: planMaterial(p.fill), stroke: .clear)
         case .custom(let c):
-            fillStroke(ctx, cgPath(PathMath.tessellate(c.points, closed: true), closed: true), fill: Palette.material(c.material))
+            fillStroke(ctx, cgPath(PathMath.tessellate(c.points, closed: true), closed: true), fill: planMaterial(c.material))
         case .pergola(let g):
             let pts = PathMath.tessellate(g.points, closed: true)
             let path = cgPath(pts, closed: true)
-            let wood = Palette.material(g.material)
+            let wood = planMaterial(g.material)
             fillStroke(ctx, path, fill: wood.withAlphaComponent(0.18), stroke: wood.mixed(with: .black, 0.3), width: 2)
             drawHatch(ctx, clip: path, pts: pts, spacing: g.rafters.spacing, angle: g.angle + 90, color: wood.mixed(with: .black, 0.2).withAlphaComponent(0.8))
         case .wall(let w):
@@ -385,32 +412,60 @@ final class PlanCanvas: NSView {
             let color: NSColor = switch w.kind {
             case .fence, .railing: NSColor(hex: w.fence.color)
             case .hedge: NSColor(srgbRed: 0.18, green: 0.36, blue: 0.16, alpha: 1)
-            default: Palette.material(w.material)
+            default: planMaterial(w.material)
             }
             ctx.addPath(cgPath(pts, closed: w.closed))
-            ctx.setStrokeColor(color.mixed(with: .black, 0.35).cgColor)
+            ctx.setStrokeColor(planInk(color.mixed(with: .black, 0.35)).cgColor)
             ctx.setLineWidth(max(2, CGFloat(w.thickness) * scale + 1.5))
             ctx.setLineJoin(.miter)
             ctx.strokePath()
             ctx.addPath(cgPath(pts, closed: w.closed))
-            ctx.setStrokeColor(color.cgColor)
+            ctx.setStrokeColor((planAppearance == .drafting ? NSColor.white : color).cgColor)
             ctx.setLineWidth(max(1, CGFloat(w.thickness) * scale))
             ctx.strokePath()
         case .kitchen(let k):
-            for quad in kitchenQuads(k) { fillStroke(ctx, cgPath(quad, closed: true), fill: Palette.material(k.counter)) }
+            for quad in kitchenQuads(k) { fillStroke(ctx, cgPath(quad, closed: true), fill: planMaterial(k.counter)) }
         case .stairs(let s):
-            for quad in stairQuads(s) { fillStroke(ctx, cgPath(quad, closed: true), fill: Palette.material(s.material)) }
+            for quad in stairQuads(s) { fillStroke(ctx, cgPath(quad, closed: true), fill: planMaterial(s.material)) }
         case .plant(let p):
             let (r, color) = plantLook(p)
             let c = toView(Vec2(p.x, p.y))
             let rect = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
-            ctx.setFillColor(color.withAlphaComponent(0.88).cgColor)
-            ctx.fillEllipse(in: rect)
-            ctx.setStrokeColor(color.mixed(with: .black, 0.45).cgColor)
-            ctx.setLineWidth(1)
-            ctx.strokeEllipse(in: rect)
+            if planAppearance == .color {
+                ctx.setFillColor(color.withAlphaComponent(0.88).cgColor)
+                ctx.fillEllipse(in: rect)
+                ctx.setStrokeColor(color.mixed(with: .black, 0.45).cgColor)
+                ctx.setLineWidth(1)
+                ctx.strokeEllipse(in: rect)
+            } else {
+                let seed = abs(p.seed.truncatingRemainder(dividingBy: 360)) * .pi / 180
+                let canopy = CGMutablePath()
+                let symbol = p.symbol ?? Catalog.shared.plant(p.species)?.symbol ?? ""
+                let waves = symbol.contains("star") || symbol.contains("frond") ? 7.0 : 11.0
+                for i in 0...64 {
+                    let angle = Double(i) * 2 * .pi / 64
+                    let edge = r * (0.91 + 0.06 * sin(angle * waves + seed) + 0.035 * cos(angle * 5 - seed))
+                    let point = CGPoint(x: c.x + cos(angle) * edge, y: c.y + sin(angle) * edge)
+                    if i == 0 { canopy.move(to: point) } else { canopy.addLine(to: point) }
+                }
+                canopy.closeSubpath()
+                if planAppearance == .colorWash {
+                    ctx.saveGState()
+                    ctx.addPath(canopy)
+                    ctx.clip()
+                    let colors = [color.mixed(with: .white, 0.48).cgColor, color.withAlphaComponent(0.32).cgColor] as CFArray
+                    if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1]) {
+                        ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [.drawsAfterEndLocation])
+                    }
+                    ctx.restoreGState()
+                }
+                ctx.addPath(canopy)
+                ctx.setStrokeColor(planInk(color.mixed(with: .black, 0.45)).cgColor)
+                ctx.setLineWidth(1)
+                ctx.strokePath()
+            }
             if r > 6 {
-                ctx.setFillColor(color.mixed(with: .black, 0.5).cgColor)
+                ctx.setFillColor(planInk(color.mixed(with: .black, 0.5)).cgColor)
                 ctx.fillEllipse(in: CGRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3))
             }
         case .item(let i):
@@ -443,6 +498,14 @@ final class PlanCanvas: NSView {
             let s = NSAttributedString(string: l.text, attributes: attrs)
             let c = toView(Vec2(l.x, l.y))
             s.draw(at: CGPoint(x: c.x - s.size().width / 2, y: c.y - s.size().height / 2))
+        case .other("stringLights", let raw):
+            let points = Markup.points(raw)
+            ctx.addPath(cgPath(points, closed: false))
+            ctx.setStrokeColor(planInk(NSColor(hex: "#946a39")).cgColor)
+            ctx.setLineDash(phase: 0, lengths: [3, 4])
+            ctx.setLineWidth(1.8)
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
         case .other:
             break
         }
@@ -457,7 +520,7 @@ final class PlanCanvas: NSView {
         let d = Vec2(cos(a), sin(a)), n = Vec2(-sin(a), cos(a))
         let c = box.center
         let r = hypot(box.width, box.height) / 2 + spacing
-        ctx.setStrokeColor(color.cgColor)
+        ctx.setStrokeColor(planInk(color).cgColor)
         ctx.setLineWidth(0.7)
         var t = -r
         while t <= r {
@@ -603,7 +666,7 @@ final class PlanCanvas: NSView {
 
     func plantLook(_ p: PlantObj) -> (CGFloat, NSColor) {
         let def = Catalog.shared.plant(p.species)
-        let spread = (def?.spread ?? 1.5) * p.scale
+        let spread = (def?.spread ?? 1.5) * project.plantScale(p) * (p.crownScale ?? 1)
         return (max(3, CGFloat(spread / 2) * scale), NSColor(hex: p.tint ?? def?.foliage ?? "#4c7535"))
     }
 
@@ -648,7 +711,7 @@ final class PlanCanvas: NSView {
 
     private func hitTest(_ p: Vec2) -> String? {
         let tol = Double(6 / scale)
-        for o in project.objects.sorted(by: { drawOrder($0) > drawOrder($1) }) where !o.isHidden {
+        for o in project.objects.sorted(by: { drawOrder($0) > drawOrder($1) }) where project.isVisible(o) {
             switch o {
             case .plant(let pl):
                 let (r, _) = plantLook(pl)
@@ -669,11 +732,11 @@ final class PlanCanvas: NSView {
             case .propertyLine, .terrainLine:
                 if let pts = o.points, Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol { return o.id }
             case .other(let type, let raw):
-                guard type == "markup" || type == "section" else { continue }
+                guard ["markup", "section", "stringLights"].contains(type) else { continue }
                 let pts = Markup.points(raw)
                 guard !pts.isEmpty else { continue }
                 let kind = raw["kind"]?.stringValue
-                if kind == "text" || kind == "symbol" {
+                if MarkupKind(rawValue: kind ?? "")?.isPoint == true {
                     if hypot(p.x - pts[0].x, p.y - pts[0].y) < max(tol * 3, (raw["fontSize"]?.doubleValue ?? 0.3) * 2) { return o.id }
                 } else if (kind == "rect" || kind == "cloud"), pts.count >= 2, let r = Rect2(pts) {
                     let ring = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)]
@@ -697,12 +760,20 @@ final class PlanCanvas: NSView {
         let vp = convert(event.locationInWindow, from: nil)
         let p = toPlan(vp)
         switch tool {
+        case .arc(let id, let edge):
+            if let obj = project.object(id: id), !project.isLocked(obj), let points = obj.points, points.indices.contains(edge),
+               let bulge = PathMath.arcBulge(from: points[edge].vec, through: p, to: points[(edge + 1) % points.count].vec) {
+                edit?("Create Three-Point Arc") { pr in if let i = pr.index(of: id) { pr.objects[i] = PathEdit.setBulge(pr.objects[i], edge: edge, bulge) } }
+            } else { NSSound.beep() }
+            model?.tool = .select
+        case .stringLights:
+            if event.clickCount >= 2 { finishStringLights() } else { wallPoints.append(snap(p)) }
         case .select:
             if let handled = pathHandleDown(event, vp: vp, p: p), handled { break }
             if let id = hitTest(p) {
                 model?.selection = id
                 let locked: Bool = {
-                    if case .other(let t, _) = project.object(id: id) { return t != "markup" && t != "section" }
+                    if let object = project.object(id: id) { return project.isLocked(object) }
                     return false
                 }()
                 drag = locked ? .none : .move(id: id, start: p, current: p)
@@ -754,11 +825,12 @@ final class PlanCanvas: NSView {
                     edit?("Calibrate Background") { $0.background?.rescale(by: real / measured, about: a) }
                 }
             }
-                case .markup(let k) where k.isPolyline:
+        case .markup(let k) where k.isPolyline:
             let s = snap(p)
             if event.clickCount >= 2 { finishMarkupLine(k) } else { wallPoints.append(s) }
-        case .markup(let k) where k == .text || k == .symbol:
-            let obj = Markup.make(k, layer: k == .text ? "text" : "notes", points: [p], text: k == .text ? "NOTE" : "●", fontSize: 0.3)
+        case .markup(let k) where k.isPoint:
+            let layer = k == .sprinkler || k == .irrigationValve ? "irr" : k == .text ? "text" : "notes"
+            let obj = Markup.make(k, layer: layer, points: [p], text: k == .text ? "NOTE" : nil, fontSize: 0.3)
             edit?("Add \(k.label)") { $0.objects.append(obj) }
             model?.selection = obj.id
             model?.tool = .select
@@ -770,7 +842,13 @@ final class PlanCanvas: NSView {
             edit?("Add Plant") { $0.objects.append(obj) }
             model?.selection = obj.id
         case .item(let id):
-            let obj = DesignObject.item(Factory.item(id, x: p.x, y: p.y))
+            var item = Factory.item(id, x: p.x, y: p.y)
+            if let asset = project.importedModels?[id] {
+                item.name = asset.name
+                item.modelAsset = id
+                item.modelSize = asset.size
+            }
+            let obj = DesignObject.item(item)
             edit?("Add Object") { $0.objects.append(obj) }
             model?.selection = obj.id
         }
@@ -878,6 +956,16 @@ final class PlanCanvas: NSView {
         needsDisplay = true
     }
 
+    private func finishStringLights() {
+        let points = wallPoints
+        wallPoints = []
+        guard points.count > 1 else { return }
+        let obj = Factory.stringLights(points.map { PathPoint(x: $0.x, y: $0.y) })
+        edit?("Add String Lights") { $0.objects.append(obj) }
+        model?.selection = obj.id
+        model?.tool = .select
+    }
+
     private func finishTerrainLine() {
         var pts = wallPoints
         if pts.count >= 2, pts[pts.count - 1] == pts[pts.count - 2] { pts.removeLast() }
@@ -896,7 +984,8 @@ final class PlanCanvas: NSView {
         if pts.count >= 2, pts[pts.count - 1] == pts[pts.count - 2] { pts.removeLast() }
         wallPoints = []
         guard pts.count >= 2 else { return }
-        let obj = Markup.make(kind, layer: kind == .line ? (model?.markupLayer ?? "elec") : "notes", points: pts)
+        let layer = kind == .irrigationPipe ? "irr" : kind == .line ? (model?.markupLayer ?? "elec") : "notes"
+        let obj = Markup.make(kind, layer: layer, points: pts)
         edit?("Add \(kind.label)") { $0.objects.append(obj) }
         model?.selection = obj.id
     }
@@ -976,6 +1065,7 @@ final class PlanCanvas: NSView {
     /// or the edge itself.
     private func pathHandle(at vp: CGPoint) -> (DesignObject, PathHandle)? {
         guard let id = selection, let o = project.object(id: id), let pts = o.points else { return nil }
+        if project.isLocked(o) || !project.isVisible(o) { return nil }
         if case .other = o { return nil }
         let reach: CGFloat = 7
         for (i, q) in pts.enumerated() {
@@ -1047,8 +1137,31 @@ final class PlanCanvas: NSView {
             let straighten = menu.addItem(withTitle: "Straighten Edge", action: #selector(menuStraighten), keyEquivalent: "")
             straighten.target = self
             straighten.isEnabled = o.points?[e].b != nil
+            menu.addItem(withTitle: "Arc through Point…", action: #selector(menuThreePointArc), keyEquivalent: "").target = self
+            let tangent = menu.addItem(withTitle: "Tangent Arc from Previous Edge", action: #selector(menuTangentArc), keyEquivalent: "")
+            tangent.target = self
+            tangent.isEnabled = e > 0 || o.isClosed
         }
         return menu
+    }
+
+    private var edgeMenuTarget: (String, Int)? {
+        guard let target = menuTarget else { return nil }
+        switch target.handle {
+        case .edge(let edge, _), .edgeMiddle(let edge): return (target.id, edge)
+        case .vertex: return nil
+        }
+    }
+
+    @objc private func menuThreePointArc() {
+        guard let (id, edge) = edgeMenuTarget else { return }
+        model?.tool = .arc(id, edge)
+    }
+
+    @objc private func menuTangentArc() {
+        guard let (id, edge) = edgeMenuTarget, let object = project.object(id: id), !project.isLocked(object),
+              let modified = PathEdit.tangentFromPrevious(object, edge: edge) else { NSSound.beep(); return }
+        edit?("Create Tangent Arc") { pr in if let i = pr.index(of: id) { pr.objects[i] = modified } }
     }
 
     @objc private func menuDeletePoint() {
@@ -1110,7 +1223,7 @@ final class PlanCanvas: NSView {
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 51, 117: // delete, forward delete
-            if let id = model?.selection {
+            if let id = model?.selection, let object = project.object(id: id), !project.isLocked(object) {
                 edit?("Delete") { $0.objects.removeAll { $0.id == id } }
                 model?.selection = nil
             }
@@ -1121,6 +1234,7 @@ final class PlanCanvas: NSView {
         case 36, 76: // return, enter
             if case .wall(let kind) = tool { finishWall(kind) }
             if tool == .terrainLine { finishTerrainLine() }
+            if tool == .stringLights { finishStringLights() }
             if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
             if case .rectangle(let kind) = tool { finishPolygon(kind) }
         default:

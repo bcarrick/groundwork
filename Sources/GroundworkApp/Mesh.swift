@@ -174,7 +174,7 @@ enum Mesh {
     }
 
     /// Terrain surface mesh from the heightfield grid.
-    static func terrain(_ field: TerrainField) -> MeshResource? {
+    static func terrain(_ field: TerrainField, cutouts: WaterCutouts, variedUV: Bool) -> MeshResource? {
         let g = field.grid
         guard g.nx > 1, g.ny > 1 else { return nil }
         var m = MeshData()
@@ -189,14 +189,26 @@ enum Mesh {
                 // Plan +y is 3D -z.
                 let n = simd_normalize(SIMD3<Float>(Float(-(hr - hl) / (2 * g.step)), 1, Float((hu - hd) / (2 * g.step))))
                 m.normals.append(n)
-                m.uvs.append(SIMD2(Float(x), Float(y)))
+                if variedUV {
+                    let u = x + 1.17 * sin(0.24 * y + 0.19 * x) + 0.64 * sin(0.47 * y - 0.08 * x)
+                    let v = y + 1.29 * sin(0.21 * x - 0.16 * y) + 0.55 * sin(0.31 * x + 0.27 * y)
+                    m.uvs.append(SIMD2(Float(u), Float(v)))
+                } else {
+                    m.uvs.append(SIMD2(Float(x), Float(y)))
+                }
             }
         }
         for j in 0..<(g.ny - 1) {
             for i in 0..<(g.nx - 1) {
                 let a = UInt32(field.idx(i, j)), b = UInt32(field.idx(i + 1, j)), c = UInt32(field.idx(i + 1, j + 1)), d = UInt32(field.idx(i, j + 1))
                 // Counter-clockwise seen from above (+y up, plan y = -z).
-                m.indices += [a, b, c, a, c, d]
+                let bounds = Rect2(minX: field.xAt(i), minY: field.yAt(j), maxX: field.xAt(i + 1), maxY: field.yAt(j + 1))
+                let cuts = cutouts.rings(over: bounds)
+                if cuts.isEmpty { m.indices += [a, b, c, a, c, d] }
+                else {
+                    cutouts.appendTriangle(a, b, c, cuts: cuts, to: &m)
+                    cutouts.appendTriangle(a, c, d, cuts: cuts, to: &m)
+                }
             }
         }
         return m.resource()

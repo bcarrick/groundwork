@@ -62,6 +62,22 @@ public struct DataCategory: Identifiable, Sendable {
     public var totals: [String: DataValue]
 }
 
+public struct CustomEstimateItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var quantity: Double
+    public var unit: String
+    public var price: Double
+
+    public init(label: String = "", quantity: Double = 1, unit: String = "ea", price: Double = 0) {
+        self.id = uid("estimate")
+        self.label = label
+        self.quantity = quantity
+        self.unit = unit
+        self.price = price
+    }
+}
+
 public struct EstimateLine: Identifiable, Sendable {
     public var id: String { key }
     public var key: String
@@ -91,6 +107,13 @@ public enum SmartData {
         PriceDef(key: "hardscape:mulch", label: "Mulch bed", unit: "sqft", price: 3),
         PriceDef(key: "hardscape:gravel", label: "Gravel area", unit: "sqft", price: 5),
         PriceDef(key: "hardscape:coping", label: "Coping / border", unit: "lf", price: 38),
+        PriceDef(key: "water:pool", label: "Pool shell and liner allowance", unit: "sqft", price: 0),
+        PriceDef(key: "water:spa", label: "Spa allowance", unit: "ea", price: 0),
+        PriceDef(key: "water:pond", label: "Pond liner allowance", unit: "sqft", price: 0),
+        PriceDef(key: "water:stream", label: "Stream liner allowance", unit: "sqft", price: 0),
+        PriceDef(key: "irrigation:pipe", label: "Irrigation pipe", unit: "lf", price: 0),
+        PriceDef(key: "irrigation:sprinkler", label: "Sprinkler head", unit: "ea", price: 0),
+        PriceDef(key: "irrigation:valve", label: "Irrigation valve", unit: "ea", price: 0),
         PriceDef(key: "deck:surface", label: "Wood deck (framed, installed)", unit: "sqft", price: 55),
         PriceDef(key: "deck:railing", label: "Deck railing", unit: "lf", price: 75),
         PriceDef(key: "wall:face", label: "Masonry / block wall", unit: "sqft", price: 48),
@@ -138,7 +161,7 @@ public enum SmartData {
 
         // Hardscape
         var rows: [DataRow] = []
-        for case .hardscape(let o) in objs {
+        for case .hardscape(let o) in objs where o.water == nil {
             let area = PathOps.area(o.points, holes: o.holes)
             let perim = PathMath.length(o.points, closed: true)
             var surf = area, cop = 0.0
@@ -154,6 +177,18 @@ public enum SmartData {
                                          "copingLf": .length(o.coping.enabled ? perim : 0), "perimeter": .length(perim), "volume": .volume(surf * depth)]))
         }
         cats.append(category("hardscapes", "Hardscapes", [("material", "Material"), ("area", "Area"), ("coping", "Coping"), ("copingLf", "Coping LF"), ("perimeter", "Perimeter"), ("volume", "Base / fill")], rows, ["area", "coping", "copingLf", "perimeter", "volume"]))
+
+        var waterRows: [DataRow] = []
+        for case .hardscape(let basin) in objs {
+            guard let water = basin.water else { continue }
+            let area = PathOps.area(basin.points, holes: basin.holes)
+            let perimeter = PathMath.length(basin.points, closed: true)
+            waterRows.append(DataRow(id: basin.id, label: basin.name ?? water.kind.label, ids: [basin.id], ref: basin.surface.id,
+                                     values: ["area": .area(area), "perimeter": .length(perimeter), "depth": .length(water.depth),
+                                              "volume": .volume(area * water.depth), "coping": .length(basin.coping.enabled ? perimeter : 0)]))
+        }
+        cats.append(category("water", "Water Features", [("area", "Basin area"), ("perimeter", "Perimeter"), ("depth", "Depth"),
+                             ("volume", "Approx. volume"), ("coping", "Coping")], waterRows, ["area", "perimeter", "volume", "coping"]))
 
         // Decks
         rows = []
@@ -334,6 +369,20 @@ public enum SmartData {
         }
         cats.append(category("markup", "Utility Runs (Construction Markup)", [("length", "Length")], Array(runs.values), ["length"]))
 
+        var irrigation: [String: DataRow] = [:]
+        for case .other("markup", let raw) in objs {
+            guard let type = MarkupKind(rawValue: raw["kind"]?.stringValue ?? ""),
+                  [.irrigationPipe, .sprinkler, .irrigationValve].contains(type) else { continue }
+            let key = type.rawValue
+            var row = irrigation[key] ?? DataRow(id: key, label: type.label, ids: [], values: [:])
+            if let id = raw["id"]?.stringValue { row.ids.append(id) }
+            row.values["qty"] = .count(Double(row.ids.count))
+            if type == .irrigationPipe { row.values["length"] = .length((row.values["length"]?.number ?? 0) + Markup.runLength(raw)) }
+            irrigation[key] = row
+        }
+        cats.append(category("irrigation", "Irrigation", [("qty", "Quantity"), ("length", "Pipe length")],
+                             irrigation.values.sorted { $0.label < $1.label }, ["qty", "length"]))
+
         // Terrain (whole project only)
         if only == nil {
             let cf = site.terrain.cutFill()
@@ -383,7 +432,9 @@ public enum SmartData {
         for o in project.objects where !o.isHidden {
             switch o {
             case .hardscape(let h):
-                add(hardscapeKey(h), PathOps.area(h.points, holes: h.holes) / sqft)
+                let area = PathOps.area(h.points, holes: h.holes) / sqft
+                if let water = h.water { add("water:" + water.kind.rawValue, water.kind == .spa ? 1 : area) }
+                else { add(hardscapeKey(h), area) }
                 if h.coping.enabled { add("hardscape:coping", PathMath.length(h.points, closed: true) / FT) }
             case .deck(let d):
                 add("deck:surface", PathOps.area(d.points, holes: d.holes) / sqft)
@@ -404,10 +455,17 @@ public enum SmartData {
             case .pergola(let g): add("pergola:area", PathOps.area(g.points) / sqft)
             case .kitchen(let k): add("kitchen:lf", PathMath.length(k.points, closed: false) / FT)
             case .stairs(let s): add("stairs:step", Double(s.steps))
-            case .plant(let p):
+            case .plant(let p) where p.estimatedExisting != true:
                 let c = p.container
                 add(c.contains("box") || c == "bb" ? "plant:tree" : c == "15gal" ? "plant:large" : c == "5gal" || c == "7gal" ? "plant:medium" : "plant:small", 1)
             case .item(let i): add(Catalog.shared.item(i.item)?.light != nil ? "light:fixture" : "object:allowance", 1)
+            case .other("markup", let raw):
+                switch raw["kind"]?.stringValue {
+                case "irrigationPipe": add("irrigation:pipe", Markup.runLength(raw) / FT)
+                case "sprinkler": add("irrigation:sprinkler", 1)
+                case "irrigationValve": add("irrigation:valve", 1)
+                default: break
+                }
             case .other(let t, _) where t == "stringLights": add("light:fixture", 1)
             default: break
             }
@@ -421,12 +479,17 @@ public enum SmartData {
             let rq = def.unit == "ea" ? q.rounded() : (q * 10).rounded() / 10
             lines.append(EstimateLine(key: def.key, label: def.label, qty: rq, unit: def.unit, unitPrice: price, total: rq * price, category: String(def.key.split(separator: ":")[0])))
         }
-        return lines.sorted { $0.category < $1.category }
+        lines += (project.customEstimateItems ?? []).map { item in
+            let price = project.prices[item.id] ?? item.price
+            return EstimateLine(key: item.id, label: item.label, qty: item.quantity, unit: item.unit,
+                                unitPrice: price, total: price * item.quantity, category: "custom")
+        }
+        return lines.sorted { ($0.category, $0.label) < ($1.category, $1.label) }
     }
 
     /// CSV of all categories and the estimate.
     public static func csv(_ project: Project, site: SiteModel) -> String {
-        func esc(_ s: String) -> String { s.contains(",") || s.contains("\"") ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
+        func esc(_ s: String) -> String { (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
         var out = ""
         for c in compute(project, site: site) {
             out += esc(c.label) + "\n" + (["Item"] + c.columns.map(\.label)).map(esc).joined(separator: ",") + "\n"

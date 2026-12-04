@@ -172,6 +172,9 @@ public final class PropertyCaptureEngine {
         try Task.checkCancellation()
         if report.footprint != nil {
             emit("Writing the Groundwork design…")
+            if report.footprint != nil {
+                report.notes.append("The Groundwork model uses the recorded footprint and available height measurements. Doors, windows and façade details are editable estimates.")
+            }
             do { report.designFile = try await CaptureImport.writeDesign(report, to: folder) } catch {
                 report.notes.append("The Groundwork design couldn't be written: \(error.localizedDescription)")
             }

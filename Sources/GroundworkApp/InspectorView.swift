@@ -1,6 +1,8 @@
 // The inspector: properties of the selected object, or of the project when nothing is selected.
 
 import GroundworkCore
+import ImageIO
+import UniformTypeIdentifiers
 import SwiftUI
 
 struct InspectorView: View {
@@ -38,16 +40,21 @@ struct InspectorView: View {
 
             Form {
                 if let object {
+                    if project.isLocked(object) {
+                        Label("Locked", systemImage: "lock")
+                    }
                     ObjectInspector(obj: object, units: project.units, layers: project.markupLayers) { name, change in
                         edit(name) { project in
-                            if let index = project.index(of: object.id) { change(&project.objects[index]) }
+                            if let index = project.index(of: object.id), !project.isLocked(project.objects[index]) { change(&project.objects[index]) }
                         }
                     }
+                    .disabled(project.isLocked(object))
                 } else {
                     ProjectInspector(project: project, model: model, page: page, edit: edit)
                 }
             }
             .formStyle(.grouped)
+            .environment(\.importedMaterials, project.importedMaterials ?? [:])
             .id(object.map { Context.object($0.id) } ?? .project(page))
             .transition(.opacity)
         }
@@ -96,7 +103,7 @@ struct InspectorView: View {
     private func objectTitle(_ object: DesignObject) -> String {
         if let name = object.name, !name.isEmpty { return name }
         switch object {
-        case .hardscape(let hardscape): return hardscape.kind.rawValue.capitalized
+        case .hardscape(let hardscape): return hardscape.water?.kind.label ?? hardscape.kind.rawValue.capitalized
         case .wall(let wall): return wall.kind.rawValue.capitalized
         case .plant(let plant): return Catalog.shared.plant(plant.species)?.common ?? object.typeLabel
         case .item(let item): return Catalog.shared.item(item.item)?.name ?? object.typeLabel
@@ -144,6 +151,9 @@ private struct ProjectInspector: View {
     @State private var showLoadLot = false
     @State private var showPlotPlan = false
     @State private var showDXF = false
+    @State private var showSurvey = false
+    @State private var showModelImport = false
+    @State private var showMaterialImport = false
 
     /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
     static func downhill(_ angle: Double) -> String {
@@ -168,6 +178,7 @@ private struct ProjectInspector: View {
         switch page {
         case .site:
             site
+            plantingZone
             source
             background
             terrain
@@ -202,6 +213,20 @@ private struct ProjectInspector: View {
         }
     }
 
+    private var plantingZone: some View {
+        Section("Plant Selection") {
+            Picker("Hardiness zone", selection: Binding(get: { project.site.zone.map { Int($0) } ?? 0 }, set: { zone in
+                edit("Change Hardiness Zone") { $0.site.zone = zone == 0 ? nil : Double(zone) }
+            })) {
+                Text("Unspecified").tag(0)
+                ForEach(1...13, id: \.self) { zone in Text("Zone \(zone)").tag(zone) }
+            }
+            Toggle("Filter plants to this zone", isOn: Binding(get: { project.plantZoneFilter }, set: { filter in
+                edit("Filter Plants by Zone") { $0.plantZoneFilter = filter }
+            })).disabled(project.site.zone == nil)
+        }
+    }
+
     private var source: some View {
         Section("Site Source") {
             Button { showLoadLot = true } label: {
@@ -216,6 +241,12 @@ private struct ProjectInspector: View {
                 Label("Import DXF…", systemImage: "doc.badge.plus")
             }
             .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
+            Button { showSurvey = true } label: { Label("Import Survey Elevations…", systemImage: "mountain.2") }
+            .sheet(isPresented: $showSurvey) { SurveyImportSheet(project: project, edit: edit) }
+            Button { showModelImport = true } label: { Label("Import 3D Model…", systemImage: "cube") }
+            .sheet(isPresented: $showModelImport) { ModelImportSheet(project: project, model: model, edit: edit) }
+            Button { showMaterialImport = true } label: { Label("Import Surface Material…", systemImage: "square.3.layers.3d") }
+            .sheet(isPresented: $showMaterialImport) { MaterialImportSheet(units: project.units, edit: edit) }
         }
         .buttonStyle(.borderless)
     }
@@ -275,6 +306,7 @@ private struct ProjectInspector: View {
 private struct EnvironmentSection: View {
     let env: ProjectEnvironment
     let edit: (String, (inout Project) -> Void) -> Void
+    @State private var skyError: String?
 
     private static let dateFormat: DateFormatter = {
         let f = DateFormatter()
@@ -298,8 +330,32 @@ private struct EnvironmentSection: View {
             Picker("Season", selection: Binding(get: { env.season }, set: { v in edit("Change Season") { $0.env.season = v } })) {
                 ForEach(["spring", "summer", "fall", "winter"], id: \.self) { Text($0.capitalized).tag($0) }
             }
+            ReleaseSlider(title: "Plant growth preview", format: { years in
+                if years < 0.01 { return "As placed" }
+                if years < 1 { return "\(Int((years * 12).rounded())) months" }
+                return "\(years.formatted(.number.precision(.fractionLength(0...2)))) yr"
+            }, value: env.plantGrowthYears ?? 0, range: 0...25, step: 0.25) { years in
+                edit("Change Plant Growth Preview") { $0.env.plantGrowthYears = years == 0 ? nil : years }
+            }
         }
         Section("Atmosphere") {
+            Picker("Sky", selection: Binding(get: { env.sky }, set: { sky in edit("Change Sky") { $0.env.sky = sky } })) {
+                Text("Clear").tag("clear")
+                Text("Scattered Clouds").tag("scattered")
+                Text("Overcast").tag("overcast")
+                if let sky = env.importedSky { Text(sky.name).tag("custom") }
+            }
+            Button("Import Panoramic Sky…", action: importSky)
+            if let skyError { Text(skyError).foregroundStyle(.red) }
+            Toggle("Vary ground textures", isOn: Binding(get: { env.groundVariation == true }, set: { enabled in
+                edit("Change Ground Texture Variation") { $0.env.groundVariation = enabled ? true : nil }
+            }))
+            if env.season == "winter" {
+                ReleaseSlider(title: "Snow cover", format: { "\(Int(($0 * 100).rounded()))%" },
+                              value: env.snowCover ?? 0, range: 0...1, step: 0.1) { cover in
+                    edit("Change Snow Cover") { $0.env.snowCover = cover == 0 ? nil : cover }
+                }
+            }
             Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
                 ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
             }
@@ -319,6 +375,21 @@ private struct EnvironmentSection: View {
             }
             Toggle("Fire features lit", isOn: Binding(get: { env.fireOn }, set: { v in edit("Fire Features") { $0.env.fireOn = v } }))
         }
+    }
+
+    private func importSky() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image] + ["hdr", "exr"].compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let bytes = try? Data(contentsOf: url), let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.height > 0,
+              abs(Double(image.width) / Double(image.height) - 2) < 0.02, image.width <= 8192 else {
+            skyError = "Choose a readable 2:1 panoramic image up to 8192 pixels wide."
+            return
+        }
+        skyError = nil
+        let asset = ImportedSky(name: url.deletingPathExtension().lastPathComponent, image: bytes)
+        edit("Import Panoramic Sky") { $0.env.importedSky = asset; $0.env.sky = "custom" }
     }
 
     static func clock(_ h: Double) -> String {
@@ -351,7 +422,7 @@ private struct InspectorSliderRow: View {
 }
 
 /// A slider that commits once on release, so a drag is one undo step and one scene update.
-private struct ReleaseSlider: View {
+struct ReleaseSlider: View {
     let title: String
     let format: (Double) -> String
     let value: Double
@@ -416,14 +487,33 @@ struct MarkupInspector: View {
                 if kind == .text || kind == .callout {
                     LengthField(label: "Text height", value: raw["fontSize"]?.doubleValue ?? 0.3, units: units) { v in update("Change Text Size") { $0.setting("fontSize", .number(max(0.05, v))) } }
                 }
-                if kind == .line {
+                if kind == .line || kind == .irrigationPipe {
                     CommitTextField(label: "Line label", value: raw["lineLabel"]?.stringValue ?? "") { v in update("Change Line Label") { $0.setting("lineLabel", v.isEmpty ? nil : .string(v)) } }
                 }
+                if kind == .sprinkler {
+                    LengthField(label: "Coverage radius", value: raw["radius"]?.doubleValue ?? 3, units: units) { v in
+                        update("Change Sprinkler Radius") { $0.setting("radius", .number(max(0.1, min(100, v)))) }
+                    }
+                    irrigationAngle("Sweep", key: "sweep", defaultValue: 90, limits: 1...360)
+                    irrigationAngle("Bearing from north", key: "bearing", defaultValue: 0, limits: 0...359)
+                }
                 let pts = Markup.points(raw)
-                if kind == .line || kind == .dimension || kind == .arrow, pts.count >= 2 {
+                if kind.isPolyline || kind == .dimension, pts.count >= 2 {
                     LabeledContent("Length", value: LengthFormat.format(zip(pts, pts.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }, units: units))
                 }
             }
+        }
+    }
+    private func irrigationAngle(_ label: String, key: String, defaultValue: Double, limits: ClosedRange<Double>) -> some View {
+        let value = raw[key]?.doubleValue ?? defaultValue
+        return LabeledContent(label) {
+            TextField(label, value: Binding(get: { value }, set: { degrees in
+                update("Change Sprinkler " + label) { $0.setting(key, .number(max(limits.lowerBound, min(limits.upperBound, degrees)))) }
+            }), format: .number)
+            .labelsHidden()
+            .accessibilityLabel(label)
+            .frame(width: 64)
+            Text("°")
         }
     }
 }
@@ -437,12 +527,40 @@ struct ObjectInspector: View {
     let update: (String, (inout DesignObject) -> Void) -> Void
 
     var body: some View {
-        if case .other(let type, let raw) = obj, type == "markup" || type == "section" {
+        if case .other("stringLights", let raw) = obj {
+            stringLightInspector(raw)
+        } else if case .other(let type, let raw) = obj, type == "markup" || type == "section" {
             MarkupInspector(type: type, raw: raw, units: units, layers: layers) { name, change in
                 update(name) { o in if case .other(let t, let r) = o { o = .other(type: t, raw: change(r)) } }
             }
         } else {
             standard
+        }
+    }
+
+    private func stringLightInspector(_ raw: JSONValue) -> some View {
+        func change(_ key: String, _ value: JSONValue) {
+            update("Change String Lights") { $0 = .other(type: "stringLights", raw: raw.setting(key, value)) }
+        }
+        return Section("String Lights") {
+            Picker("Bulb style", selection: Binding(get: { raw["bulb"]?.stringValue ?? "globe" }, set: { change("bulb", .string($0)) })) {
+                Text("Globe").tag("globe")
+                Text("Holiday Multicolor").tag("holiday")
+                Text("Icicle").tag("icicle")
+            }
+            ColorPicker("Bulb color", selection: Binding(get: { Color(nsColor: NSColor(hex: raw["color"]?.stringValue ?? "#ffd59a")) },
+                                                        set: { change("color", .string(NSColor($0).hexString)) }), supportsOpacity: false)
+            LengthField(label: "Bulb spacing", value: raw["spacing"]?.doubleValue ?? 0.6, units: units) { change("spacing", .number(max(0.15, $0))) }
+            LengthField(label: "Cable sag", value: raw["sag"]?.doubleValue ?? 0.3, units: units) { change("sag", .number(max(0, $0))) }
+            if case .array(let heights)? = raw["heights"] {
+                ForEach(heights.indices, id: \.self) { i in
+                    LengthField(label: "Support \(i + 1) elevation", value: heights[i].doubleValue ?? 2.44, units: units) { height in
+                        var values = heights
+                        values[i] = .number(height)
+                        change("heights", .array(values))
+                    }
+                }
+            }
         }
     }
 
@@ -452,7 +570,8 @@ struct ObjectInspector: View {
         }
         switch obj {
         case .house(let h): house(h)
-        case .hardscape(let h): hardscape(h)
+        case .hardscape(let h):
+            if let water = h.water { waterBasin(h, water) } else { hardscape(h) }
         case .deck(let d): deck(d)
         case .planter(let p): planter(p)
         case .custom(let c): custom(c)
@@ -491,6 +610,24 @@ struct ObjectInspector: View {
             Toggle("Roof only (patio cover)", isOn: Binding(get: { h.roofOnly }, set: { v in update("Change Roof Only") { if case .house(var x) = $0 { x.roofOnly = v; $0 = .house(x) } } }))
             MaterialMenu(label: "Siding", ref: h.wall) { r in update("Change Siding") { if case .house(var x) = $0 { x.wall = r; $0 = .house(x) } } }
         }
+        if !h.roofOnly {
+            Section("Façade") {
+                Toggle("Architectural trim", isOn: Binding(get: { h.facadeDetail == true }, set: { flag in
+                    changeHouse("Change Architectural Trim") { $0.facadeDetail = flag ? true : nil }
+                }))
+                Menu("Add Opening") {
+                    ForEach(["window", "picture", "door", "french", "slider", "garage"], id: \.self) { kind in
+                        Button(kind.capitalized) { addOpening(kind, house: h) }
+                    }
+                }
+                ForEach(Array(h.openings.enumerated()), id: \.element.id) { entry in
+                    let op = entry.element
+                    DisclosureGroup("\(op.kind.capitalized) \(entry.offset + 1) · Edge \(op.edge + 1)") {
+                        openingEditor(op, house: h)
+                    }
+                }
+            }
+        }
         Section("Roof") {
             Picker("Style", selection: Binding(get: { h.roof.style }, set: { v in update("Change Roof Style") { if case .house(var x) = $0 { x.roof.style = v; $0 = .house(x) } } })) {
                 ForEach(RoofStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -498,6 +635,129 @@ struct ObjectInspector: View {
             Stepper("Pitch \(Int((h.roof.pitch * 12).rounded()))/12", value: Binding(get: { (h.roof.pitch * 12).rounded() }, set: { v in update("Change Pitch") { if case .house(var x) = $0 { x.roof.pitch = max(0, min(24, v)) / 12; $0 = .house(x) } } }), in: 0...24)
             len("Overhang", h.roof.overhang) { v in { if case .house(var x) = $0 { x.roof.overhang = max(0, v); $0 = .house(x) } } }
             MaterialMenu(label: "Roofing", ref: h.roofMat) { r in update("Change Roofing") { if case .house(var x) = $0 { x.roofMat = r; $0 = .house(x) } } }
+        }
+    }
+
+    private func changeHouse(_ label: String, _ change: (inout HouseObj) -> Void) {
+        update(label) { object in
+            guard case .house(var house) = object else { return }
+            change(&house)
+            object = .house(house)
+        }
+    }
+
+    private func addOpening(_ kind: String, house: HouseObj) {
+        guard let edge = house.points.indices.max(by: { wallLength(house, $0) < wallLength(house, $1) }) else { return }
+        let length = wallLength(house, edge)
+        guard length >= 0.40 else { return }
+        var op = Factory.opening(kind: kind, edge: edge, offset: length / 2)
+        op.width = min(op.width, length - 0.1)
+        op.sill = min(op.sill, max(0, house.wallHeight - 0.2))
+        op.height = min(op.height, house.wallHeight - op.sill)
+        op.recess = min(0.12, house.wallThickness)
+        changeHouse("Add Opening") { $0.openings.append(op) }
+    }
+
+    private func wallLength(_ house: HouseObj, _ edge: Int) -> Double {
+        guard house.points.indices.contains(edge) else { return 0 }
+        let a = house.points[edge], b = house.points[(edge + 1) % house.points.count]
+        return hypot(b.x - a.x, b.y - a.y)
+    }
+
+    private func changeOpening(_ opening: Opening, _ label: String, _ change: (inout Opening) -> Void) {
+        changeHouse(label) { house in
+            guard let i = house.openings.firstIndex(where: { $0.id == opening.id }) else { return }
+            change(&house.openings[i])
+        }
+    }
+
+    @ViewBuilder private func openingEditor(_ op: Opening, house h: HouseObj) -> some View {
+        let length = wallLength(h, op.edge)
+        Picker("Wall edge", selection: Binding(get: { op.edge }, set: { edge in
+            changeOpening(op, "Change Wall Edge") {
+                $0.edge = edge
+                $0.offset = wallLength(h, edge) / 2
+                $0.width = min($0.width, max(0.15, wallLength(h, edge) - 0.04))
+            }
+        })) {
+            ForEach(h.points.indices, id: \.self) { i in Text("Edge \(i + 1)").tag(i) }
+        }
+        LengthField(label: "Offset", value: op.offset, units: units) { v in
+            changeOpening(op, "Move Opening") { $0.offset = max(op.width / 2, min(length - op.width / 2, v)) }
+        }
+        LengthField(label: "Width", value: op.width, units: units) { v in
+            changeOpening(op, "Change Opening Width") { $0.width = max(0.15, min(length - 0.03, v)) }
+        }
+        LengthField(label: "Height", value: op.height, units: units) { v in
+            changeOpening(op, "Change Opening Height") { $0.height = max(0.15, min(h.wallHeight - op.sill, v)) }
+        }
+        LengthField(label: "Sill height", value: op.sill, units: units) { v in
+            changeOpening(op, "Change Sill Height") { $0.sill = max(0, min(h.wallHeight - op.height, v)) }
+        }
+        LengthField(label: "Recess", value: op.recess ?? 0, units: units) { v in
+            changeOpening(op, "Change Recess") { $0.recess = max(0, min(h.wallThickness, v)) }
+        }
+        if op.kind == "window" {
+            Toggle("Shutters", isOn: Binding(get: { op.shutters == true }, set: { value in
+                changeOpening(op, "Change Shutters") { $0.shutters = value }
+            }))
+        }
+        Button("Remove Opening", role: .destructive) {
+            changeHouse("Remove Opening") { $0.openings.removeAll { $0.id == op.id } }
+        }
+    }
+
+    private func changeWater(_ label: String, _ change: (inout WaterFeature) -> Void) {
+        update(label) { object in
+            guard case .hardscape(var basin) = object, var water = basin.water else { return }
+            change(&water)
+            basin.water = water
+            object = .hardscape(basin)
+        }
+    }
+
+    private func basinEdge(_ title: String, value: Int?, basin: HardscapeObj, change: @escaping (Int?) -> Void) -> some View {
+        Picker(title, selection: Binding(get: { value ?? -1 }, set: { change($0 < 0 ? nil : $0) })) {
+            Text("None").tag(-1)
+            ForEach(basin.points.indices, id: \.self) { i in
+                if abs(basin.points[i].b ?? 0) < 0.001 || i == value {
+                    Text("Edge \(i + 1)").tag(i)
+                }
+            }
+        }
+    }
+
+    private func waterBasin(_ basin: HardscapeObj, _ water: WaterFeature) -> some View {
+        Section(water.kind.label) {
+            len("Rim elevation", basin.height) { v in
+                { if case .hardscape(var b) = $0 { b.height = v; $0 = .hardscape(b) } }
+            }
+            Picker("Elevation reference", selection: Binding(get: { basin.elevationMode }, set: { mode in
+                update("Change Elevation Reference") { if case .hardscape(var b) = $0 { b.elevationMode = mode; $0 = .hardscape(b) } }
+            })) {
+                Text("Relative to terrain").tag(ElevationMode.relative)
+                Text("Absolute").tag(ElevationMode.absolute)
+            }
+            LengthField(label: "Water depth", value: water.depth, units: units) { v in changeWater("Change Water Depth") { $0.depth = max(0.12, min(8, v)) } }
+            ColorPicker("Water tint", selection: Binding(get: { Color(nsColor: NSColor(hex: water.color)) }, set: { v in
+                changeWater("Change Water Tint") { $0.color = NSColor(v).hexString }
+            }), supportsOpacity: false)
+            MaterialMenu(label: "Liner", ref: basin.surface) { ref in
+                update("Change Liner") { if case .hardscape(var b) = $0 { b.surface = ref; $0 = .hardscape(b) } }
+            }
+            Toggle("Coping", isOn: Binding(get: { basin.coping.enabled }, set: { v in
+                update("Change Coping") { if case .hardscape(var b) = $0 { b.coping.enabled = v; $0 = .hardscape(b) } }
+            }))
+            if basin.coping.enabled {
+                MaterialMenu(label: "Coping Material", ref: basin.coping.material) { ref in
+                    update("Change Coping Material") { if case .hardscape(var b) = $0 { b.coping.material = ref; $0 = .hardscape(b) } }
+                }
+            }
+            basinEdge("Entry stairs", value: water.entryEdge, basin: basin) { v in changeWater("Change Entry Edge") { $0.entryEdge = v } }
+            basinEdge("Spillover", value: water.spilloverEdge, basin: basin) { v in changeWater("Change Spillover Edge") { $0.spilloverEdge = v } }
+            Toggle("Night lighting", isOn: Binding(get: { water.light }, set: { v in changeWater("Change Water Lighting") { $0.light = v } }))
+            Toggle("Fountain jets", isOn: Binding(get: { water.fountain }, set: { v in changeWater("Change Fountain") { $0.fountain = v } }))
+            AreaRow(points: basin.points, units: units)
         }
     }
 
@@ -605,7 +865,8 @@ struct ObjectInspector: View {
     @ViewBuilder private func item(_ i: ItemObj) -> some View {
         let def = Catalog.shared.item(i.item)
         Section("Object") {
-            LabeledContent("Object", value: def?.name ?? i.item)
+            LabeledContent("Object", value: def?.name ?? i.name ?? i.item)
+            len("Elevation offset", i.elevation) { v in { if case .item(var x) = $0 { x.elevation = v; $0 = .item(x) } } }
             Stepper("Rotation \(Int((i.rotation * 180 / .pi).rounded()))°", value: Binding(get: { (i.rotation * 180 / .pi).rounded() }, set: { v in update("Rotate") { if case .item(var x) = $0 { x.rotation = v * .pi / 180; $0 = .item(x) } } }), in: -360...360, step: 15)
             InspectorSliderRow(title: "Scale", valueText: "\(Int((i.scale * 100).rounded()))%",
                                value: Binding(get: { i.scale }, set: { v in update("Change Scale") { if case .item(var x) = $0 { x.scale = v; $0 = .item(x) } } }), range: 0.25...3)
@@ -676,16 +937,35 @@ struct LengthField: View {
 }
 
 /// Material chooser grouped by category.
+extension EnvironmentValues {
+    @Entry var importedMaterials: [String: ImportedMaterial] = [:]
+}
+
 struct MaterialMenu: View {
+    @Environment(\.importedMaterials) private var importedMaterials
     let label: String
     let ref: MatRef
     let onPick: (MatRef) -> Void
 
     var body: some View {
-        let name = Catalog.shared.material(ref.id)?.name ?? ref.id
+        let name = importedMaterials[ref.id]?.name ?? Catalog.shared.material(ref.id)?.name ?? ref.id
         let cats = Dictionary(grouping: Catalog.shared.materials, by: \.category)
         LabeledContent(label) {
             Menu {
+                if !importedMaterials.isEmpty {
+                    Menu("Imported") {
+                        ForEach(importedMaterials.values.sorted { $0.name < $1.name }) { material in
+                            Button {
+                                var picked = ref
+                                picked.id = material.id
+                                onPick(picked)
+                            } label: {
+                                if material.id == ref.id { Label(material.name, systemImage: "checkmark") }
+                                else { Text(material.name) }
+                            }
+                        }
+                    }
+                }
                 ForEach(cats.keys.sorted(), id: \.self) { cat in
                     Menu(cat.replacingOccurrences(of: "-", with: " ").capitalized) {
                         ForEach(cats[cat] ?? []) { material in
@@ -706,7 +986,7 @@ struct MaterialMenu: View {
             } label: {
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(Color(nsColor: Palette.material(ref)))
+                        .fill(Color(nsColor: importedMaterials[ref.id].map { NSColor(hex: ref.tint ?? $0.swatch) } ?? Palette.material(ref)))
                         .strokeBorder(.primary.opacity(0.18), lineWidth: 1)
                         .frame(width: 14, height: 14)
                         .accessibilityHidden(true)

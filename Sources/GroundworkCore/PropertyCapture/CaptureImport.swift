@@ -22,6 +22,8 @@ public enum CaptureImport {
         o.terrain = dep == nil
         let gis = await GIS.load(p, GeoResult(lat: r.lat, lon: r.lon, label: r.resolvedAddress), options: o)
         GIS.apply(gis, to: &p)
+        // Orthographic imagery remains available for tracing in plan.
+        p.background?.show3d = false
         if let dep { p.terrain.gis = dep }
         settle(&p)
         let name = fileName(r.address)
@@ -77,6 +79,11 @@ public enum CaptureImport {
     public static func project(from r: PropertyReport, units: Units = .imperial) throws -> Project {
         var p = Project.new(name: r.address)
         p.units = units
+        p.env.time = 15.5
+        p.env.sky = "scattered"
+        p.env.groundVariation = true
+        p.env.fog = 0.05
+        if !r.neighbors.isEmpty { p.env.surroundings = "meadow" }
         // Site: the lot and the house with a margin, between 50 and 160 m square.
         var ext = 20.0
         for pt in (r.parcelOutline ?? []) + (r.footprint ?? []) { ext = max(ext, abs(pt[0]), abs(pt[1])) }
@@ -100,6 +107,10 @@ public enum CaptureImport {
                                         "height": m(wallHeight(r)), "roof_style": roof.style, "elevation": m(0.3)]
             if let pitch = roof.pitch { house["roof_pitch"] = pitch }
             try run("add_object", house)
+            if let index = p.objects.indices.last, case .house(var building) = p.objects[index] {
+                detailFacade(&building, report: r)
+                p.objects[index] = .house(building)
+            }
         }
         for n in r.neighbors where n.outline.count > 2 && n.outline.allSatisfy({ inside($0[0], $0[1]) }) {
             try run("add_object", ["type": "house", "name": n.address ?? "Neighbor", "shape": ["points": pts(n.outline)],
@@ -111,21 +122,31 @@ public enum CaptureImport {
             try run("add_object", ["type": "property_line", "name": "Lot lines (tax parcel)", "shape": ["points": pts(clipped)], "closed": true])
         }
         if let l = r.lidar {
-            let trees = l.trees.filter { inside($0.x, $0.y) }
-            for (species, group) in Dictionary(grouping: trees, by: { treeSpecies($0) }) {
+            for tree in l.trees where inside(tree.x, tree.y) {
+                let species = treeSpecies(tree)
                 guard let def = Catalog.shared.plant(species) else { continue }
-                // place_plants takes one scale per call: one call per similar size.
-                for (scale, sized) in Dictionary(grouping: group, by: { (max(0.3, min(1.8, $0.heightM / def.height)) * 10).rounded() / 10 }) {
-                    try run("place_plants", ["species": species, "positions": sized.map { [m($0.x), m($0.y)] }, "scale": scale])
-                }
+                var plant = Factory.plant(species, x: tree.x, y: tree.y)
+                plant.scale = max(0.12, min(3, tree.heightM / def.height))
+                plant.crownScale = max(0.3, min(3, tree.crownRadiusM * 2 / (def.spread * plant.scale)))
+                plant.estimatedExisting = true
+                p.objects.append(.plant(plant))
             }
-            for s in (l.shrubs ?? []) where inside(s.x, s.y) {
-                let species = s.lengthM > 4 ? "dense-yew" : "korean-spice-viburnum"
+            for shrub in (l.shrubs ?? []) where inside(shrub.x, shrub.y) {
+                let species = shrub.lengthM > 4 ? "dense-yew" : "korean-spice-viburnum"
                 guard let def = Catalog.shared.plant(species) else { continue }
-                try run("place_plants", ["species": species, "positions": [[m(s.x), m(s.y)]], "scale": max(0.4, min(1.6, s.heightM / def.height))])
+                var plant = Factory.plant(species, x: shrub.x, y: shrub.y)
+                plant.scale = max(0.18, min(2, shrub.heightM / def.height))
+                plant.crownScale = max(0.35, min(3, sqrt(shrub.areaM2 * 4 / .pi) / (def.spread * plant.scale)))
+                plant.estimatedExisting = true
+                p.objects.append(.plant(plant))
             }
         }
-        p.cameras = .array(cameras(r))
+        var views = cameras(r)
+        if let overview = propertyView(r) {
+            views.append(overview)
+            p.initialCameraID = "property-approach"
+        }
+        p.cameras = .array(views)
         return p
     }
 
@@ -143,7 +164,7 @@ public enum CaptureImport {
             let total = planes.reduce(0) { $0 + $1.areaM2 }
             let major = planes.filter { $0.areaM2 >= total * 0.12 && $0.facesDeg != nil }
             if major.isEmpty { return ("flat", nil) }
-            let style = major.count >= 4 ? "hip" : "gable"
+            let style = major.count >= 4 ? "hip" : major.count == 1 ? "shed" : "gable"
             let weighted = major.reduce(0) { $0 + ($1.pitch12 ?? tan($1.pitchDeg * .pi / 180) * 12) * $1.areaM2 } / major.reduce(0) { $0 + $1.areaM2 }
             return (style, "\(Int(weighted.rounded()))/12")
         }
@@ -160,6 +181,22 @@ public enum CaptureImport {
         if t.heightM >= 18 { return t.crownRadiusM < 4 ? "eastern-white-pine" : "red-oak" }
         if t.heightM >= 9 { return "red-maple" }
         return "kwanzan-cherry"
+    }
+
+    private static func propertyView(_ report: PropertyReport) -> JSONValue? {
+        guard let outline = report.footprint, let bounds = Rect2(outline.compactMap { $0.count >= 2 ? Vec2($0[0], $0[1]) : nil }) else { return nil }
+        let length = max(bounds.width, bounds.height)
+        guard length > 1 else { return nil }
+        let street = report.street?.bearingDeg ?? 185
+        let angle = (street - 25) * .pi / 180
+        let distance = max(10, length * 1.72)
+        let x = bounds.center.x + sin(angle) * distance
+        let y = bounds.center.y + cos(angle) * distance
+        let eye = [x, max(2.5, length * 0.20), -y]
+        let target = [bounds.center.x, max(1.4, wallHeight(report) * 0.48), -bounds.center.y]
+        return .object(["id": .string("property-approach"), "name": .string("Property Approach"),
+                        "position": .array(eye.map(JSONValue.number)), "target": .array(target.map(JSONValue.number)),
+                        "fov": .number(50)])
     }
 
     /// A saved view for each Street View photo, from its camera, heading, pitch and field of view.

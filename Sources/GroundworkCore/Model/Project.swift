@@ -2,6 +2,18 @@
 
 import Foundation
 
+public enum PlanAppearance: String, CaseIterable, Codable, Identifiable, Sendable {
+    case color, drafting, colorWash
+    public var id: Self { self }
+    public var label: String {
+        switch self {
+        case .color: "Full Color"
+        case .drafting: "CAD Linework"
+        case .colorWash: "Color Wash"
+        }
+    }
+}
+
 public enum Units: String, Codable, Sendable { case imperial, metric }
 
 public struct ProjectInfo: Codable, Equatable, Sendable {
@@ -95,6 +107,10 @@ public struct ProjectEnvironment: Codable, Equatable, Sendable {
     public var fireOn: Bool
     public var fog: Double
     public var exposure: Double
+    public var plantGrowthYears: Double?
+    public var groundVariation: Bool?
+    public var snowCover: Double?
+    public var importedSky: ImportedSky?
 }
 
 extension ProjectEnvironment {
@@ -131,6 +147,12 @@ public struct Project: Codable, Equatable, Sendable {
     public var customMaterials: JSONValue
     public var prices: [String: Double]
     public var plantZoneFilter: Bool
+    public var photoDesign: PhotoDesign?
+    public var planAppearance: PlanAppearance?
+    public var importedModels: [String: ImportedModel]?
+    public var initialCameraID: String?
+    public var customEstimateItems: [CustomEstimateItem]?
+    public var importedMaterials: [String: ImportedMaterial]?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
     public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }

@@ -19,6 +19,7 @@ struct SmartDataView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var report = Report.quantities
     @State private var exportError: String?
+    @State private var lineItem: CustomEstimateItem?
 
     private var site: SiteModel { SiteModel(project) }
 
@@ -64,6 +65,18 @@ struct SmartDataView: View {
             .background(.bar)
         }
         .frame(minWidth: 824, idealWidth: 920, minHeight: 560, idealHeight: 620)
+        .sheet(item: $lineItem) { item in
+            EstimateItemSheet(item: item, existing: project.customEstimateItems?.contains { $0.id == item.id } == true) { item, remove in
+                edit(remove ? "Remove Estimate Line" : "Edit Estimate Line") { project in
+                    var items = project.customEstimateItems ?? []
+                    if remove { items.removeAll { $0.id == item.id } }
+                    else if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
+                    else { items.append(item) }
+                    project.customEstimateItems = items.isEmpty ? nil : items
+                    project.prices[item.id] = nil
+                }
+            }
+        }
         .alert("Couldn’t Export CSV", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -172,7 +185,14 @@ struct SmartDataView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(lines) {
-                    TableColumn("Item", value: \.label)
+                    TableColumn("Item") { line in
+                        if var item = project.customEstimateItems?.first(where: { $0.id == line.key }) {
+                            Button(line.label) {
+                                item.price = line.unitPrice
+                                lineItem = item
+                            }.buttonStyle(.link)
+                        } else { Text(line.label) }
+                    }
                     TableColumn("Quantity") { line in
                         Text(DataValue.num(line.qty, line.unit == "ea" ? 0 : 1) + " " + unitLabel(line.unit))
                             .monospacedDigit()
@@ -203,6 +223,7 @@ struct SmartDataView: View {
                         .help("Restore the default prices for this project")
                 }
                 Spacer()
+                Button("Add Estimate Line…") { lineItem = CustomEstimateItem() }
                 VStack(alignment: .trailing, spacing: 3) {
                     Text("Estimated Installed Cost").font(.callout).foregroundStyle(.secondary)
                     Text(currency(total)).font(.title2.weight(.semibold)).monospacedDigit()
@@ -264,5 +285,38 @@ private struct PriceField: View {
         let price = max(0, entered)
         if abs(price - value) > 0.001 { onCommit(price) }
         text = String(format: "%.2f", price)
+    }
+}
+
+private struct EstimateItemSheet: View {
+    @State var item: CustomEstimateItem
+    let existing: Bool
+    let save: (CustomEstimateItem, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(existing ? "Edit Estimate Line" : "Add Estimate Line").font(.title2.bold())
+            Form {
+                TextField("Description", text: $item.label, prompt: Text("Labor, excavation or delivery"))
+                TextField("Quantity", value: $item.quantity, format: .number)
+                TextField("Unit", text: $item.unit, prompt: Text("ea, hr, LF"))
+                TextField("Unit price (USD)", value: $item.price, format: .number)
+            }.formStyle(.grouped)
+            HStack {
+                if existing { Button("Remove", role: .destructive) { save(item, true); dismiss() } }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    item.label = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                    save(item, false)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(item.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !item.quantity.isFinite || item.quantity <= 0 || !item.price.isFinite || item.price < 0)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
     }
 }

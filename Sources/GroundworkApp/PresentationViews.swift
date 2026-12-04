@@ -30,6 +30,9 @@ struct PresentMenu: View {
     let edit: (String, (inout Project) -> Void) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showPhoto: Bool
+    @Binding var showPhotoDesign: Bool
+    @Binding var showPanorama: Bool
+    @Binding var showPathTrace: Bool
     @Binding var showVideo: Bool
     @Binding var showAR: Bool
 
@@ -43,6 +46,11 @@ struct PresentMenu: View {
                             model.camera.frame(project)
                             model.viewMode = model.viewMode == .plan ? .split : model.viewMode
                             model.camera.go(c.position, c.target, fov: c.fov, animated: !reduceMotion)
+                            edit("Restore View Lighting") { project in
+                                if let time = c.time { project.env.time = time }
+                                if let date = c.sunDate { project.env.date = date }
+                                if let real = c.realSun { project.env.realSun = real }
+                            }
                         }
                     }
                 }
@@ -53,6 +61,9 @@ struct PresentMenu: View {
                 }
             }
             Divider()
+            Button { showPhotoDesign = true } label: { Label("Design Over a Photo…", systemImage: "photo.on.rectangle.angled") }
+            Button { showPanorama = true } label: { Label("Export 360° Panorama…", systemImage: "pano") }
+            Button { showPathTrace = true } label: { Label("Path-Traced Render…", systemImage: "sun.max") }
             Button { showPhoto = true } label: { Label("Take Photo…", systemImage: "camera") }
             Button { showVideo = true } label: { Label("Video Storyboard…", systemImage: "film") }
             Button { showAR = true } label: { Label("View in AR…", systemImage: "arkit") }
@@ -77,7 +88,7 @@ struct PresentMenu: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         let cam = SavedCamera(id: uid("cam"), name: name.isEmpty ? "View" : name, position: model.camera.positionArray, target: model.camera.targetArray,
-                              fov: Double(model.camera.fov), time: project.env.time)
+                              fov: Double(model.camera.fov), time: project.env.time, sunDate: project.env.date, realSun: project.env.realSun)
         edit("Save View") { $0.savedCameras.append(cam) }
     }
 }

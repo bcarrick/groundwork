@@ -10,9 +10,11 @@ public struct SavedCamera: Codable, Equatable, Sendable, Identifiable {
     public var target: [Double]
     public var fov: Double
     public var time: Double?
+    public var sunDate: String?
+    public var realSun: Bool?
     public var thumb: String?
-    public init(id: String, name: String, position: [Double], target: [Double], fov: Double, time: Double? = nil, thumb: String? = nil) {
-        self.id = id; self.name = name; self.position = position; self.target = target; self.fov = fov; self.time = time; self.thumb = thumb
+    public init(id: String, name: String, position: [Double], target: [Double], fov: Double, time: Double? = nil, thumb: String? = nil, sunDate: String? = nil, realSun: Bool? = nil) {
+        self.id = id; self.name = name; self.position = position; self.target = target; self.fov = fov; self.time = time; self.thumb = thumb; self.sunDate = sunDate; self.realSun = realSun
     }
 }
 

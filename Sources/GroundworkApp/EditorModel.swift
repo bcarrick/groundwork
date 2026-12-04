@@ -17,7 +17,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
 }
 
 enum ShapeKind: String, CaseIterable, Identifiable {
-    case house, patio, walkway, driveway, lawn, bed, deck, planter, custom, pergola
+    case house, patio, walkway, driveway, lawn, bed, deck, planter, custom, pergola, pool, spa, pond, stream
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -31,6 +31,7 @@ enum ShapeKind: String, CaseIterable, Identifiable {
         case .planter: "Raised Planter"
         case .custom: "Custom Shape"
         case .pergola: "Pergola"
+        case .pool, .spa, .pond, .stream: WaterKind(rawValue: rawValue)?.label ?? rawValue.capitalized
         }
     }
     var symbol: String {
@@ -45,6 +46,7 @@ enum ShapeKind: String, CaseIterable, Identifiable {
         case .planter: "tray"
         case .custom: "cube"
         case .pergola: "square.split.diagonal"
+        case .pool, .spa, .pond, .stream: "water.waves"
         }
     }
 
@@ -60,6 +62,7 @@ enum ShapeKind: String, CaseIterable, Identifiable {
         case .planter: .planter(Factory.planter(pts))
         case .custom: .custom(Factory.custom(pts))
         case .pergola: .pergola(Factory.pergola(pts))
+        case .pool, .spa, .pond, .stream: .hardscape(Factory.water(pts, kind: WaterKind(rawValue: rawValue) ?? .pool))
         }
     }
 }
@@ -91,11 +94,13 @@ enum Tool: Equatable {
     case markup(MarkupKind)
     case section
     case calibrate
+    case arc(String, Int)
+    case stringLights
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
         switch self {
-        case .wall, .terrainLine, .calibrate: true
+        case .wall, .terrainLine, .calibrate, .stringLights: true
         case .markup(let k): k.isPolyline
         default: false
         }
@@ -105,7 +110,7 @@ enum Tool: Equatable {
     var isTwoPoint: Bool {
         switch self {
         case .section: true
-        case .markup(let k): !k.isPolyline && k != .text && k != .symbol
+        case .markup(let k): !k.isPolyline && !k.isPoint
         default: false
         }
     }
@@ -132,6 +137,8 @@ enum Tool: Equatable {
         case .markup(let kind): kind.label
         case .section: "Cross Section"
         case .calibrate: "Calibrate Scale"
+        case .arc: "Three-Point Arc"
+        case .stringLights: "String Lights"
         }
     }
 
@@ -149,6 +156,8 @@ enum Tool: Equatable {
         case .markup: "pencil.tip"
         case .section: "scissors"
         case .calibrate: "ruler"
+        case .arc: "arc"
+        case .stringLights: "lightbulb"
         }
     }
 
@@ -165,8 +174,8 @@ enum Tool: Equatable {
         case .terrainLine: "Click to add points. Double-click or press Return to finish."
         case .markup(let k):
             switch k {
-            case .line, .arrow: "Click to add points. Double-click or press Return to finish."
-            case .text, .symbol: "Click to place \(k.label.lowercased()), then edit it in the inspector."
+            case .line, .arrow, .irrigationPipe: "Click to add points. Double-click or press Return to finish."
+            case .text, .symbol, .sprinkler, .irrigationValve: "Click to place \(k.label.lowercased()), then edit it in the inspector."
             case .callout: "Drag from the point you're calling out to where the note goes."
             case .cloud, .rect: "Drag a rectangle."
             case .circle: "Drag from the center outward."
@@ -174,6 +183,8 @@ enum Tool: Equatable {
             }
         case .section: "Drag a cross-section line. The view looks to the left of the direction you drag."
         case .calibrate: "Click two points on the background whose real distance you know."
+        case .arc: "Click the point the selected edge should pass through."
+        case .stringLights: "Click the supports for the run. Double-click or press Return to finish."
         }
     }
 }

@@ -17,12 +17,16 @@ struct LightingState {
     var fireOn = true
     var interiorLights = true
     var timeKey = 15.0
+    var skyStyle = "clear"
+    var importedSky: ImportedSky?
 
     init() {}
 
     init(_ p: Project) {
         let env = p.env
         timeKey = (env.time * 2).rounded() / 2
+        skyStyle = env.sky
+        importedSky = env.sky == "custom" ? env.importedSky : nil
         let (elev, azim) = LightingState.sunPosition(p)
         sunElevationDeg = elev
         // Azimuth is measured clockwise from true north; plan +y is north rotated by site.north.
@@ -66,7 +70,7 @@ struct LightingState {
     }
 
     /// Lux-ish intensity for RealityKit's directional light.
-    var sunIntensity: Float { night > 0.5 ? 1600 : Float(3400 * (1 - night) * (0.55 + 0.45 * (1 - golden))) }
+    var sunIntensity: Float { night > 0.5 ? 1600 : Float(3400 * (1 - night) * (0.55 + 0.45 * (1 - golden)) * (skyStyle == "overcast" ? 0.34 : 1)) }
     /// Image-based light exponent (sky fill).
     var skyExposure: Float { Float(0.4 - 0.9 * night) }
 
@@ -83,17 +87,12 @@ struct LightingState {
 }
 
 extension SceneBuilder {
-    /// Sky image for image-based lighting and the background, cached per half hour of time.
+    /// The same equirectangular sky drives image-based lighting and the offscreen background.
     func sky(for state: LightingState) async -> EnvironmentResource? {
-        let key = "\(state.timeKey)|\(Int(state.sunElevationDeg))"
+        let key = state.skyKey
         if let e = skyCache[key] { return e }
-        let w = 256, h = 128
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let (top, hor, ground) = state.skyColors
-        let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [top.cgColor, hor.cgColor, ground.cgColor] as CFArray, locations: [0, 0.5, 0.56])!
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
-        guard let img = ctx.makeImage(), let env = try? await EnvironmentResource(equirectangular: img) else { return nil }
+        guard let image = state.skyImage(), let env = try? await EnvironmentResource(equirectangular: image) else { return nil }
+        if skyCache.count >= 16 { skyCache.removeAll() }
         skyCache[key] = env
         return env
     }

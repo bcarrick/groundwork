@@ -6,6 +6,10 @@ import SwiftUI
 struct LibraryView: View {
     @Bindable var model: EditorModel
     var units: Units = .imperial
+    var siteZone: Double?
+    var plantZoneFilter = false
+    var importedModels: [String: ImportedModel] = [:]
+    var used: Set<String> = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
@@ -44,7 +48,8 @@ struct LibraryView: View {
                 }
             case .plants:
                 let matches = Self.plants.filter {
-                    included(category: $0.category, terms: [$0.common, $0.botanical] + ($0.tags ?? []))
+                    (!plantZoneFilter || siteZone.map($0.grows(in:)) != false) &&
+                    included(id: $0.id, category: $0.category, terms: [$0.common, $0.botanical] + ($0.tags ?? []))
                 }
                 catalog(matches, categories: Self.plantCategories, name: "plant", icon: "leaf") { plant in
                     catalogTile(
@@ -53,10 +58,14 @@ struct LibraryView: View {
                     )
                 }
             case .objects:
-                let matches = Self.objects.filter {
-                    included(category: $0.category, terms: [$0.name, $0.subcategory ?? ""] + ($0.tags ?? []))
+                let imports = importedModels.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
+                    ItemDef.imported($0)
                 }
-                catalog(matches, categories: Self.objectCategories, name: "object", icon: "cube") { item in
+                let matches = (imports + Self.objects).filter {
+                    included(id: $0.id, category: $0.category, terms: [$0.name, $0.subcategory ?? ""] + ($0.tags ?? []))
+                }
+                let categories = imports.isEmpty ? Self.objectCategories : ["imported"] + Self.objectCategories
+                catalog(matches, categories: categories, name: "object", icon: "cube") { item in
                     catalogTile(
                         title: item.name, subtitle: item.subcategory ?? categoryLabel(item.category),
                         symbol: Self.objectIcon(item.category), color: item.colorSlots?.first?.default ?? "#8a8f98",
@@ -68,6 +77,8 @@ struct LibraryView: View {
         .onChange(of: section) { searchFocused = false }
     }
 
+    private let usedCategory = "__used"
+
     private var search: Binding<String> { section == .plants ? $plantSearch : $objectSearch }
     private var category: Binding<String> { section == .plants ? $plantCategory : $objectCategory }
 
@@ -76,9 +87,9 @@ struct LibraryView: View {
     private static let plantCategories = Set(plants.map(\.category)).sorted()
     private static let objectCategories = Set(objects.map(\.category)).sorted()
 
-    private func included(category itemCategory: String, terms: [String]) -> Bool {
+    private func included(id: String, category itemCategory: String, terms: [String]) -> Bool {
         let activeCategory = category.wrappedValue
-        guard activeCategory.isEmpty || activeCategory == itemCategory else { return false }
+        guard activeCategory.isEmpty || activeCategory == itemCategory || (activeCategory == usedCategory && used.contains(id)) else { return false }
         return search.wrappedValue.split(whereSeparator: \.isWhitespace).allSatisfy { word in
             let query = String(word)
             return itemCategory.localizedStandardContains(query) || categoryLabel(itemCategory).localizedStandardContains(query)
@@ -104,6 +115,7 @@ struct LibraryView: View {
                 HStack(spacing: 8) {
                     Picker("Category", selection: category) {
                         Text("All categories").tag("")
+                        Text("Currently Used").tag(usedCategory)
                         ForEach(categories, id: \.self) { Text(categoryLabel($0)).tag($0) }
                     }
                     .labelsHidden()
@@ -227,6 +239,16 @@ struct LibraryView: View {
                 if model.tool.isBrush { brushControls }
                 toolRow("Elevation Point", "mappin.and.ellipse", .terrainPoint)
                 toolRow("Terrain Line", "point.topleft.down.to.point.bottomright.curvepath", .terrainLine)
+            }
+
+            toolGroup("Lighting") {
+                toolRow("String Lights", "lightbulb", .stringLights)
+            }
+
+            toolGroup("Irrigation") {
+                toolRow("Pipe", "point.3.connected.trianglepath.dotted", .markup(.irrigationPipe))
+                toolRow("Sprinkler", "sprinkler", .markup(.sprinkler))
+                toolRow("Valve", "diamond", .markup(.irrigationValve))
             }
 
             toolGroup("Construction Markup") {

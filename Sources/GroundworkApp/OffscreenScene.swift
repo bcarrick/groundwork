@@ -18,10 +18,14 @@ final class OffscreenScene {
     private let output: RealityRenderer.CameraOutput
     private var project: Project
     private var skyKey = ""
+    private var skyDome: Entity?
+    private var cameraPosition: SIMD3<Float> = .zero
+    private let transparent: Bool
 
     /// With `replacing`, renders that entity (in plan-aligned world space) under the project's
     /// sky and sun instead of the project's own design. Used to check exported models.
-    init(_ project: Project, size: CGSize, replacing custom: Entity? = nil) async throws {
+    init(_ project: Project, size: CGSize, replacing custom: Entity? = nil, transparent: Bool = false) async throws {
+        self.transparent = transparent
         guard let device = MTLCreateSystemDefaultDevice() else { throw RenderError.noDevice }
         self.project = project
         self.size = size
@@ -49,11 +53,17 @@ final class OffscreenScene {
 
     private func applySky() async {
         let state = builder.lighting
-        let key = "\(state.timeKey)|\(Int(state.sunElevationDeg))"
+        let key = state.skyKey
         guard key != skyKey else { return }
         skyKey = key
         let (zenith, horizon, _) = state.skyColors
-        renderer.cameraSettings.colorBackground = .color(zenith.mixed(with: horizon, 0.55).cgColor)
+        renderer.cameraSettings.colorBackground = .color(transparent ? NSColor.clear.cgColor : zenith.mixed(with: horizon, 0.55).cgColor)
+        skyDome?.removeFromParent()
+        if !transparent, let dome = SceneSky.dome(state) {
+            dome.position = cameraPosition
+            world.addChild(dome)
+            skyDome = dome
+        }
         guard let env = await builder.sky(for: state) else { return }
         world.components.set(ImageBasedLightComponent(source: .single(env), intensityExponent: state.skyExposure))
         func receive(_ e: Entity) {
@@ -74,9 +84,11 @@ final class OffscreenScene {
         await applySky()
     }
 
-    func setCamera(_ c: Renderers.Camera) {
+    func setCamera(_ c: Renderers.Camera, up: SIMD3<Float> = [0, 1, 0]) {
+        cameraPosition = c.eye
+        skyDome?.position = c.eye
         camEntity.camera.fieldOfViewInDegrees = c.fov
-        camEntity.look(at: c.target, from: c.eye, relativeTo: nil)
+        camEntity.look(at: c.target, from: c.eye, upVector: up, relativeTo: nil)
     }
 
     /// Renders a frame. `settle` extra frames let materials and shadows finish loading.

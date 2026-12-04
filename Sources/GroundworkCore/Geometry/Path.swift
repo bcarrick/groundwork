@@ -28,6 +28,34 @@ public enum PathMath {
         return ArcInfo(center: center, r: r, a0: atan2(p0.y - center.y, p0.x - center.x), sweep: 4 * atan(b))
     }
 
+    /// DXF bulge of the exact circular arc through three ordered, non-collinear points.
+    public static func arcBulge(from a: Vec2, through m: Vec2, to b: Vec2) -> Double? {
+        let x = m.x - a.x, y = m.y - a.y, u = b.x - a.x, v = b.y - a.y
+        let cross = x * v - y * u
+        let scale = max(1, x * x + y * y, u * u + v * v)
+        guard abs(cross) > 1e-10 * scale else { return nil }
+        let d = 2 * cross
+        let center = Vec2(a.x + ((x * x + y * y) * v - (u * u + v * v) * y) / d,
+                          a.y + (x * (u * u + v * v) - u * (x * x + y * y)) / d)
+        let start = atan2(a.y - center.y, a.x - center.x)
+        let end = atan2(b.y - center.y, b.x - center.x)
+        var angle = end - start
+        if cross > 0 && angle < 0 { angle += 2 * .pi }
+        if cross < 0 && angle > 0 { angle -= 2 * .pi }
+        let bulge = tan(angle / 4)
+        return bulge.isFinite && abs(angle) < 2 * .pi - 1e-5 ? bulge : nil
+    }
+
+    /// DXF bulge of the arc from a to b with the given forward tangent at a.
+    public static func tangentBulge(from a: Vec2, to b: Vec2, tangent: Vec2) -> Double? {
+        let length = hypot(tangent.x, tangent.y)
+        let x = b.x - a.x, y = b.y - a.y
+        guard length > 1e-9, hypot(x, y) > 1e-9 else { return nil }
+        let turn = atan2((tangent.x * y - tangent.y * x) / length, (tangent.x * x + tangent.y * y) / length)
+        guard abs(turn) < .pi - 1e-5 else { return nil }
+        return tan(turn / 2)
+    }
+
     /// Point at parameter t (0...1) along a segment.
     public static func segPoint(_ p0: Vec2, _ p1: Vec2, _ b: Double?, _ t: Double) -> Vec2 {
         guard let arc = arcInfo(p0, p1, b) else { return Vec2(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t) }

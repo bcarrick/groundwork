@@ -20,8 +20,8 @@ extension SceneBuilder {
         let thick = max(0.05, h.thickness)
         let bottom: Mesh.HeightFn = { x, y in min(top(x, y) - thick, t.heightAt(x, y) - 0.04) }
         let edge = follow ? 0.8 : 0
-        let shape = Shape2D(outer: pr.outer, holes: pr.holes)
-        if let m = Mesh.slab([shape], top: top, bottom: bottom, maxEdge: edge) { e.addChild(model(m, material(h.surface))) }
+        let shapes = WaterCutouts(site.project).subtract(from: Shape2D(outer: pr.outer, holes: pr.holes))
+        if let m = Mesh.slab(shapes, top: top, bottom: bottom, maxEdge: edge) { e.addChild(model(m, material(h.surface))) }
         if h.coping.enabled, h.coping.width > 0.005 {
             let c = h.coping
             let band = Mesh.band(pr.outer, inner: c.width, outer: max(0, c.lip))

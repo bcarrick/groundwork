@@ -348,6 +348,22 @@ import Testing
         _ = try Project.decode(try p.encoded())
     }
 
+    @Test func usesRecordedMaterialsAndRespectsMeasuredTreeCrown() throws {
+        var capture = report()
+        capture.street = SiteFeature(kind: "street", name: "Test Lane", distanceM: 20, bearingDeg: 180)
+        capture.buildingTags["building:material"] = "brick"
+        let design = try CaptureImport.project(from: capture)
+        guard case .house(let house)? = design.objects.first else { Issue.record("Missing house"); return }
+        #expect(house.wall.id == "brick-wall-red")
+        #expect(house.openings.contains { $0.edge == 0 && $0.kind == "door" })
+        #expect(house.openings.allSatisfy { $0.sill + $0.height <= house.wallHeight })
+        let trees = design.objects.compactMap { if case .plant(let plant) = $0 { return plant }; return nil }
+        let tree = try #require(trees.first { $0.x == 5 && $0.y == 20 })
+        let definition = try #require(Catalog.shared.plant(tree.species))
+        #expect(abs(tree.scale * definition.height - 22) < 1e-6)
+        #expect(abs((tree.crownScale ?? 1) * tree.scale * definition.spread - 14) < 1e-6)
+    }
+
     @Test func designFileIsAGroundworkNativeDesign() {
         #expect(CaptureImport.fileName("335 Allenboro Drive, Webster 14580") == "335 Allenboro Drive, Webster 14580.gwnative")
     }

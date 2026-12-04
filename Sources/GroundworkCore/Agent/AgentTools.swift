@@ -124,7 +124,7 @@ struct Context {
 
     func matId(_ v: JSONValue?, _ what: String = "material") throws -> String {
         guard let s = v?.stringValue else { throw ToolError("\(what) must be a material id string") }
-        if Catalog.shared.material(s) != nil { return s }
+        if Catalog.shared.material(s) != nil || project.importedMaterials?[s] != nil { return s }
         if case .array(let custom) = project.customMaterials, custom.contains(where: { $0["id"]?.stringValue == s }) { return s }
         let q = s.lowercased()
         if let hit = Catalog.shared.materials.first(where: { $0.name.lowercased().contains(q) || $0.id.contains(q.replacingOccurrences(of: " ", with: "-")) }) { return hit.id }
@@ -250,6 +250,10 @@ struct Context {
         case .hardscape(let h):
             d["surface"] = .string(h.surface.id); d["height"] = fmt(h.height); d["follow_terrain"] = .bool(h.followTerrain)
             d["coping"] = h.coping.enabled ? .string(h.coping.material.id) : .bool(false)
+            if let water = h.water {
+                d["kind"] = .string(water.kind.rawValue)
+                d["water_depth"] = fmt(water.depth)
+            }
         case .deck(let x): d["height"] = fmt(x.height); d["boards"] = .string(x.boards.material.id); d["stairs"] = .number(Double(x.stairs.count))
         case .wall(let w):
             d["height"] = fmt(w.height)
@@ -360,6 +364,24 @@ struct Context {
         switch t {
         case "house": obj = .house(Factory.house(PathOps.ensureCCW(try shape(a["shape"], closedNeeded: true))))
         case "hardscape": obj = .hardscape(Factory.hardscape(try shape(a["shape"], closedNeeded: true), kind: HardscapeKind(rawValue: a["kind"]?.stringValue ?? "patio") ?? .patio))
+        case "pool", "spa", "pond", "stream":
+            let kind = WaterKind(rawValue: t) ?? .pool
+            var basin = Factory.water(PathOps.ensureCCW(try shape(a["shape"], closedNeeded: true)), kind: kind)
+            if let depth = try optLen(a["water_depth"], "water_depth") { basin.water?.depth = max(0.12, min(depth, 8)) }
+            obj = .hardscape(basin)
+        case "irrigation_pipe":
+            let points = try shape(a["shape"], closedNeeded: false)
+            obj = Markup.make(.irrigationPipe, layer: "irr", points: points.map(\.vec))
+        case "sprinkler", "irrigation_valve":
+            guard let position = a["position"] else { throw ToolError("Set the irrigation fixture position [x, y].") }
+            let point = try pt(position)
+            obj = Markup.make(t == "sprinkler" ? .sprinkler : .irrigationValve, layer: "irr", points: [point.vec])
+            if t == "sprinkler", case .other(let type, var spec) = obj {
+                if let radius = try optLen(a["coverage_radius"], "coverage_radius") { spec = spec.setting("radius", .number(max(0.1, min(100, radius)))) }
+                if let bearing = a["bearing_deg"]?.doubleValue { spec = spec.setting("bearing", .number(bearing.truncatingRemainder(dividingBy: 360))) }
+                if let sweep = a["sweep_deg"]?.doubleValue { spec = spec.setting("sweep", .number(max(1, min(360, sweep)))) }
+                obj = .other(type: type, raw: spec)
+            }
         case "deck": obj = .deck(Factory.deck(PathOps.ensureCCW(try shape(a["shape"], closedNeeded: true))))
         case "wall": obj = .wall(Factory.wall(try shape(a["shape"], closedNeeded: false), kind: WallKind(rawValue: a["kind"]?.stringValue ?? "wall") ?? .wall, closed: closed))
         case "fence": obj = .wall(Factory.wall(try shape(a["shape"], closedNeeded: false), kind: .fence, closed: closed))
@@ -393,7 +415,7 @@ struct Context {
             let p = try pt(pos)
             obj = .label(Factory.label(x: p.x, y: p.y, text: a["text"]?.stringValue ?? "Label"))
         default:
-            throw ToolError("Unknown type \"\(t)\". Types: house, hardscape, deck, wall, fence, planter, custom, pergola, kitchen, steps, string_lights, terrain_line, property_line, label.")
+            throw ToolError("Unknown type \"\(t)\". Types: house, hardscape, pool, spa, pond, stream, irrigation_pipe, sprinkler, irrigation_valve, deck, wall, fence, planter, custom, pergola, kitchen, steps, string_lights, terrain_line, property_line, label.")
         }
         var raw = toJSON(obj)
         try applyCommon(&raw, a)
@@ -407,6 +429,7 @@ struct Context {
         guard let hid = a["house_id"]?.stringValue, let idx = project.index(of: hid), case .house(var h) = project.objects[idx] else {
             throw ToolError("No house with id \(a["house_id"]?.stringValue ?? "")")
         }
+        guard !project.isLocked(.house(h)) else { throw ToolError("Unlock the house in Design Objects before editing openings.") }
         let n = h.points.count
         var edge = a["edge"]?.doubleValue.map { Int($0) }
         if edge == nil, let wall = a["wall"]?.stringValue {
@@ -427,6 +450,7 @@ struct Context {
         if let hh = try optLen(a["height"]) { op.height = hh }
         if let s = try optLen(a["sill"]) { op.sill = s }
         if let c = a["color"]?.stringValue { op.color = c }
+        if let recess = try optLen(a["recess"], "recess") { op.recess = max(0, min(h.wallThickness, recess)) }
         op.offset = max(op.width / 2 + 0.05, min(l - op.width / 2 - 0.05, op.offset))
         h.openings.append(op)
         project.objects[idx] = .house(h)
@@ -493,8 +517,14 @@ struct Context {
     mutating func updateObject(_ a: [String: JSONValue]) throws -> JSONValue {
         guard let id = a["id"]?.stringValue, let idx = project.index(of: id) else { throw ToolError("No object with id \(a["id"]?.stringValue ?? "")") }
         var obj = project.objects[idx]
-        if case .other = obj { throw ToolError("Objects of type \(obj.type) can't be edited in Groundwork Native yet.") }
+        guard !project.isLocked(obj) else { throw ToolError("Unlock this object in Design Objects before editing it.") }
+        if case .other(let type, _) = obj, type != "markup", type != "stringLights" {
+            throw ToolError("Objects of type \(obj.type) can't be edited in Groundwork Native yet.")
+        }
         var raw = toJSON(obj)
+        if raw["water"] != nil, let depth = try optLen(a["water_depth"], "water_depth") {
+            raw.set(["water", "depth"], .number(max(0.12, min(depth, 8))))
+        }
         try applyCommon(&raw, a)
         if let s = a["shape"], s != .null, raw["points"] != nil {
             raw["points"] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(try shape(s, closedNeeded: obj.isClosed)))
@@ -514,7 +544,8 @@ struct Context {
         guard case .array(let ids)? = a["ids"] else { throw ToolError("ids must be a list of object ids") }
         let set = Set(ids.compactMap(\.stringValue))
         let before = project.objects.count
-        project.objects.removeAll { set.contains($0.id) }
+        let removable = Set(project.objects.filter { set.contains($0.id) && !project.isLocked($0) }.map(\.id))
+        project.objects.removeAll { removable.contains($0.id) }
         return .object(["deleted": .number(Double(before - project.objects.count))])
     }
 

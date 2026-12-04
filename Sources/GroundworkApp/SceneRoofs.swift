@@ -26,11 +26,11 @@ extension SceneBuilder {
         }
         if h.roof.style == .flat || res.usedFallback {
             let slab = Mesh.prism(res.eaveOutline.isEmpty ? PathMath.tessellate(h.points, closed: true) : res.eaveOutline, bottom: top, top: top + 0.18)
-            if let slab { e.addChild(model(slab, material(h.roofMat))) }
+            if let slab { e.addChild(model(slab, material(h.roofMat, snow: site.project.env.season == "winter" ? site.project.env.snowCover ?? 0 : 0))) }
             return
         }
         // Sloped faces, seen from below too (overhang soffits).
-        if let m = mesh(res.faces, doubleSided: true) { e.addChild(model(m, material(h.roofMat))) }
+        if let m = mesh(res.faces, doubleSided: true) { e.addChild(model(m, material(h.roofMat, snow: site.project.env.season == "winter" ? site.project.env.snowCover ?? 0 : 0))) }
         // Gable walls above the wall top use the siding.
         if !h.roofOnly, let m = mesh(res.gableWalls, doubleSided: false) { e.addChild(model(m, material(h.wall))) }
         // Fascia band along the eaves.

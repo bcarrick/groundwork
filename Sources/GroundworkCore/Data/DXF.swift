@@ -54,9 +54,9 @@ public enum DXF {
             switch o {
             case .wall(let w): poly(w.kind == .fence || w.kind == .railing ? "FENCE" : "WALLS", w.points, closed: w.closed)
             case .kitchen(let k): if let fp = site.kitchenFootprint(k) { poly("STRUCTURES", fp, closed: true) }
-            case .plant(let p): circle("PLANTS", Vec2(p.x, p.y), (cat.plant(p.species)?.spread ?? 1) / 2 * p.scale)
+            case .plant(let p): circle("PLANTS", Vec2(p.x, p.y), (cat.plant(p.species)?.spread ?? 1) / 2 * project.plantScale(p) * (p.crownScale ?? 1))
             case .item(let i):
-                let sz = cat.item(i.item)?.size ?? [0.6, 0.6, 0.6]
+                let sz = i.footprintSize
                 let hw = sz[0] / 2 * i.scale, hd = sz[1] / 2 * i.scale
                 let c = cos(i.rotation), s = sin(i.rotation)
                 poly("OBJECTS", [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)].map { Vec2(i.x + $0.0 * c - $0.1 * s, i.y + $0.0 * s + $0.1 * c) }, closed: true)
@@ -74,6 +74,13 @@ public enum DXF {
                 guard type == "markup" else { continue }
                 let fs = raw["fontSize"]?.doubleValue ?? 0.3
                 switch raw["kind"]?.stringValue ?? "" {
+                case "irrigationPipe":
+                    poly("IRRIGATION", pts, closed: false)
+                case "sprinkler":
+                    if let head = pts.first { circle("IRRIGATION", head, 0.08) }
+                    poly("IRR_COVERAGE", Markup.sprinklerCoverage(raw, north: project.site.north), closed: true)
+                case "irrigationValve":
+                    if let valve = pts.first { text("IRRIGATION", valve, 0.18, "V") }
                 case "text", "symbol": if let p = pts.first { text("TEXT", p, fs, raw["text"]?.stringValue ?? raw["symbol"]?.stringValue ?? "") }
                 case "dimension" where pts.count >= 2:
                     line("DIMENSIONS", pts[0], pts[1])

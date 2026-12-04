@@ -43,8 +43,24 @@ public enum PathEdit {
     /// Curves edge `edge` (from point `edge` to the next) by a DXF bulge; 0 straightens it.
     public static func setBulge(_ o: DesignObject, edge: Int, _ b: Double) -> DesignObject {
         guard var pts = o.points, edge >= 0, edge < edgeCount(o) else { return o }
-        pts[edge].b = abs(b) < 1e-4 ? nil : max(-2, min(2, b))
+        pts[edge].b = abs(b) < 1e-4 ? nil : max(-1000, min(1000, b))
         return o.settingPoints(pts)
+    }
+
+    public static func tangentFromPrevious(_ o: DesignObject, edge: Int) -> DesignObject? {
+        guard let points = o.points, points.count > 2, edge >= 0, edge < edgeCount(o),
+              edge > 0 || o.isClosed else { return nil }
+        let index = (edge - 1 + points.count) % points.count
+        let previous = points[index], a = points[edge].vec, b = points[(edge + 1) % points.count].vec
+        let tangent: Vec2
+        if let arc = PathMath.arcInfo(previous.vec, a, previous.b) {
+            let sign = arc.sweep > 0 ? 1.0 : -1.0
+            tangent = Vec2(-(a.y - arc.center.y) * sign, (a.x - arc.center.x) * sign)
+        } else {
+            tangent = Vec2(a.x - previous.x, a.y - previous.y)
+        }
+        guard let bulge = PathMath.tangentBulge(from: a, to: b, tangent: tangent) else { return nil }
+        return setBulge(o, edge: edge, bulge)
     }
 
     /// The bulge of an arc from `p0` to `p1` that passes through `m` (or as near as a circular
@@ -131,6 +147,13 @@ public enum PathEdit {
             if h.roof.shedEdge > edge { h.roof.shedEdge += 1 }
             out = .house(h)
         }
+        if case .hardscape(var basin) = out, var water = basin.water {
+            func split(_ index: Int) -> Int { index > edge ? index + 1 : index }
+            water.entryEdge = water.entryEdge.map(split)
+            water.spilloverEdge = water.spilloverEdge.map(split)
+            basin.water = water
+            out = .hardscape(basin)
+        }
         return out
     }
 
@@ -164,6 +187,16 @@ public enum PathEdit {
             h.roof.hipEdges = Array(Set(h.roof.hipEdges.map(map))).sorted()
             h.roof.shedEdge = map(h.roof.shedEdge)
             out = .house(h)
+        }
+        if case .hardscape(var basin) = out, var water = basin.water {
+            func merge(_ edge: Int) -> Int {
+                if index == 0 { return edge == 0 || edge == n - 1 ? n - 2 : edge - 1 }
+                return edge >= index ? edge - 1 : edge
+            }
+            water.entryEdge = water.entryEdge.map(merge)
+            water.spilloverEdge = water.spilloverEdge.map(merge)
+            basin.water = water
+            out = .hardscape(basin)
         }
         return out
     }

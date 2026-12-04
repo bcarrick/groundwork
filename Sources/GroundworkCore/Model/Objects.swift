@@ -54,6 +54,7 @@ public struct Opening: Codable, Equatable, Sendable {
     public var color: String?
     public var grid: [Int]?
     public var shutters: Bool?
+    public var recess: Double?
 }
 
 public struct Roof: Codable, Equatable, Sendable {
@@ -87,6 +88,7 @@ public struct HouseObj: Codable, Equatable, Sendable {
     public var foundation: MatRef
     public var openings: [Opening]
     public var interiorLights: Bool
+    public var facadeDetail: Bool?
 }
 
 // MARK: - Walls, fences, railings
@@ -204,6 +206,7 @@ public struct HardscapeObj: Codable, Equatable, Sendable {
     public var scoring: Scoring
     public var grade: Double
     public var railing: Railing
+    public var water: WaterFeature?
 }
 
 // MARK: - Decks
@@ -485,6 +488,9 @@ public struct PlantObj: Codable, Equatable, Sendable {
     public var elevation: Double
     public var symbol: String?
     public var tint: String?
+    /// Horizontal scale adjustment independent of height, e.g. for a measured crown.
+    public var crownScale: Double?
+    public var estimatedExisting: Bool?
 }
 
 public struct ItemLight: Codable, Equatable, Sendable {
@@ -509,6 +515,8 @@ public struct ItemObj: Codable, Equatable, Sendable {
     public var scale: Double
     public var colors: [String: String]
     public var light: ItemLight?
+    public var modelAsset: String?
+    public var modelSize: [Double]?
 }
 
 // MARK: - Terrain shaping, property, labels
@@ -583,7 +591,7 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
     case terrainPoint(TerrainPointObj)
     case propertyLine(PropertyLineObj)
     case label(LabelObj)
-    /// markup, measure, image3d, stringLights, guide, section (not modeled yet)
+    /// Native markup and string lights, plus other raw objects from existing designs.
     case other(type: String, raw: JSONValue)
 
     private enum TypeKey: String, CodingKey { case type, id }
@@ -699,6 +707,71 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    public var isLocked: Bool {
+        switch self {
+        case .house(let o): o.locked == true
+        case .wall(let o): o.locked == true
+        case .hardscape(let o): o.locked == true
+        case .deck(let o): o.locked == true
+        case .planter(let o): o.locked == true
+        case .custom(let o): o.locked == true
+        case .pergola(let o): o.locked == true
+        case .stairs(let o): o.locked == true
+        case .kitchen(let o): o.locked == true
+        case .plant(let o): o.locked == true
+        case .item(let o): o.locked == true
+        case .terrainLine(let o): o.locked == true
+        case .terrainPoint(let o): o.locked == true
+        case .propertyLine(let o): o.locked == true
+        case .label(let o): o.locked == true
+        case .other(_, let raw): raw["locked"] == .bool(true)
+        }
+    }
+
+    public func settingHidden(_ value: Bool) -> DesignObject {
+        let flag: Bool? = value ? true : nil
+        switch self {
+        case .house(var o): o.hidden = flag; return .house(o)
+        case .wall(var o): o.hidden = flag; return .wall(o)
+        case .hardscape(var o): o.hidden = flag; return .hardscape(o)
+        case .deck(var o): o.hidden = flag; return .deck(o)
+        case .planter(var o): o.hidden = flag; return .planter(o)
+        case .custom(var o): o.hidden = flag; return .custom(o)
+        case .pergola(var o): o.hidden = flag; return .pergola(o)
+        case .stairs(var o): o.hidden = flag; return .stairs(o)
+        case .kitchen(var o): o.hidden = flag; return .kitchen(o)
+        case .plant(var o): o.hidden = flag; return .plant(o)
+        case .item(var o): o.hidden = flag; return .item(o)
+        case .terrainLine(var o): o.hidden = flag; return .terrainLine(o)
+        case .terrainPoint(var o): o.hidden = flag; return .terrainPoint(o)
+        case .propertyLine(var o): o.hidden = flag; return .propertyLine(o)
+        case .label(var o): o.hidden = flag; return .label(o)
+        case .other(let type, let raw): return .other(type: type, raw: raw.setting("hidden", flag.map(JSONValue.bool)))
+        }
+    }
+
+    public func settingLocked(_ value: Bool) -> DesignObject {
+        let flag: Bool? = value ? true : nil
+        switch self {
+        case .house(var o): o.locked = flag; return .house(o)
+        case .wall(var o): o.locked = flag; return .wall(o)
+        case .hardscape(var o): o.locked = flag; return .hardscape(o)
+        case .deck(var o): o.locked = flag; return .deck(o)
+        case .planter(var o): o.locked = flag; return .planter(o)
+        case .custom(var o): o.locked = flag; return .custom(o)
+        case .pergola(var o): o.locked = flag; return .pergola(o)
+        case .stairs(var o): o.locked = flag; return .stairs(o)
+        case .kitchen(var o): o.locked = flag; return .kitchen(o)
+        case .plant(var o): o.locked = flag; return .plant(o)
+        case .item(var o): o.locked = flag; return .item(o)
+        case .terrainLine(var o): o.locked = flag; return .terrainLine(o)
+        case .terrainPoint(var o): o.locked = flag; return .terrainPoint(o)
+        case .propertyLine(var o): o.locked = flag; return .propertyLine(o)
+        case .label(var o): o.locked = flag; return .label(o)
+        case .other(let type, let raw): return .other(type: type, raw: raw.setting("locked", flag.map(JSONValue.bool)))
+        }
+    }
+
     public var isHidden: Bool {
         switch self {
         case .house(let o): o.hidden == true
@@ -750,7 +823,8 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
 
     /// Display label for the object type (matches the web app's TYPE_LABELS).
     public var typeLabel: String {
-        switch type {
+        if case .hardscape(let basin) = self, let water = basin.water { return water.kind.label }
+        return switch type {
         case "house": "House"
         case "wall": "Wall"
         case "hardscape": "Hardscape"
@@ -795,7 +869,7 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
         case .item(var o): o.x += dx; o.y += dy; return .item(o)
         case .terrainPoint(var o): o.x += dx; o.y += dy; return .terrainPoint(o)
         case .label(var o): o.x += dx; o.y += dy; return .label(o)
-        case .other(let type, let raw): return type == "markup" || type == "section" ? .other(type: type, raw: raw.translatedPoints(dx: dx, dy: dy)) : self
+        case .other(let type, let raw): return ["markup", "section", "stringLights"].contains(type) ? .other(type: type, raw: raw.translatedPoints(dx: dx, dy: dy)) : self
         }
     }
 }

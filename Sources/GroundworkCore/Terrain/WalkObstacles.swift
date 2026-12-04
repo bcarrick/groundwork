@@ -14,7 +14,7 @@ public struct WalkObstacles: Sendable {
         var openings: [ClosedRange<Double>]
     }
 
-    var houses: [[Vec2]] = []
+    var footprints: [[Vec2]] = []
     var runs: [Run] = []
 
     /// Walls lower than this can be stepped over (meters).
@@ -25,7 +25,10 @@ public struct WalkObstacles: Sendable {
             switch o {
             case .house(let h) where !h.roofOnly:
                 let pts = PathMath.tessellate(h.points, closed: true)
-                if pts.count >= 3 { houses.append(pts) }
+                if pts.count >= 3 { footprints.append(pts) }
+            case .hardscape(let basin) where basin.water != nil:
+                let outline = PathMath.tessellate(basin.points, closed: true)
+                if outline.count >= 3 { footprints.append(outline) }
             case .wall(let w) where w.height > Self.stepHeight:
                 let pts = PathMath.tessellate(w.points, closed: w.closed)
                 guard pts.count >= 2 else { continue }
@@ -43,11 +46,11 @@ public struct WalkObstacles: Sendable {
         }
     }
 
-    public var isEmpty: Bool { houses.isEmpty && runs.isEmpty }
+    public var isEmpty: Bool { footprints.isEmpty && runs.isEmpty }
 
     /// True when a walker of `radius` standing at `pt` would overlap something solid.
     public func blocked(_ pt: Vec2, radius: Double = 0.25) -> Bool {
-        for h in houses where Polygon.contains(h, pt) || Polygon.distanceToPolyline(pt, h, closed: true) < radius { return true }
+        for h in footprints where Polygon.contains(h, pt) || Polygon.distanceToPolyline(pt, h, closed: true) < radius { return true }
         for r in runs {
             guard Polygon.distanceToSegment(pt, r.a, r.b) < radius + r.halfWidth else { continue }
             let dx = r.b.x - r.a.x, dy = r.b.y - r.a.y

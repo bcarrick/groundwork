@@ -157,7 +157,7 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "add_object",
-   "description": "Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text).",
+   "description": "Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), pool, spa, pond, stream, irrigation_pipe, sprinkler, irrigation_valve, deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -166,6 +166,13 @@ let toolSchemasJSON = #"""
       "enum": [
        "house",
        "hardscape",
+       "pool",
+       "spa",
+       "pond",
+       "stream",
+       "irrigation_pipe",
+       "sprinkler",
+       "irrigation_valve",
        "deck",
        "wall",
        "fence",
@@ -180,6 +187,10 @@ let toolSchemasJSON = #"""
        "label"
       ]
      },
+     "water_depth": {"type": ["number", "string"], "description": "Water depth for a pool, spa, pond or stream, in project units or with units."},
+     "coverage_radius": {"type": ["number", "string"], "description": "Sprinkler coverage radius, in project units or with units."},
+     "bearing_deg": {"type": "number", "description": "Center of sprinkler coverage clockwise from true north."},
+     "sweep_deg": {"type": "number", "minimum": 1, "maximum": 360, "description": "Sprinkler coverage angle."},
      "shape": {
       "type": "object",
       "properties": {
@@ -424,6 +435,7 @@ let toolSchemasJSON = #"""
    "inputSchema": {
     "type": "object",
     "properties": {
+     "recess": {"type": ["number", "string"], "description": "Setback behind a straight wall face, in project units or with units."},
      "house_id": {
       "type": "string"
      },

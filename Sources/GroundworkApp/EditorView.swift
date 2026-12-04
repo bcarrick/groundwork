@@ -9,10 +9,14 @@ struct EditorView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = EditorModel()
     @State private var showInspector = true
+    @State private var showDesign = false
     @State private var handle = EditorHandle()
     @State private var showChatGPT = false
     @State private var showData = false
     @State private var showPhoto = false
+    @State private var showPhotoDesign = false
+    @State private var showPanorama = false
+    @State private var showPathTrace = false
     @State private var showVideo = false
     @State private var showConstruction = false
     @State private var showAR = false
@@ -22,8 +26,17 @@ struct EditorView: View {
 
     var body: some View {
         NavigationSplitView {
-            LibraryView(model: model, units: project.units)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
+            Group {
+                if showDesign {
+                    DesignList(project: project, model: model, edit: edit)
+                } else {
+                    LibraryView(model: model, units: project.units, siteZone: project.site.zone,
+                                plantZoneFilter: project.plantZoneFilter, importedModels: project.importedModels ?? [:], used: Set(project.objects.compactMap { object in
+                        switch object { case .plant(let plant): plant.species; case .item(let item): item.item; default: nil }
+                    }))
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
             VStack(spacing: 0) {
                 content
@@ -49,10 +62,14 @@ struct EditorView: View {
                 .help("Switch between the site plan, split view, and 3D preview")
             }
             ToolbarItem(placement: .navigation) {
+                Button { showDesign.toggle() } label: {
+                    Label(showDesign ? "Show Library" : "Design Objects", systemImage: showDesign ? "books.vertical" : "list.bullet.rectangle")
+                }
+                .help(showDesign ? "Show the drawing tools and catalog" : "Show, hide, lock and select design objects")
                 AssistantsButton { showChatGPT = true }
             }
             ToolbarItem {
-                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showVideo: $showVideo, showAR: $showAR)
+                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR)
             }
             ToolbarItem {
                 Button { showConstruction = true } label: { Label("Construction", systemImage: "doc.richtext") }
@@ -74,6 +91,9 @@ struct EditorView: View {
         .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showPhotoDesign) { PhotoDesignSheet(project: project, edit: edit) }
+        .sheet(isPresented: $showPanorama) { PanoramaSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showPathTrace) { PathTraceSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
         .sheet(isPresented: $showAR) { ARSheet(project: project) }
         .sheet(isPresented: $showExport3D) { Export3DSheet(project: project) }
@@ -140,6 +160,17 @@ struct EditorView: View {
         VStack(spacing: 0) {
             WorkspaceHeader(title: "Site plan", symbol: "map") {
                 HStack(spacing: 2) {
+                    Menu {
+                        Picker("Plan Appearance", selection: Binding(get: { project.planAppearance ?? .color }, set: { style in
+                            edit("Change Plan Appearance") { $0.planAppearance = style == .color ? nil : style }
+                        })) {
+                            ForEach(PlanAppearance.allCases) { style in Text(style.label).tag(style) }
+                        }
+                    } label: { Image(systemName: "paintpalette") }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Plan Appearance")
+                    .help("Choose the plan’s drawing style")
                     WorkspaceIconButton(title: "Zoom Out", symbol: "minus") { model.planZoomSteps -= 1 }
                     WorkspaceIconButton(title: "Zoom In", symbol: "plus") { model.planZoomSteps += 1 }
                     Divider().frame(height: 16).padding(.horizontal, 4)
@@ -157,7 +188,10 @@ struct EditorView: View {
                 CameraModePicker(camera: model.camera)
                 WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
             }
-            SceneView(project: project, camera: model.camera)
+            SceneView(project: project, camera: model.camera) { id in
+                guard model.tool == .select else { return }
+                model.selection = id
+            }
         }
     }
 
@@ -208,7 +242,7 @@ struct EditorView: View {
     }
 
     func deleteSelection() {
-        guard let id = model.selection else { return }
+        guard let id = model.selection, let object = project.object(id: id), !project.isLocked(object) else { return }
         edit("Delete") { $0.objects.removeAll { $0.id == id } }
         model.selection = nil
     }

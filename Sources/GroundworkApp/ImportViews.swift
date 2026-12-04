@@ -207,3 +207,77 @@ enum Calibration {
         return v
     }
 }
+
+struct SurveyImportSheet: View {
+    let project: Project
+    let edit: (String, (inout Project) -> Void) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var source: String?
+    @State private var name = ""
+    @State private var units: DXF.ImportUnits = .feet
+    @State private var fit = false
+    @State private var center = true
+    @State private var normalize = true
+    @State private var points: SurveyPoints?
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Import Survey Elevations").font(.title2.bold())
+            Text("Choose a CSV or tab-delimited file with X, Y and Z columns. Headers can also use Easting, Northing and Elevation.").fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Choose File…", action: choose)
+                Text(name).lineLimit(1)
+            }
+            Form {
+                Picker("Survey units", selection: $units) {
+                    ForEach(DXF.ImportUnits.allCases, id: \.self) { unit in Text(unit.rawValue.capitalized).tag(unit) }
+                }
+                Toggle("Center survey on current site", isOn: $center)
+                Toggle("Resize site to survey bounds", isOn: $fit)
+                Toggle("Use lowest elevation as zero", isOn: $normalize)
+            }.formStyle(.grouped)
+            if let points {
+                Text("\(points.points.count) points · \(LengthFormat.format(points.high - points.low, units: project.units)) elevation range")
+                    .foregroundStyle(.secondary)
+            }
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply Survey") {
+                    guard let points else { return }
+                    edit("Import Survey Elevations") { points.apply(to: &$0, fitSite: fit, centerSurvey: center, normalize: normalize) }
+                    dismiss()
+                }.disabled(points == nil).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .onAppear { units = project.units == .imperial ? .feet : .meters; fit = project.objects.isEmpty }
+        .onChange(of: units) { parse() }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.commaSeparatedText, .tabSeparatedText, .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            source = content
+            name = url.lastPathComponent
+            parse()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func parse() {
+        guard let source else { return }
+        do {
+            points = try SurveyPoints.parse(source, metersPerUnit: units.meters)
+            error = ""
+        } catch {
+            points = nil
+            self.error = error.localizedDescription
+        }
+    }
+}
