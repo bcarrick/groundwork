@@ -53,6 +53,8 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 | `context.md` | Footprint size and outline, floors and roof tags, street side, slope, an index of every image with its camera position, and a prompt for building the model in Blender | OpenStreetMap, Terrarium elevation |
 | `metadata.json` | The same, for scripts | |
 
+**Picking the house.** After you pick the address match, a satellite map shows the recorded building outlines around it, labeled with their house numbers, and highlights the one the capture will use (the building recorded at that address, or the nearest one to the address point). Click a different building to capture that one instead.
+
 **Address check.** In the US, the capture finds the building by its recorded address (USA Structures, FEMA/ORNL), loads the county tax parcel (lot lines plus assessor details such as year built, stories and living area; owner names are never read), and with a Google key reads the house number in narrow Street View shots of the front with Apple's Vision text recognition. The result (confirmed, may not be the right house, or not verified) appears in the window and at the top of `context.md`, with the neighbors' addresses for orientation.
 
 Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates are meters from the building center with x east, y north and z up, the same as Blender's axes. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.

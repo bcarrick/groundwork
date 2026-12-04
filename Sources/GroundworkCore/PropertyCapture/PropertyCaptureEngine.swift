@@ -65,7 +65,7 @@ public final class PropertyCaptureEngine {
         }
     }
 
-    nonisolated static func distance(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
+    public nonisolated static func distance(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
         let v = GIS.toLocal(lat1, lon1, lat2, lon2)
         return hypot(v.x, v.y)
     }

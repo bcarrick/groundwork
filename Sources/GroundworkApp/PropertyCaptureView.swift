@@ -33,6 +33,12 @@ final class PropertyCaptureModel: ObservableObject {
     @Published var folder: URL?
     /// The finished capture's report, for the address check and the Groundwork export.
     @Published var report: PropertyReport?
+    /// Recorded building outlines around the match, for picking the house on the map.
+    @Published var buildings: [BuildingRecord] = []
+    @Published var picked: BuildingRecord?
+    @Published var loadingBuildings = false
+    /// The user clicked a building (rather than the capture finding it from the address).
+    @Published var userPicked = false
     private var task: Task<Void, Never>?
 
     static let folderKey = "PropertyCaptureFolder"
@@ -63,6 +69,7 @@ final class PropertyCaptureModel: ObservableObject {
             selection = found.first?.id
             searchStatus = found.isEmpty ? "No matches. Try adding the city and state or ZIP code." : ""
             searching = false
+            loadBuildings()
         }
     }
 
@@ -94,7 +101,9 @@ final class PropertyCaptureModel: ObservableObject {
         message = "Starting…"
         thumbs = []
         folder = nil
-        let opts = options, base = baseFolder
+        var opts = options
+        if userPicked, let p = picked { opts.targetLat = p.lat; opts.targetLon = p.lon } else { opts.targetLat = nil; opts.targetLon = nil }
+        let base = baseFolder
         task = Task {
             do {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -216,6 +225,8 @@ struct PropertyCaptureView: View {
                     }
                     .pickerStyle(.radioGroup)
                     .labelsHidden()
+                    .onChange(of: model.selection) { model.loadBuildings() }
+                    BuildingPickMap(model: model)
                 }
             } header: {
                 Text("Address")
