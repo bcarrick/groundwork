@@ -113,10 +113,10 @@ public final class PropertyCaptureEngine {
         report = PropertyReport(address: address, resolvedAddress: match.label, lat: match.lat, lon: match.lon)
     }
 
-    /// Runs a capture into a new folder named after the address inside `baseFolder`, and returns that folder.
+    /// Runs a capture into a new `<address>.groundwork` folder inside `baseFolder`, and returns that folder.
     public static func run(match: AddressMatch, address: String, options: CaptureOptions, googleKey: String?, baseFolder: URL,
                            onEvent: @escaping (CaptureEvent) -> Void) async throws -> URL {
-        let folder = PropertyCapture.uniqueFolder(in: baseFolder, name: PropertyCapture.folderName(address))
+        let folder = PropertyCapture.uniqueFolder(in: baseFolder, name: PropertyCapture.folderName(address), suffix: PropertyCapture.folderSuffix)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let engine = PropertyCaptureEngine(match: match, address: address, options: options, googleKey: googleKey, folder: folder, onEvent: onEvent)
         try await engine.capture()

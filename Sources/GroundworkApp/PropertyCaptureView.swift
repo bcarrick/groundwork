@@ -79,7 +79,7 @@ final class PropertyCaptureModel: ObservableObject {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        panel.message = "Each capture goes in a new folder named after the address inside this folder."
+        panel.message = "Each capture goes in its own folder named after the address and ending in .groundwork, inside this folder."
         panel.directoryURL = FileManager.default.fileExists(atPath: baseFolder.path) ? baseFolder : baseFolder.deletingLastPathComponent()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         baseFolder = url
@@ -277,7 +277,7 @@ struct PropertyCaptureView: View {
                     Spacer()
                     Button("Choose…", action: model.chooseFolder)
                 }
-                Text("A new folder named after the address, with the images, context.md and metadata.json.")
+                Text("A new folder named after the address and ending in .groundwork, with the images, context.md and metadata.json.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

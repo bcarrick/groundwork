@@ -221,6 +221,9 @@ public struct PropertyReport: Codable, Sendable {
 // MARK: - Helpers
 
 extension PropertyCapture {
+    /// Every capture folder ends with this, so a capture is recognizable as Groundwork's: `<address>.groundwork`.
+    public static let folderSuffix = ".groundwork"
+
     /// A Finder-safe folder name for an address.
     public static func folderName(_ address: String) -> String {
         var s = address.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: "\\", with: "-")
@@ -232,11 +235,11 @@ extension PropertyCapture {
         return s.isEmpty ? "Property" : s
     }
 
-    /// `base/name`, or `base/name 2`, `name 3`… when it already exists.
-    public static func uniqueFolder(in base: URL, name: String, exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> URL {
-        var url = base.appendingPathComponent(name, isDirectory: true)
+    /// `base/name<suffix>`, or `base/name 2<suffix>`, `name 3<suffix>`… when it already exists.
+    public static func uniqueFolder(in base: URL, name: String, suffix: String = "", exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> URL {
+        var url = base.appendingPathComponent(name + suffix, isDirectory: true)
         var n = 2
-        while exists(url) { url = base.appendingPathComponent("\(name) \(n)", isDirectory: true); n += 1 }
+        while exists(url) { url = base.appendingPathComponent("\(name) \(n)\(suffix)", isDirectory: true); n += 1 }
         return url
     }
 

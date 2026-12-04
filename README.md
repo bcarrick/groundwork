@@ -41,7 +41,7 @@ Claude's `export_ar` tool writes any of the three (`format`: `usdz`, `glb` or `o
 
 ## Capturing a property for 3D modeling
 
-Choose **File > Capture Property from Address…** (Option-Command-N), type an address, pick the match and press **Start Capture**. The window shows a progress bar and the images as they arrive. Everything goes into a new folder named after the address (by default in `~/Documents/Groundwork Property Captures`):
+Choose **File > Capture Property from Address…** (Option-Command-N), type an address, pick the match and press **Start Capture**. The window shows a progress bar and the images as they arrive. Everything goes into a new folder named `<address>.groundwork` (by default in `~/Documents/Groundwork Property Captures`):
 
 | Folder or file | What it holds | Source |
 |---|---|---|

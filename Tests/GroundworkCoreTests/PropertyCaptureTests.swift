@@ -19,6 +19,13 @@ import Testing
         #expect(url.lastPathComponent == "Home 3")
     }
 
+    @Test func captureFoldersEndInGroundwork() {
+        let base = URL(fileURLWithPath: "/tmp/x", isDirectory: true)
+        let taken: Set = ["/tmp/x/Home.groundwork"]
+        let url = PropertyCapture.uniqueFolder(in: base, name: "Home", suffix: PropertyCapture.folderSuffix) { taken.contains($0.path) }
+        #expect(url.lastPathComponent == "Home 2.groundwork")
+    }
+
     @Test func bearingsAndCompass() {
         let o = Vec2(0, 0)
         #expect(PropertyCapture.bearing(o, Vec2(0, 5)) == 0)
