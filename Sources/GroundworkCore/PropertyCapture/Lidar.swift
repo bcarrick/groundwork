@@ -202,9 +202,14 @@ extension GIS {
                         URLQueryItem(name: "pixelType", value: "F32"), URLQueryItem(name: "noData", value: "-9999"),
                         URLQueryItem(name: "interpolation", value: "RSP_BilinearInterpolation"), URLQueryItem(name: "f", value: "image")]
         var req = request(c.url!)
-        req.timeoutInterval = 30
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let (w, h, px) = floatTIFF(d), w == n, h == n else { return nil }
+        // The service often takes 10-30 s; allow a minute, and one retry.
+        req.timeoutInterval = 60
+        var got: (Int, Int, [Float])?
+        for attempt in 0..<2 where got == nil {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+            if let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 { got = floatTIFF(d) }
+        }
+        guard let (w, h, px) = got, w == n, h == n else { return nil }
         // TIFF rows run north to south; flip so row 0 is the south edge.
         var out = [Float](repeating: 0, count: n * n)
         for j in 0..<n { for i in 0..<n { out[j * n + i] = px[(n - 1 - j) * n + i] } }

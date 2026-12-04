@@ -348,6 +348,24 @@ import Testing
         _ = try Project.decode(try p.encoded())
     }
 
+    @Test func settlesHousesAndViewsOnSlopingGround() throws {
+        var p = try CaptureImport.project(from: report())
+        // Ground rising 0.1 m per meter toward the south (lower y): 41 x 41 over the site.
+        let n = 41
+        var g = [Float]()
+        for j in 0..<n { for _ in 0..<n { g.append(Float((Double(n - 1 - j) / Double(n - 1)) * p.site.depth * 0.1)) } }
+        p.terrain.gis = GridData(nx: n, ny: n, data: TerrainEdit.encodeF32(g))
+        CaptureImport.settle(&p)
+        let field = TerrainBuilder.compute(p)
+        guard case .house(let h)? = p.objects.first(where: { if case .house = $0 { return true } else { return false } }) else { Issue.record("no house"); return }
+        // The floor clears the uphill (south) wall: 0.3 m above the ground at y = -6, not buried.
+        let floor = field.baseAt(0, 0) + h.floorHeight
+        #expect(abs(floor - (field.baseAt(0, -6) + 0.3)) < 0.15)
+        // The photo view (camera at y = -25, 2.5 m up) now stands 2.5 m above the ground there.
+        guard case .array(let cams) = p.cameras, case .object(let c)? = cams.first, case .array(let pos)? = c["position"] else { Issue.record("no view"); return }
+        #expect(abs(pos[1].doubleValue! - (field.baseAt(0, -25) + 2.5)) < 0.05)
+    }
+
     @Test func roofAndHeightFromLidar() {
         let r = report()
         #expect(CaptureImport.roofGuess(r).style == "gable")
