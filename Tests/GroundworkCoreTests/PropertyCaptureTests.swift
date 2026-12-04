@@ -272,6 +272,20 @@ import Testing
         #expect((try? JSONDecoder().decode(LidarSummary.self, from: Data(old.utf8)))?.notes == nil)
     }
 
+    @Test func fogThinsOnLargeSites() {
+        var env = Project.new().env
+        env.fog = 0.25
+        let backyard = env.fogDensity(siteSpanM: 120 * 0.3048)
+        #expect(abs(backyard - 0.003) < 1e-9)               // the default site: unchanged
+        #expect(env.fogDensity(siteSpanM: 10) == backyard)    // small sites aren't foggier
+        // A 115 m capture is framed from about 250 m; at that distance it should look like a
+        // backyard at its framing distance (about 80 m): exp-squared fog of under 10 %.
+        let lot = env.fogDensity(siteSpanM: 115)
+        #expect(1 - exp(-pow(lot * 250, 2)) < 0.1)
+        env.fog = 0
+        #expect(env.fogDensity(siteSpanM: 115) == 0)
+    }
+
     @Test func cancellingStopsTheHelperProcess() async throws {
         let started = Date()
         let task = Task { try await LidarHelper.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }

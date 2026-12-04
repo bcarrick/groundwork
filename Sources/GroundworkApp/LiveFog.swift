@@ -68,13 +68,13 @@ final class LiveFog: @unchecked Sendable {
     }
     """
 
-    /// Fog amount 0...1 (the project's `env.fog`) and the horizon color it fades to.
-    func configure(amount: Double, horizon: NSColor) {
+    /// Fog per meter (see `ProjectEnvironment.fogDensity`) and the horizon color it fades to.
+    func configure(density perMeter: Double, horizon: NSColor) {
         let c = horizon.usingColorSpace(.sRGB) ?? horizon
         let e = SIMD3<Float>(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent))
         func lin(_ x: Float) -> Float { x <= 0.04045 ? x / 12.92 : powf((x + 0.055) / 1.055, 2.4) }
         lock.lock(); defer { lock.unlock() }
-        density = Float(max(0, min(1, amount))) * 0.012
+        density = Float(max(0, perMeter))
         colorEncoded = SIMD4(e, 1)
         colorLinear = SIMD4(lin(e.x), lin(e.y), lin(e.z), 1)
     }

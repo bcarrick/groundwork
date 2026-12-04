@@ -97,6 +97,18 @@ public struct ProjectEnvironment: Codable, Equatable, Sendable {
     public var exposure: Double
 }
 
+extension ProjectEnvironment {
+    /// Live-view fog per meter for a site whose longer side is `siteSpanM`. The 3D camera stands back
+    /// in proportion to the site, so a fixed density would wash out a large lot (a 115 m capture is
+    /// framed from about 250 m) while barely touching a backyard. Up to the default 80 × 120 ft site
+    /// it is unchanged; larger sites get proportionally less, so a setting looks alike at the
+    /// framing distance.
+    public func fogDensity(siteSpanM: Double) -> Double {
+        let reference = 37.0
+        return max(0, min(1, fog)) * 0.012 * reference / max(reference, siteSpanM)
+    }
+}
+
 public struct Project: Codable, Equatable, Sendable {
     public var format: String
     public var version: Int

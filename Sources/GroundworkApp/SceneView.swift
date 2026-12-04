@@ -143,7 +143,7 @@ final class GroundworkARView: ARView {
 
     /// Fog in the live view only (see LiveFog).
     private func updateFog(_ project: Project) {
-        fog.configure(amount: project.env.fog, horizon: builder.lighting.skyColors.1)
+        fog.configure(density: project.env.fogDensity(siteSpanM: max(project.site.width, project.site.depth)), horizon: builder.lighting.skyColors.1)
     }
 
     private var pendingTask: Task<Void, Never>?
