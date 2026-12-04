@@ -4,7 +4,18 @@ Windows desktop port of Groundwork, the 3D landscape design app, built with **Ta
 
 It opens and saves the exact same `.groundwork.json` (format `"groundwork"`, version `1`) project files and shared catalogs (`plants.json`, `items.json`, `materials.json`, `wall-presets.json`) as **Groundwork Native** (macOS).
 
-## Prerequisites (Windows 10 / 11)
+## One-Click Windows Installer (No Dev Tools Needed)
+
+You do **not** need Node.js, Rust, or Visual Studio installed on your Windows PC to install and run Groundwork.
+
+Every push to `main` (or tag `v*`) automatically runs [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
+
+- **NSIS Setup (`Groundwork_0.1.0_x64-setup.exe`)** — recommended one-click installer (installs for the current user with no admin prompt, and silently installs WebView2 if missing)
+- **MSI (`Groundwork_0.1.0_x64_en-US.msi`)** — standard Windows Installer package
+
+Download the latest build from your repository's **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `v*`), double-click the `.exe`, and run Groundwork.
+
+## Local Development Prerequisites (Windows 10 / 11)
 
 1. **Node.js 20+** — https://nodejs.org
 2. **Rust toolchain (rustup)** — https://rustup.rs
