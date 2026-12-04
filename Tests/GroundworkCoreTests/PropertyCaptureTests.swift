@@ -103,6 +103,7 @@ import Testing
         #expect(md.contains("most likely faces south"))
         #expect(md.contains("## Start with these images"))
         #expect(md.contains("| `3d-orbit/a.jpg` | Apple Maps 3D Flyover | 0° north | 45° | 150 m | (0.0, -106.1, 106.1) |"))
+        #expect(md.contains("Camera matching"))
         #expect(md.contains("### Street level (1)"))
         #expect(md.contains("Blender 4.x Python script"))
         #expect(md.contains("- Test source"))

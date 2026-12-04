@@ -78,7 +78,7 @@ public final class PropertyCaptureEngine {
         if o.aerial { n += 4 }
         if o.flyover { n += PropertyCapture.orbitPlan(o.coverage).count }
         if o.lookAround { n += PropertyCapture.ringPoints(o.coverage).count }
-        if o.streetView { n += streetViewPanoLimit(o.coverage) * 4 }
+        if o.streetView { n += streetViewPanoLimit(o.coverage) * (o.closeups ? 1 : 4) + (o.closeups ? 15 : 0) }
         return n
     }
 
@@ -146,6 +146,7 @@ public final class PropertyCaptureEngine {
         if o.streetView {
             if let key = googleKey {
                 try await streetView(key: key); try? writeReport()
+                if o.closeups { try await closeupShots(key: key); try? writeReport() }
                 try await houseNumberShots(key: key); try? writeReport()
             } else {
                 report.notes.append("Google Street View was skipped: no API key was set.")
@@ -628,10 +629,11 @@ public final class PropertyCaptureEngine {
             let pos = GIS.toLocal(report.lat, report.lon, p.lat, p.lon)
             let toHouse = PropertyCapture.bearing(pos, Vec2(0, 0))
             let dist = hypot(pos.x, pos.y)
-            let shots: [(h: Double, fov: Double, pitch: Double, what: String)] = [
-                (toHouse, 75, 8, "facing the building"), (toHouse, 40, 10, "zoomed on the building"),
-                (toHouse - 40, 75, 5, "left of the building"), (toHouse + 40, 75, 5, "right of the building"),
-            ]
+            // With close-ups on, the aimed close-ups cover the detail: one wide view per panorama here.
+            let shots: [(h: Double, fov: Double, pitch: Double, what: String)] = options.closeups && report.footprint != nil
+                ? [(toHouse, 75, 8, "facing the building")]
+                : [(toHouse, 75, 8, "facing the building"), (toHouse, 40, 10, "zoomed on the building"),
+                   (toHouse - 40, 75, 5, "left of the building"), (toHouse + 40, 75, 5, "right of the building")]
             for s in shots {
                 try Task.checkCancellation()
                 let h = (s.h + 360).truncatingRemainder(dividingBy: 360)

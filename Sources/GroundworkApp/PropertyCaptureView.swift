@@ -242,6 +242,8 @@ struct PropertyCaptureView: View {
                 toggle("USGS lidar (US)", "Measured roof heights and pitch, trees with heights and crowns, a point cloud and 1 m terrain for Blender. The first time, sets up a small Python environment (about a minute)", $model.options.lidar)
                 toggle("Google Street View", "Needs your own Google Maps Platform API key with the Street View Static API enabled", $model.options.streetView)
                 if model.options.streetView {
+                    Toggle("Close-ups of the front, entry, beds and side yards (about 15 more images)", isOn: $model.options.closeups)
+                        .font(.callout)
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
                     HStack {
                         Text("Saved in your keychain and sent only to Google.").font(.caption).foregroundStyle(.secondary)

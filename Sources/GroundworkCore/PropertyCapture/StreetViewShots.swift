@@ -172,6 +172,66 @@ extension PropertyCaptureEngine {
         }
     }
 
+    /// The street side of the target: direction toward the street, the front line's center and its
+    /// left and right ends (looking from the street), all in local meters.
+    func frontGeometry() -> (toStreet: Vec2, center: Vec2, left: Vec2, right: Vec2, width: Double)? {
+        guard let fp = report.footprint, fp.count > 2 else { return nil }
+        let pts = fp.map { Vec2($0[0], $0[1]) }
+        let b = (report.street?.bearingDeg ?? 180) * .pi / 180
+        let s = Vec2(sin(b), cos(b)), t = Vec2(s.y, -s.x) // t points to the right when facing the house from the street
+        let ps = pts.map { $0.x * s.x + $0.y * s.y }, pt = pts.map { $0.x * t.x + $0.y * t.y }
+        let front = ps.max()!, lo = pt.min()!, hi = pt.max()!
+        func at(_ u: Double) -> Vec2 { Vec2(s.x * front + t.x * u, s.y * front + t.y * u) }
+        // From the street, facing the house, +t is on the viewer's left.
+        return (s, at((lo + hi) / 2), at(hi), at(lo), hi - lo)
+    }
+
+    /// Aimed close-ups of the property from up to three panoramas: the whole front, each half, the
+    /// entry area, the foundation beds, the front yard and both side yards. Every image records its
+    /// panorama, heading, pitch, field of view and focal length for camera matching.
+    func closeupShots(key: String) async throws {
+        guard let g = frontGeometry() else { return }
+        emit("Taking Street View close-ups of the house…")
+        let streetDist = report.street?.distanceM ?? 20
+        let tvec = Vec2(g.toStreet.y, -g.toStreet.x)
+        var panos: [StreetViewPano] = []
+        for side in [0.0, -1.0, 1.0] {
+            let p = Vec2(g.center.x + g.toStreet.x * max(5, streetDist - 2) + tvec.x * side * 18,
+                         g.center.y + g.toStreet.y * max(5, streetDist - 2) + tvec.y * side * 18)
+            let ll = (lat: report.lat + p.y / 111_320, lon: report.lon + p.x / (111_320 * cos(report.lat * .pi / 180)))
+            if let pano = await nearestPano(lat: ll.lat, lon: ll.lon, radius: 30, key: key), !panos.contains(where: { $0.id == pano.id }) { panos.append(pano) }
+        }
+        guard !panos.isEmpty else { return }
+        for (pi, pano) in panos.enumerated() {
+            try Task.checkCancellation()
+            let pp = GIS.toLocal(report.lat, report.lon, pano.lat, pano.lon)
+            let d = hypot(g.center.x - pp.x, g.center.y - pp.y)
+            func heading(_ v: Vec2) -> Double { PropertyCapture.bearing(pp, v) }
+            let spanDeg = abs(((heading(g.left) - heading(g.right)) + 540).truncatingRemainder(dividingBy: 360) - 180)
+            let where_ = pi == 0 ? "in front" : (pi == 1 ? "front left" : "front right")
+            var shots: [(h: Double, pitch: Double, fov: Double, name: String, what: String, key: Bool)] = [
+                (heading(g.center), 4, min(90, max(30, spanDeg + 14)), "front", "the whole front of the house", pi == 0),
+                (heading(Vec2((g.center.x + g.left.x) / 2, (g.center.y + g.left.y) / 2)), 3, 28, "front-left", "the left half of the front, close up", false),
+                (heading(Vec2((g.center.x + g.right.x) / 2, (g.center.y + g.right.y) / 2)), 3, 28, "front-right", "the right half of the front, close up", false),
+                (heading(g.center), -atan2(2.5, d) * 180 / .pi - 2, 42, "beds", "the foundation planting beds along the front", pi == 0),
+            ]
+            if pi == 0 {
+                shots.append((heading(g.center), -18, 75, "yard", "the front yard between the street and the house", false))
+            } else {
+                // The side yard on this panorama's side, past the front corner.
+                let corner = pi == 1 ? g.left : g.right
+                let past = Vec2(corner.x - g.toStreet.x * 8 + (pi == 1 ? 1 : -1) * tvec.x * 4, corner.y - g.toStreet.y * 8 + (pi == 1 ? 1 : -1) * tvec.y * 4)
+                shots.append((heading(past), -3, 45, pi == 1 ? "left-side" : "right-side", "the \(pi == 1 ? "left" : "right") side yard (as seen from the street)", false))
+            }
+            for s in shots {
+                let file = String(format: "street-level/closeups/pano%d_%@.jpg", pi + 1, s.name)
+                let desc = String(format: "Close-up from the street %@ of the house (%.0f m away): %@", where_, d, s.what)
+                _ = try await streetViewShot(pano, heading: s.h, pitch: s.pitch, fov: s.fov, file: file, description: desc, key: key, isKey: s.key)
+            }
+        }
+        report.notes.append("Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json, so a Blender camera can be placed to match each one.")
+    }
+
     /// Reads house numbers in every street-level photo already taken (Look Around and Street View).
     func readNumbersInStreetPhotos() {
         for i in report.images.indices {

@@ -513,7 +513,7 @@ extension PropertyReport {
             md.append("|---|---|---|---|---|---|---|")
             for im in list {
                 let cam = im.camera.map { "(\($0.map { f($0) }.joined(separator: ", ")))" } ?? ""
-                md.append("| `\(im.file)` | \(im.source) | \(im.headingDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "") | \(im.lookDownDeg.map { "\(f($0, 0))°" } ?? "") | \(im.distanceM.map { "\(f($0, 0)) m" } ?? "") | \(cam) | \(im.description)\(im.date.map { " (\($0))" } ?? "") |")
+                md.append("| `\(im.file)` | \(im.source) | \(im.headingDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "") | \(im.lookDownDeg.map { "\(f($0, 0))°" } ?? "") | \(im.distanceM.map { "\(f($0, 0)) m" } ?? "") | \(cam) | \(im.description)\(im.fovDeg.map { "; \(f($0, 0))° field of view" } ?? "")\(im.date.map { " (\($0))" } ?? "") |")
             }
             md.append("")
         }
@@ -524,6 +524,8 @@ extension PropertyReport {
         md.append("Paste this to Claude or ChatGPT along with this file and the key images:")
         md.append("")
         md.append("> Using the attached property context and photos, write a Blender 4.x Python script that builds a 3D model of this house and its lot. Use meters and the coordinate system described in the context (x east, y north, z up, origin at the building center). Extrude the footprint outline as the walls, estimate the wall height from the floor count and photos, and build the roof shape you see in the 3D views (note the ridge direction and pitch). Add windows, doors, garage, porch, chimney and other details visible in the street-level photos, with simple materials that match the colors. Add the ground plane with the terrain slope, the driveway and walks, and major trees, using the top-down aerial (it has a scale bar) for positions. Organize objects into collections (House, Roof, Openings, Site, Plants) and keep the script easy to adjust, with the key dimensions as variables at the top.")
+        md.append("")
+        md.append("Camera matching: every Google Street View image lists its camera position, heading, look-down angle and field of view above; `metadata.json` adds the panorama id and the focal length in pixels (`focalPx`, for the 640 × 640 image). In Blender, set a camera at that position with that rotation and the same field of view to compare the model against the photo.")
         md.append("")
         md.append("Tips: the orbit images all aim at the building center, so their camera positions above can be used to set up Blender cameras and compare the model against the photos (Blender camera sensor fit: match each image's aspect ratio). For photogrammetry, the orbit images form rings around the building at fixed distances and angles.")
         md.append("")
