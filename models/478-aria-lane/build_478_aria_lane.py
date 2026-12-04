@@ -31,7 +31,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Property capture folder (aerial/, 3d-orbit/). Not in git: the imagery is covered by its providers' terms.
 PROPERTY_DIR = os.environ.get("PROPERTY_DIR") or os.path.join(
-    os.path.expanduser("~"), "Documents", "Groundwork Property Captures", "478 aria lane, webster ny")
+    os.path.expanduser("~"), "Documents", "Groundwork Property Captures", "478 aria lane, webster ny.groundwork")
 RENDER_DIR = os.path.join(HERE, "renders")
 BLEND_PATH = os.path.join(HERE, "house_478_aria_lane.blend")
 
