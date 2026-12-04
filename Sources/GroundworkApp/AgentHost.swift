@@ -208,6 +208,12 @@ enum AgentHost {
             let height = view == "overview" ? r * 0.6 : r * 0.35
             cam = Renderers.Camera(eye: SIMD3(Float(cx + d.0 * dist), Float(height), Float(-(cy + d.1 * dist))), target: SIMD3(Float(cx), 1, Float(-cy)))
         }
+        if let h = a["fov"]?.doubleValue {
+            // The renderer's field of view is vertical; the tool takes the horizontal one, like a photo's.
+            guard (5...140).contains(h) else { throw ToolError("fov must be between 5 and 140 degrees.") }
+            let v = 2 * atan(tan(h / 2 * .pi / 180) * Double(sz.height) / Double(sz.width)) * 180 / .pi
+            cam.fov = Float(v)
+        }
         let img = try await Renderers.scene(p, size: sz, camera: cam)
         guard let data = Renderers.jpeg(img) else { throw ToolError("The 3D view couldn't be rendered.") }
         var note = ""

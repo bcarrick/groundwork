@@ -992,7 +992,7 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "render_3d",
-   "description": "Render a 3D image of the design to check your work. view: overview (default), north/south/east/west/southeast/... (looking from that side), a saved view name, or a custom eye [x, y, height] and target [x, y, height]. Optional time of day just for this render.",
+   "description": "Render a 3D image of the design to check your work. view: overview (default), north/south/east/west/southeast/... (looking from that side), a saved view name, or a custom eye [x, y, height] and target [x, y, height]. Optional fov (horizontal degrees) to match a photo, and time of day just for this render.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1022,6 +1022,10 @@ let toolSchemasJSON = #"""
        ]
       },
       "description": "[x, y] or [x, y, bulge]"
+     },
+     "fov": {
+      "type": "number",
+      "description": "horizontal field of view in degrees (default about 72 for a 1280×800 render); match a photo's field of view to compare the model with it"
      },
      "time": {
       "type": "number"

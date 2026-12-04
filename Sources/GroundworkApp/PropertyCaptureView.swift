@@ -158,6 +158,13 @@ final class PropertyCaptureModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent("context.md")])
     }
 
+    func openDesign() {
+        guard let folder, let name = report?.designFile else { return }
+        NSDocumentController.shared.openDocument(withContentsOf: folder.appendingPathComponent(name), display: true) { _, _, error in
+            if let error { NSAlert(error: error).runModal() }
+        }
+    }
+
     func openContext() {
         guard let folder else { return }
         NSWorkspace.shared.open(folder.appendingPathComponent("context.md"))
@@ -396,6 +403,10 @@ struct PropertyCaptureView: View {
                 Button("New Capture", action: model.reset)
                 Spacer()
                 if model.folder != nil {
+                    if model.report?.designFile != nil {
+                        Button("Open in Groundwork", action: model.openDesign)
+                            .help("Opens the design written with the capture: aerial, terrain, house, lot lines, trees and photo views")
+                    }
                     Button("Open context.md", action: model.openContext)
                     Button("Show in Finder", action: model.reveal).keyboardShortcut(.defaultAction)
                 }

@@ -266,3 +266,52 @@ import Testing
         #expect(r.yardDescription(15, 0).hasPrefix("right side yard"))
     }
 }
+
+@Suite struct CaptureImportTests {
+    func report() -> PropertyReport {
+        var r = PropertyReport(address: "1 Test Lane", resolvedAddress: "1 Test Ln, Testville", lat: 43.2, lon: -77.5)
+        r.footprint = [[-10, -6], [10, -6], [10, 6], [-10, 6]]
+        r.parcelOutline = [[-20, -30], [20, -30], [20, 40], [-20, 40]]
+        r.parcel = ParcelRecord(address: "1 Test Ln", outline: [], acres: 0.6, yearBuilt: 2002, stories: 2, livingAreaSqFt: 2700, style: nil, exteriorWall: nil,
+                                bedrooms: nil, fullBaths: nil, halfBaths: nil, basement: nil, propertyClass: nil, lotDescription: nil, frontageFt: nil,
+                                depthFt: nil, parcelID: nil, source: "test", serviceURL: "u")
+        r.neighbors = [NearbyBuilding(address: "3 Test Lane", center: [30, 0], outline: [[25, -5], [35, -5], [35, 5], [25, 5]], areaM2: 100)]
+        r.lidar = LidarSummary(survey: "T", tiles: [], radiusM: 60, pointCount: 1, classes: [:], groundZ: 100, terrainRangeM: 2,
+                               building: LidarBuilding(groundZ: 100, ridgeM: 9.5, eaveM: 5.0, meanRoofM: 7, roofPoints: 900, roofPlanes: [
+                                   LidarRoofPlane(pitchDeg: 40, pitch12: 10, facesDeg: 0, areaM2: 30), LidarRoofPlane(pitchDeg: 40, pitch12: 10, facesDeg: 180, areaM2: 30),
+                               ]),
+                               trees: [LidarTree(x: 5, y: 20, heightM: 22, crownRadiusM: 7), LidarTree(x: -8, y: -15, heightM: 6, crownRadiusM: 2)],
+                               shrubs: [LidarShrub(x: -6, y: -12, areaM2: 7, heightM: 2.4, lengthM: 3)], canopyOnLotPercent: 50, files: [])
+        var im = CapturedImage(file: "street-level/closeups/pano1_front.jpg", source: "Google Street View", kind: "street", description: "front",
+                               headingDeg: 0, lookDownDeg: -4, distanceM: 25, camera: [0, -25, 2.5], fovDeg: 60)
+        im.panoID = "abc"
+        r.images = [im]
+        return r
+    }
+
+    @Test func buildsADesignFromACapture() throws {
+        let p = try CaptureImport.project(from: report())
+        let houses = p.objects.compactMap { if case .house(let h) = $0 { return h } else { return nil } }
+        #expect(houses.count == 2)
+        let plants = p.objects.filter { if case .plant = $0 { return true } else { return false } }
+        #expect(plants.count == 3)
+        #expect(p.objects.contains { if case .propertyLine = $0 { return true } else { return false } })
+        #expect(p.site.width >= 50 && p.site.x == -p.site.width / 2)
+        guard case .array(let cams) = p.cameras, case .object(let c)? = cams.first else { Issue.record("no saved views"); return }
+        #expect(c["name"] == .string("Photo: pano1_front"))
+        #expect(c["fov"] == .number(60))
+        // Looking north (heading 0) from y = -25: the target is further north, which is -z in 3D.
+        if case .array(let pos)? = c["position"], case .array(let tgt)? = c["target"] {
+            #expect(pos[2].doubleValue! == 25 && tgt[2].doubleValue! < pos[2].doubleValue!)
+        }
+        // Round-trips as a Groundwork document.
+        _ = try Project.decode(try p.encoded())
+    }
+
+    @Test func roofAndHeightFromLidar() {
+        let r = report()
+        #expect(CaptureImport.roofGuess(r).style == "gable")
+        #expect(CaptureImport.roofGuess(r).pitch == "10/12")
+        #expect(abs(CaptureImport.wallHeight(r) - 4.7) < 1e-9)
+    }
+}

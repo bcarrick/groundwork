@@ -159,6 +159,13 @@ public final class PropertyCaptureEngine {
         if streetViewImages > 0 {
             report.notes.append("This capture downloaded \(streetViewImages) Google Street View images (billable after Google's free monthly allowance; metadata lookups are free).")
         }
+        try Task.checkCancellation()
+        if report.footprint != nil {
+            emit("Writing the Groundwork design…")
+            do { report.designFile = try await CaptureImport.writeDesign(report, to: folder) } catch {
+                report.notes.append("The Groundwork design couldn't be written: \(error.localizedDescription)")
+            }
+        }
         emit("Making contact sheets…")
         await contactSheets()
         step("Writing context.md…")

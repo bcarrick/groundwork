@@ -207,6 +207,8 @@ public struct PropertyReport: Codable, Sendable {
     public var parcelOutline: [[Double]]?
     public var addressCheck: AddressCheck?
     public var lidar: LidarSummary?
+    /// The Groundwork design written into the capture folder.
+    public var designFile: String?
     public var terrainSource: String?
 
     public init(address: String, resolvedAddress: String, lat: Double, lon: Double, createdAt: Date = Date()) {
@@ -583,6 +585,13 @@ extension PropertyReport {
             md.append("")
         }
         if images.isEmpty { md.append("No images were captured."); md.append("") }
+
+        if let d = designFile {
+            md.append("## Groundwork design")
+            md.append("")
+            md.append("`\(d)` opens in Groundwork with the aerial photo and terrain, the house from its outline\(lidar?.building != nil ? " and lidar heights" : ""), the lot lines, neighboring buildings\(lidar != nil ? ", trees and shrubs at their measured positions and sizes (species are placeholders)" : ""), and a saved view for each Street View photo, named after the photo. Refine it there, or ask Claude or ChatGPT to through Groundwork's assistant connection.")
+            md.append("")
+        }
 
         md.append("## Prompt to build the model")
         md.append("")

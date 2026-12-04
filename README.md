@@ -63,6 +63,8 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 **Landscape inventory.** With lidar on, `context.md` lists the trees on the lot (front, back or side yard, position, height and crown spread), patches of low planting such as shrubs and hedges, and how much of the lot is under tree canopy, along with the close-up photos to identify species from.
 
+**Groundwork design.** When the capture finds the building, it also writes `<address>.groundwork.json` into the folder: the aerial photo and terrain, the house from its outline (with lidar heights and roof pitch when measured), the lot lines, neighboring buildings, trees and shrubs at their measured positions and sizes (species are placeholders), and a saved view matching each Street View photo. **Open in Groundwork** in the finished capture window opens it. The assistants' `render_3d` tool also takes a `fov` (horizontal degrees) to match a photo's field of view.
+
 Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates are meters from the building center with x east, y north and z up, the same as Blender's axes. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
 
 ## Releasing
