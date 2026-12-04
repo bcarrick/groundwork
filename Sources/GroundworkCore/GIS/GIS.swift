@@ -188,32 +188,68 @@ public enum GIS {
 
     /// Runs an Overpass query on the main server, then public mirrors, then all of them again after a
     /// pause: the servers are often briefly overloaded, and a broken mirror can answer 200 with an HTML error.
+    /// Public Overpass servers, fastest first as of December 2026. Their speed and health change
+    /// (a mirror can answer instantly with an error page while its database is down), so they race.
+    static let overpassEndpoints = ["https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter",
+                                    "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+                                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+
+    /// Runs an Overpass query. The next server starts when the last one fails or hasn't answered
+    /// within 3 s; the first good answer wins and the rest are cancelled.
     static func overpass(_ q: String) async throws -> Data {
-        var lastError: Error = ToolError("OpenStreetMap lookup failed.")
-        let endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
-        for round in 0..<2 {
-            if round > 0 { try await Task.sleep(nanoseconds: 4_000_000_000) }
-            for endpoint in endpoints {
-                var r = request(URL(string: endpoint)!)
-                r.httpMethod = "POST"
-                r.timeoutInterval = 40
-                r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-                r.httpBody = ("data=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")).data(using: .utf8)
-                do {
-                    let (d, resp) = try await URLSession.shared.data(for: r)
-                    if let h = resp as? HTTPURLResponse, h.statusCode != 200 { lastError = ToolError("OpenStreetMap lookup failed (\(h.statusCode))."); continue }
-                    // JSON output, and no runtime error remark (a timed-out query returns partial data with one).
-                    guard d.first(where: { !($0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09) }) == UInt8(ascii: "{") else {
-                        lastError = ToolError("OpenStreetMap server is unavailable."); continue
-                    }
-                    if let tail = String(data: d.suffix(600), encoding: .utf8), tail.contains("\"remark\""), tail.contains("error") {
-                        lastError = ToolError("OpenStreetMap server is busy."); continue
-                    }
-                    return d
-                } catch is CancellationError { throw CancellationError() } catch { lastError = error }
+        enum Event: Sendable { case answer(Result<Data, Error>), waited(Int) }
+        let endpoints = overpassEndpoints
+        let result: Result<Data, Error> = await withTaskGroup(of: Event.self) { group in
+            var next = 0, running = 0
+            var lastError: Error = ToolError("OpenStreetMap lookup failed.")
+            func launch(_ group: inout TaskGroup<Event>) {
+                let endpoint = endpoints[next], index = next
+                next += 1; running += 1
+                group.addTask { .answer(await overpassOnce(q, endpoint: endpoint)) }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    return .waited(index)
+                }
             }
+            launch(&group)
+            while let event = await group.next() {
+                switch event {
+                case .answer(.success(let d)):
+                    group.cancelAll()
+                    return .success(d)
+                case .answer(.failure(let e)):
+                    running -= 1
+                    if !(e is CancellationError) { lastError = e }
+                    if next < endpoints.count { launch(&group) } else if running == 0 { group.cancelAll(); return .failure(lastError) }
+                case .waited(let index):
+                    // Only the newest server's timer starts another, so failures and timers don't double up.
+                    if index == next - 1, next < endpoints.count, !Task.isCancelled { launch(&group) }
+                }
+            }
+            return .failure(lastError)
         }
-        throw lastError
+        try Task.checkCancellation()
+        return try result.get()
+    }
+
+    static func overpassOnce(_ q: String, endpoint: String) async -> Result<Data, Error> {
+        var r = request(URL(string: endpoint)!)
+        r.httpMethod = "POST"
+        r.timeoutInterval = 30
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        r.httpBody = ("data=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")).data(using: .utf8)
+        do {
+            let (d, resp) = try await URLSession.shared.data(for: r)
+            if let h = resp as? HTTPURLResponse, h.statusCode != 200 { return .failure(ToolError("OpenStreetMap lookup failed (\(h.statusCode)).")) }
+            // JSON output, and no runtime error remark (a timed-out query returns partial data with one).
+            guard d.first(where: { !($0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09) }) == UInt8(ascii: "{") else {
+                return .failure(ToolError("OpenStreetMap server is unavailable."))
+            }
+            if let tail = String(data: d.suffix(600), encoding: .utf8), tail.contains("\"remark\""), tail.contains("error") {
+                return .failure(ToolError("OpenStreetMap server is busy."))
+            }
+            return .success(d)
+        } catch { return .failure(error) }
     }
 
     /// Loads aerial imagery, terrain and buildings for a location onto the project's site.

@@ -28,6 +28,11 @@ final class PropertyCaptureModel: ObservableObject {
     @Published var done = 0
     @Published var total = 0
     @Published var message = ""
+    /// The lidar analysis, which runs alongside the images: its progress, then its result.
+    @Published var lidarStatus: String?
+    /// When the capture started and ended, for the clock on the progress screen.
+    @Published var startedAt: Date?
+    @Published var endedAt: Date?
     @Published var thumbs: [Thumb] = []
     @Published var imageCount = 0
     @Published var folder: URL?
@@ -99,12 +104,15 @@ final class PropertyCaptureModel: ObservableObject {
         phase = .running
         progress = 0; done = 0; total = 0; imageCount = 0
         message = "Starting…"
+        lidarStatus = nil
+        startedAt = Date(); endedAt = nil
         thumbs = []
         folder = nil
         var opts = options
         if userPicked, let p = picked { opts.targetLat = p.lat; opts.targetLon = p.lon } else { opts.targetLat = nil; opts.targetLon = nil }
         let base = baseFolder
         task = Task {
+            defer { endedAt = Date() }
             do {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
                 let f = try await PropertyCaptureEngine.run(match: match, address: name, options: opts, googleKey: opts.streetView ? key : nil, baseFolder: base) { [weak self] e in
@@ -127,6 +135,7 @@ final class PropertyCaptureModel: ObservableObject {
         total = e.total
         progress = e.fraction
         message = e.message
+        lidarStatus = e.background
         if let url = e.image {
             if folder == nil { folder = url.deletingLastPathComponent().deletingLastPathComponent() }
             imageCount += 1
@@ -314,10 +323,16 @@ struct PropertyCaptureView: View {
                             .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
+                clock
                 ProgressView(value: model.progress)
                     .tint(GroundworkStyle.accent)
                 Text(statusDetail)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                if let l = model.lidarStatus {
+                    Label { Text("Lidar: " + l).lineLimit(2) } icon: { Image(systemName: "dot.radiowaves.up.forward") }
+                        .font(.callout).foregroundStyle(.secondary)
+                        .help("The USGS lidar analysis runs alongside the images.")
+                }
                 if model.phase == .finished, let c = model.report?.addressCheck { addressBanner(c) }
             }
             .padding(.horizontal, 20)
@@ -339,6 +354,38 @@ struct PropertyCaptureView: View {
                 .padding(.bottom, 16)
             }
         }
+    }
+
+    /// Time since the capture started, and a rough time left once enough of it is done.
+    private var clock: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            if let start = model.startedAt {
+                let end = model.endedAt ?? ctx.date
+                let elapsed = max(0, end.timeIntervalSince(start))
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                    Text(model.endedAt == nil ? "\(Self.duration(elapsed)) elapsed" : "Took \(Self.duration(elapsed))")
+                    if model.endedAt == nil, let left = Self.timeLeft(elapsed: elapsed, fraction: model.progress) {
+                        Text("· about \(left) left")
+                    }
+                }
+                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    static func duration(_ t: TimeInterval) -> String {
+        let s = Int(t)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// Straight-line estimate from the share done; shown only after 20 s and 5 %, when it means something.
+    static func timeLeft(elapsed: TimeInterval, fraction: Double) -> String? {
+        guard elapsed >= 20, fraction >= 0.05, fraction < 1 else { return nil }
+        let left = elapsed / fraction * (1 - fraction)
+        if left < 60 { return "\(max(5, Int(left / 5) * 5)) s" }
+        let m = Int((left / 60).rounded())
+        return m == 1 ? "1 min" : "\(m) min"
     }
 
     private func addressBanner(_ c: AddressCheck) -> some View {

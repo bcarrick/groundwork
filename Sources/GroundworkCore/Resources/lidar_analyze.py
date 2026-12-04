@@ -44,13 +44,37 @@ def http(url, timeout=90, start=None):
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except Exception as e:  # noqa: BLE001 - retried, then reported
-            if attempt == 3:
+            code = getattr(e, "code", 0)
+            # Missing or forbidden won't change on a retry (S3 answers 403 for a missing key).
+            if attempt == 3 or code in (400, 401, 403, 404, 410):
                 raise
             # 429: the server asks to slow down.
             time.sleep((20 + attempt * 20) if getattr(e, "code", 0) == 429 else 2 + attempt * 3)
 
 
-def find_tiles(lat, lon, r):
+def year(i):
+    for k in ("publicationDate", "dateCreated", "lastUpdated"):
+        v = i.get(k) or ""
+        if v[:4].isdigit():
+            return int(v[:4])
+    return 0
+
+
+def survey_name(i):
+    t = i.get("title", "")
+    return t.split(" ")[4] if t.startswith("USGS Lidar Point Cloud") and len(t.split(" ")) > 4 else t
+
+
+def survey_year(tiles):
+    """The year the lidar was flown, from the tile names (…_2018_D19_…, …_2023.laz), else the publication year."""
+    import re
+    years = [int(y) for t in tiles for y in re.findall(r"(?<!\d)(20[0-3]\d|19\d\d)(?!\d)", os.path.basename(t["downloadURL"]))]
+    return max(years) if years else max(year(t) for t in tiles)
+
+
+def find_surveys(lat, lon, r):
+    """The surveys covering the circle, newest first, each a list of its tiles. Tiles of different
+    surveys overlap and would double the points, so only one survey is used."""
     dlat = r / 111320.0
     dlon = r / (111320.0 * math.cos(math.radians(lat)))
     q = urllib.parse.urlencode({"datasets": "Lidar Point Cloud (LPC)", "bbox": f"{lon - dlon},{lat - dlat},{lon + dlon},{lat + dlat}",
@@ -58,27 +82,13 @@ def find_tiles(lat, lon, r):
     with http(f"{TNM}?{q}") as resp:
         items = json.load(resp).get("items", [])
     items = [i for i in items if i.get("downloadURL", "").lower().endswith((".laz", ".las"))]
-    if not items:
-        return []
-
-    def year(i):
-        for k in ("publicationDate", "dateCreated", "lastUpdated"):
-            v = i.get(k) or ""
-            if v[:4].isdigit():
-                return int(v[:4])
-        return 0
-
-    # Newest survey only: tiles of different surveys overlap and would double the points.
-    def survey(i):
-        t = i.get("title", "")
-        return t.split(" ")[4] if t.startswith("USGS Lidar Point Cloud") and len(t.split(" ")) > 4 else t
-
-    newest = max(items, key=year)
-    s = survey(newest)
-    return [i for i in items if survey(i) == s] or [newest]
+    groups = {}
+    for i in items:
+        groups.setdefault(survey_name(i), []).append(i)
+    return sorted(groups.values(), key=lambda g: (survey_year(g), max(year(t) for t in g)), reverse=True)
 
 
-def download(item, cache):
+def download(item, cache, label):
     os.makedirs(cache, exist_ok=True)
     url = item["downloadURL"]
     path = os.path.join(cache, os.path.basename(urllib.parse.urlparse(url).path))
@@ -88,15 +98,22 @@ def download(item, cache):
     part = path + ".part"
     have = os.path.getsize(part) if os.path.exists(part) else 0
     with http(url, timeout=180, start=have or None) as resp, open(part, "ab" if have else "wb") as f:
-        got, last = have, 0
+        got, last, t0 = have, 0, time.time()
         while True:
             chunk = resp.read(1 << 20)
             if not chunk:
                 break
             f.write(chunk)
             got += len(chunk)
-            if size and time.time() - last > 2:
-                say(f"Downloading lidar {os.path.basename(path)}: {got * 100 // size}%")
+            if time.time() - last > 1:
+                rate = (got - have) / max(0.1, time.time() - t0)
+                msg = f"Downloading {label}: {got / 1e6:.0f}"
+                msg += f" of {size / 1e6:.0f} MB" if size else " MB"
+                msg += f" at {rate / 1e6:.1f} MB/s" if rate > 0 else ""
+                if size and rate > 0:
+                    left = (size - got) / rate
+                    msg += f", about {left / 60:.0f} min left" if left >= 90 else f", about {left:.0f} s left"
+                say(msg)
                 last = time.time()
     os.replace(part, path)
     return path
@@ -385,35 +402,50 @@ def main():
     import laspy
     from pyproj import CRS, Transformer
 
-    say("Finding USGS lidar tiles…")
+    say("Finding USGS lidar surveys…")
     try:
-        items = find_tiles(lat, lon, R)
+        surveys = find_surveys(lat, lon, R)
     except Exception as e:  # noqa: BLE001
         fail(f"The National Map lidar search failed: {e}")
-    if not items:
+    if not surveys:
         fail("USGS has no lidar point cloud here.")
-    survey = items[0].get("title", "")
     xs, ys, zs, cs = [], [], [], []
     paths = []
-    # The Entwine copy on AWS sends only the pieces around the house; the tile server (rockyweb)
-    # sends whole 40 MB tiles and rate-limits, so it is the fallback.
-    ept = None
-    for name in ept_name(items[0]):
-        try:
-            say(f"Reading lidar {name} from the USGS cloud copy…")
-            ept = read_ept(name, lat, lon, R)
-            if ept is not None:
-                survey = name
-                break
-        except Exception as e:  # noqa: BLE001
-            say(f"Cloud copy {name} unavailable ({e}); trying the tile server")
+    notes = []
+    # The Entwine copy on AWS sends only the pieces around the house, in seconds. The tile server
+    # (rockyweb) sends whole tiles of 20–180 MB and rate-limits, so a survey that is only there is
+    # used only when no survey here is on the cloud copy.
+    ept, survey = None, ""
+    skipped = []
+    for tiles in surveys:
+        for name in ept_name(tiles[0]):
+            try:
+                say(f"Reading lidar survey {name} from the USGS cloud copy…")
+                ept = read_ept(name, lat, lon, R)
+                if ept is not None:
+                    survey = name
+                    break
+            except Exception as e:  # noqa: BLE001
+                say(f"{name} isn't on the USGS cloud copy ({type(e).__name__})")
+        if ept is not None:
+            break
+        skipped.append(tiles)
     if ept is not None:
         xs, ys, zs, cs = [ept[0]], [ept[1]], [ept[2]], [ept[3]]
+        if skipped:
+            newer = skipped[0]
+            notes.append(f"A newer survey, {survey_name(newer[0])} ({survey_year(newer)}), covers this spot, but USGS offers it only as whole-tile downloads "
+                         f"({sum((t.get('sizeInBytes') or 0) for t in newer) / 1e6:.0f} MB here), so this capture used {survey} ({survey_year(tiles)}), "
+                         f"which reads in seconds. Anything built or planted since then won't be in the lidar.")
     else:
-        for it in items:
-            say(f"Downloading lidar {os.path.basename(it['downloadURL'])}…")
+        tiles = surveys[0]
+        survey = survey_name(tiles[0])
+        total = sum((t.get("sizeInBytes") or 0) for t in tiles)
+        say(f"No survey here is on the USGS cloud copy; downloading {len(tiles)} tile{'s' if len(tiles) != 1 else ''} of {survey}"
+            + (f" ({total / 1e6:.0f} MB)" if total else "") + "…")
+        for k, it in enumerate(tiles):
             try:
-                paths.append(download(it, args["cache"]))
+                paths.append(download(it, args["cache"], f"lidar tile {k + 1} of {len(tiles)}"))
             except Exception as e:  # noqa: BLE001
                 fail(f"Downloading {it['downloadURL']} failed: {e}")
     for path in paths:
@@ -550,7 +582,8 @@ def main():
     classes = {str(int(k)): int(v) for k, v in zip(*np.unique(cls, return_counts=True))}
     result = {"survey": survey, "tiles": [os.path.basename(p) for p in paths] or ["usgs-lidar-public (Entwine)"], "radiusM": R, "pointCount": int(len(x)),
               "classes": classes, "groundZ": round(z0, 2), "terrainRangeM": round(float(np.nanmax(dtm) - np.nanmin(dtm)), 2),
-              "building": building, "trees": trees, "shrubs": shrubs, "canopyOnLotPercent": canopy_on_lot, "files": ["lidar/points.ply", "lidar/terrain_1m.obj", "lidar/summary.json"]}
+              "building": building, "trees": trees, "shrubs": shrubs, "canopyOnLotPercent": canopy_on_lot, "files": ["lidar/points.ply", "lidar/terrain_1m.obj", "lidar/summary.json"],
+              "notes": notes}
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({"result": result}), flush=True)

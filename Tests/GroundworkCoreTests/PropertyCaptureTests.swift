@@ -262,6 +262,25 @@ import Testing
         #expect(md.contains("## Landscape inventory"))
     }
 
+    @Test func contextExplainsAPassedOverSurvey() {
+        var r = PropertyReport(address: "1 Lake Rd", resolvedAddress: "1 Lake Rd", lat: 43.2, lon: -77.4)
+        r.lidar = LidarSummary(survey: "NY_FEMAR2_Central_3_2018", tiles: [], radiusM: 60, pointCount: 10, classes: [:], groundZ: 80, terrainRangeM: 1,
+                               building: nil, trees: [], files: [], notes: ["A newer survey, NY_LakeOntarioShoreline_A23 (2023), covers this spot."])
+        #expect(r.contextMarkdown().contains("A newer survey, NY_LakeOntarioShoreline_A23 (2023), covers this spot."))
+        // Captures from before the notes field still decode.
+        let old = #"{"survey":"S","tiles":[],"radiusM":60,"pointCount":1,"classes":{},"groundZ":1,"terrainRangeM":1,"trees":[],"files":[]}"#
+        #expect((try? JSONDecoder().decode(LidarSummary.self, from: Data(old.utf8)))?.notes == nil)
+    }
+
+    @Test func cancellingStopsTheHelperProcess() async throws {
+        let started = Date()
+        let task = Task { try await LidarHelper.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }
+        try await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
     @Test func describesYards() {
         var r = PropertyReport(address: "1 Test", resolvedAddress: "1 Test", lat: 0, lon: 0)
         r.footprint = [[-10, -6], [10, -6], [10, 6], [-10, 6]]

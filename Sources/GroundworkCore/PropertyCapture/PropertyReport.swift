@@ -486,6 +486,7 @@ extension PropertyReport {
             md.append("## Lidar measurements")
             md.append("")
             md.append("USGS 3DEP lidar, survey \(l.survey): \(l.pointCount) points within \(f(l.radiusM, 0)) m. Heights are above the ground at the house; positions use this file's coordinates. Lidar shows the property as it was on the survey date, so newer trees and additions won't be in it.")
+            for n in l.notes ?? [] { md.append(""); md.append(n) }
             md.append("")
             if let b = l.building {
                 md.append("- Roof ridge: \(f(b.ridgeM)) m (\(f(b.ridgeM * 3.28084, 0)) ft); average roof surface \(f(b.meanRoofM)) m" + (b.eaveM.map { "; eaves about \(f($0)) m (\(f($0 * 3.28084, 0)) ft)" } ?? ""))

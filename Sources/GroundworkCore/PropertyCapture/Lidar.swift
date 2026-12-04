@@ -59,6 +59,8 @@ public struct LidarSummary: Codable, Sendable, Equatable {
     /// Share of the lot under tree canopy taller than 3 m.
     public var canopyOnLotPercent: Double?
     public var files: [String]
+    /// Which survey was used and why, when a newer one was passed over.
+    public var notes: [String]?
 }
 
 public enum LidarHelper {
@@ -103,32 +105,50 @@ public enum LidarHelper {
         var all: String { lock.lock(); defer { lock.unlock() }; return text }
     }
 
-    /// Runs a command and returns its exit status and combined output.
-    static func run(_ exe: URL, _ args: [String], stdin: Data? = nil, onLine: ((String) -> Void)? = nil) async throws -> (Int32, String) {
-        try await withCheckedThrowingContinuation { cont in
-            let p = Process()
-            p.executableURL = exe
-            p.arguments = args
-            let out = Pipe(), inp = Pipe()
-            p.standardOutput = out
-            p.standardError = out
-            p.standardInput = inp
-            let buf = LineBuffer(onLine: onLine)
-            out.fileHandleForReading.readabilityHandler = { h in
-                let d = h.availableData
-                if !d.isEmpty { buf.append(d) }
-            }
-            p.terminationHandler = { proc in
-                out.fileHandleForReading.readabilityHandler = nil
-                buf.append(out.fileHandleForReading.readDataToEndOfFile(), final: true)
-                cont.resume(returning: (proc.terminationStatus, buf.all))
-            }
-            do {
-                try p.run()
-                if let stdin { inp.fileHandleForWriting.write(stdin) }
-                try? inp.fileHandleForWriting.close()
-            } catch { cont.resume(throwing: error) }
+    /// Holds the running process so a cancel can stop it.
+    final class ProcessBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+        func set(_ p: Process) -> Bool { lock.lock(); defer { lock.unlock() }; process = p; return !cancelled }
+        func cancel() {
+            lock.lock(); cancelled = true; let p = process; lock.unlock()
+            if let p, p.isRunning { p.terminate() }
         }
+    }
+
+    /// Runs a command and returns its exit status and combined output. Cancelling the task stops the process.
+    static func run(_ exe: URL, _ args: [String], stdin: Data? = nil, onLine: ((String) -> Void)? = nil) async throws -> (Int32, String) {
+        let box = ProcessBox()
+        let result: (Int32, String) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                let p = Process()
+                p.executableURL = exe
+                p.arguments = args
+                let out = Pipe(), inp = Pipe()
+                p.standardOutput = out
+                p.standardError = out
+                p.standardInput = inp
+                let buf = LineBuffer(onLine: onLine)
+                out.fileHandleForReading.readabilityHandler = { h in
+                    let d = h.availableData
+                    if !d.isEmpty { buf.append(d) }
+                }
+                p.terminationHandler = { proc in
+                    out.fileHandleForReading.readabilityHandler = nil
+                    buf.append(out.fileHandleForReading.readDataToEndOfFile(), final: true)
+                    cont.resume(returning: (proc.terminationStatus, buf.all))
+                }
+                do {
+                    try p.run()
+                    if !box.set(p) { p.terminate() }
+                    if let stdin { inp.fileHandleForWriting.write(stdin) }
+                    try? inp.fileHandleForWriting.close()
+                } catch { cont.resume(throwing: error) }
+            }
+        } onCancel: { box.cancel() }
+        try Task.checkCancellation()
+        return result
     }
 
     /// Creates the Python environment with laspy, numpy and pyproj if it isn't there yet.

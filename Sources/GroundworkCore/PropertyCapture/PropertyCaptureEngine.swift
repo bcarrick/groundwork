@@ -30,6 +30,8 @@ public struct CaptureEvent: Sendable {
     public var message: String
     /// A file just written, for a live preview.
     public var image: URL?
+    /// What the lidar analysis, which runs alongside the images, is doing; nil when it isn't running.
+    public var background: String?
     public var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
 }
 
@@ -133,13 +135,16 @@ public final class PropertyCaptureEngine {
         // Partial results are still worth keeping, so write what was collected even after a cancel,
         // and after every phase in case the app itself is stopped.
         defer {
+            terrainTask?.cancel()
             snapshots.stop()
             noteRendererTrouble()
             try? writeReport()
         }
 
         if o.siteInfo { try await siteInfo(); try? writeReport() }
-        if o.lidar { await lidar(); try? writeReport() }
+        // Lidar takes from seconds to minutes and needs only the outlines from the site facts, so it
+        // runs alongside the imagery; the design at the end waits for it.
+        async let lidarRun: Void = lidar()
         if o.aerial { try await aerial(); try? writeReport() }
         if o.flyover { try await orbit(); try? writeReport() }
         if o.lookAround { try await lookAround(); try? writeReport() }
@@ -152,6 +157,11 @@ public final class PropertyCaptureEngine {
                 report.notes.append("Google Street View was skipped: no API key was set.")
             }
         }
+        try Task.checkCancellation()
+        if lidarRunning { emit("Waiting for the lidar analysis to finish…") }
+        await lidarRun
+        await terrainTask?.value
+        try? writeReport()
         try Task.checkCancellation()
         emit("Reading house numbers in the street photos…")
         readNumbersInStreetPhotos()
@@ -190,11 +200,14 @@ public final class PropertyCaptureEngine {
     // MARK: Progress
 
     var lastMessage = ""
+    /// The lidar analysis's latest progress, then its result.
+    var lidarStatus: String?
+    var lidarRunning = false
 
     /// Reports progress; an empty message keeps the previous one.
     func emit(_ message: String, image: URL? = nil) {
         if !message.isEmpty { lastMessage = message }
-        onEvent(CaptureEvent(done: done, total: max(total, done), message: lastMessage, image: image))
+        onEvent(CaptureEvent(done: done, total: max(total, done), message: lastMessage, image: image, background: lidarStatus))
     }
 
     /// Marks one unit of work done.
@@ -216,8 +229,10 @@ public final class PropertyCaptureEngine {
     }
 
     func siteInfo() async throws {
-        emit("Looking up the building in OpenStreetMap…")
+        emit("Looking up the building in OpenStreetMap and building records…")
         let lat0 = match.lat, lon0 = match.lon
+        // The national building records don't depend on OpenStreetMap, so both lookups run at once.
+        async let recordLookup = USAStructures.near(lat: lat0, lon: lon0, radiusM: 120)
         let around = { (r: Int) in "(around:\(r),\(lat0),\(lon0))" }
         let q = """
         [out:json][timeout:25];(way["building"]\(around(70));way["highway"]\(around(90));node["natural"="tree"]\(around(50));\
@@ -241,8 +256,7 @@ public final class PropertyCaptureEngine {
             return pts
         }
         let buildings = elements.filter { $0.tags?["building"] != nil && ($0.geometry?.count ?? 0) >= 4 }
-        emit("Looking up building records and addresses…")
-        let records = (try? await USAStructures.near(lat: lat0, lon: lon0, radiusM: 120)) ?? []
+        let records = (try? await recordLookup) ?? []
         if !records.isEmpty { report.sources.append(USAStructures.credit) }
         try Task.checkCancellation()
         let pick = options.targetLat.flatMap { la in options.targetLon.map { GIS.toLocal(lat0, lon0, la, $0) } }
@@ -295,6 +309,7 @@ public final class PropertyCaptureEngine {
         check.neighborAddresses = report.neighbors.prefix(8).compactMap(\.address)
         report.addressCheck = check
 
+        startTerrain()
         emit("Looking up the tax parcel…")
         if let p = await Parcels.at(lat: report.lat, lon: report.lon, county: choice.record?.county ?? records.first?.county, state: choice.record?.state ?? records.first?.state) {
             report.parcel = p
@@ -358,38 +373,66 @@ public final class PropertyCaptureEngine {
         }
         step("Building and site features found")
 
-        emit("Downloading terrain elevation…")
-        let size = 80.0
-        if let g = await GIS.fetch3DEP(lat: report.lat, lon: report.lon, sizeM: size, n: 81) {
-            report.slope = SlopeInfo.fit(g, nx: 81, ny: 81, sizeM: size)
-            report.terrainSource = "USGS 3DEP lidar-derived bare earth, 1 m"
-            report.sources.append("Terrain elevation: USGS 3DEP 1 m bare-earth elevation (public domain)")
-        } else if let e = await GIS.fetchElevation(lat: report.lat, lon: report.lon, widthM: size, depthM: size, nx: 17, ny: 17) {
-            report.slope = SlopeInfo.fit(e.data, nx: e.nx, ny: e.ny, sizeM: size)
-            report.terrainSource = "coarse public elevation data, ~5 m"
-            report.sources.append("Terrain elevation: Terrarium tiles (Mapzen / AWS open data, from USGS and other public sources)")
-        } else {
-            report.notes.append("Terrain elevation wasn't available.")
+    }
+
+    /// The terrain download, started once the building's center is known; it runs alongside the
+    /// parcel lookup and the imagery.
+    var terrainTask: Task<Void, Never>?
+
+    func startTerrain() {
+        let lat = report.lat, lon = report.lon
+        terrainTask = Task { [weak self] in
+            let size = 80.0
+            let dep = await GIS.fetch3DEP(lat: lat, lon: lon, sizeM: size, n: 81)
+            let coarse = dep == nil ? await GIS.fetchElevation(lat: lat, lon: lon, widthM: size, depthM: size, nx: 17, ny: 17) : nil
+            guard let self else { return }
+            if let g = dep {
+                self.report.slope = SlopeInfo.fit(g, nx: 81, ny: 81, sizeM: size)
+                self.report.terrainSource = "USGS 3DEP lidar-derived bare earth, 1 m"
+                self.report.sources.append("Terrain elevation: USGS 3DEP 1 m bare-earth elevation (public domain)")
+            } else if let e = coarse {
+                self.report.slope = SlopeInfo.fit(e.data, nx: e.nx, ny: e.ny, sizeM: size)
+                self.report.terrainSource = "coarse public elevation data, ~5 m"
+                self.report.sources.append("Terrain elevation: Terrarium tiles (Mapzen / AWS open data, from USGS and other public sources)")
+            } else {
+                self.report.notes.append("Terrain elevation wasn't available.")
+            }
+            self.done += 1
+            self.emit("")
         }
-        step("Terrain done")
     }
 
     // MARK: Lidar
 
     func lidar() async {
-        emit("Starting the lidar analysis…")
+        guard options.lidar else { return }
+        lidarRunning = true
+        lidarStatus = "Starting…"
+        emit("")
+        func finish(_ status: String) {
+            lidarRunning = false
+            lidarStatus = status
+            done += 1
+            emit("")
+        }
         do {
             let outlines = report.neighbors.map(\.outline)
             let summary = try await LidarHelper.analyze(lat: report.lat, lon: report.lon, radiusM: 60, footprint: report.footprint, buildings: outlines, lot: report.parcelOutline,
-                                                        folder: folder) { [weak self] msg in Task { @MainActor in self?.emit(msg) } }
+                                                        folder: folder) { [weak self] msg in
+                Task { @MainActor in
+                    guard let self, self.lidarRunning else { return }
+                    self.lidarStatus = msg
+                    self.emit("")
+                }
+            }
             report.lidar = summary
             report.sources.append("Lidar: USGS 3DEP \(summary.survey) (public domain), read with laspy")
-            step(summary.building.map { String(format: "Lidar: roof ridge %.1f m, %d trees", $0.ridgeM, summary.trees.count) } ?? "Lidar: \(summary.trees.count) trees")
+            finish("Done: " + (summary.building.map { String(format: "roof ridge %.1f m, ", $0.ridgeM) } ?? "") + "\(summary.trees.count) trees, survey \(summary.survey)")
         } catch is CancellationError {
-            step("Lidar stopped")
+            finish("Stopped")
         } catch {
             report.notes.append("Lidar wasn't available: \(error.localizedDescription)")
-            step("Lidar unavailable")
+            finish("Unavailable: \(error.localizedDescription)")
         }
     }
 
