@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { store, useStore } from '../app/store';
 import { forceCloseApp, isCloseBypassed } from '../app/commands';
+import { flushSave } from '../app/persistence';
 import { onCloseRequestedNative, setWindowTitleNative } from '../app/desktop';
 import { Home } from './Home';
 import { Editor } from './Editor';
@@ -20,6 +21,7 @@ export function App() {
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
+      void flushSave().catch(() => undefined);
       const s = store.get();
       if (!isCloseBypassed() && s.screen === 'editor' && s.dirty) {
         e.preventDefault();
@@ -66,8 +68,19 @@ export function App() {
       <Dialogs />
       <div className="toasts">
         {toasts.map((t) => (
-          <div key={t.id} className={'toast ' + t.kind}>
-            {t.text}
+          <div key={t.id} className={'toast ' + t.kind} role="status">
+            <span>{t.text}</span>
+            {t.action && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  t.action!.run();
+                  store.dismissToast(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

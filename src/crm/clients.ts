@@ -1,3 +1,4 @@
+import { SAMPLE_CLIENT } from '../demo/demo';
 // Central Client Directory backed by IndexedDB, synced smoothly with project documents.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { ClientRecord } from './types';
@@ -53,7 +54,7 @@ export async function deleteClient(id: string): Promise<void> {
  */
 export async function syncClientFromProject(p: Project): Promise<ClientRecord | null> {
   const name = (p.info.client ?? '').trim();
-  if (!name) return null;
+  if (!name || name === SAMPLE_CLIENT) return null;
   const email = (p.info.clientEmail ?? '').trim().toLowerCase();
   const all = await listClients();
   let match: ClientRecord | undefined;

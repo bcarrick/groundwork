@@ -39,7 +39,7 @@ npm run build
 | Clients & Proposals | A client directory and drag-and-drop project pipeline (lead to done), branded proposal PDFs with Good / Better / Best options, plant tear sheets, a proposal email draft, and CSV export for Jobber, QuickBooks, HubSpot or Excel. |
 | Construction | Markup layers (electrical, plumbing, gas, irrigation), dimensions, callouts, symbols, revision clouds, cross sections, and A/B triangulation. Lay out pages with plan views at engineering scales, title block, north arrow, scale bar, legends, quantity tables and 3D views. Export PDF, PNG/JPG and DXF, or print. |
 
-Projects are saved in the browser (IndexedDB), with autosave revisions. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
+Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
 ## Property Capture
 

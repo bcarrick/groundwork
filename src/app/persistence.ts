@@ -123,6 +123,8 @@ export async function saveProject(p: Project = store.get().project, opts: { thum
     }
   }
   await writeIndex(metaFromProject(copy, thumb));
+  // Only mark the editor clean if nothing changed while this save was running.
+  const unchanged = store.get().project === p;
   // If saving the active editor project and clientId was newly assigned, persist it on the store silently
   const cur = store.get().project;
   if (cur.id === copy.id && copy.crm?.clientId && cur.crm?.clientId !== copy.crm.clientId) {
@@ -131,7 +133,7 @@ export async function saveProject(p: Project = store.get().project, opts: { thum
       d.crm.clientId = copy.crm!.clientId;
     }, { history: false });
   }
-  store.set({ dirty: false, lastSaved: Date.now() });
+  if (cur.id === copy.id) store.set(unchanged ? { dirty: false, lastSaved: Date.now() } : { lastSaved: Date.now() });
 }
 
 /** Update CRM metadata (status, follow-up date/note, client link, option tier) directly from Home/Pipeline without opening the editor. */
@@ -192,6 +194,40 @@ export async function duplicateProjectAsOption(
   return copy;
 }
 
+/** Rename a saved project from the Home screen. */
+export async function renameProject(id: string, name: string): Promise<void> {
+  const p = await loadProject(id);
+  const clean = name.trim();
+  if (!p || !clean || clean === p.name) return;
+  const updated: Project = { ...p, name: clean, modified: Date.now() };
+  await set(id, updated, projectsDB);
+  await writeIndex({ ...metaFromProject(updated), modified: updated.modified });
+  if (store.get().project.id === id) store.update((d) => void (d.name = clean), { history: false });
+}
+
+/** Copy a saved project ("Name (copy)") and return the new one's id. Keeps the thumbnail. */
+export async function duplicateProject(id: string): Promise<string | null> {
+  const src = await loadProject(id);
+  if (!src) return null;
+  const now = Date.now();
+  const copy: Project = JSON.parse(JSON.stringify(src));
+  copy.id = uid('prj');
+  copy.name = `${src.name} (copy)`;
+  copy.created = now;
+  copy.modified = now;
+  copy.crm = { ...defaultProjectCrm(copy.id), ...(src.crm ?? {}), quoteNumber: defaultProjectCrm(copy.id).quoteNumber, activities: [] };
+  await set(copy.id, copy, projectsDB);
+  const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  await writeIndex(metaFromProject(copy, list.find((m) => m.id === id)?.thumb));
+  return copy.id;
+}
+
+/** Download a saved project as a .gwnative file without opening it. */
+export async function exportSavedProject(id: string): Promise<void> {
+  const p = await loadProject(id);
+  if (p) exportProjectFile(p);
+}
+
 export async function loadProject(id: string): Promise<Project | null> {
   const p = (await get(id, projectsDB)) as Project | undefined;
   return p ? migrate(p) : null;
@@ -233,8 +269,90 @@ export function migrate(p: Project): Project {
 }
 
 // ------------------------------------------------------------------ autosave
+// Every change is saved to the project library shortly after it's made (like a document in Google Docs),
+// so the Home screen always shows the latest version and nothing is lost if the tab closes. Saves run one
+// at a time; the 3D thumbnail is refreshed at most every THUMB_EVERY_MS. A rolling set of revision
+// snapshots (every few minutes) is kept as a second safety net.
+const SAVE_DELAY_MS = 1200;
+const THUMB_EVERY_MS = 30_000;
+let saveTimer: number | null = null;
+let saving: Promise<void> | null = null;
+let lastThumbAt = 0;
+let lastThumbProject = '';
+let watching = false;
+
+function runSave(withThumb: boolean): Promise<void> {
+  const s = store.get();
+  if (s.screen !== 'editor' || !s.dirty) return saving ?? Promise.resolve();
+  const thumb = withThumb || lastThumbProject !== s.project.id || Date.now() - lastThumbAt > THUMB_EVERY_MS;
+  const job = (saving ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => {
+      const cur = store.get();
+      if (cur.screen !== 'editor' || !cur.dirty) return;
+      store.set({ saveState: 'saving' });
+      try {
+        await saveProject(cur.project, { thumb });
+        if (thumb) {
+          lastThumbAt = Date.now();
+          lastThumbProject = cur.project.id;
+        }
+        store.set({ saveState: 'idle' });
+      } catch (e) {
+        store.set({ saveState: 'error' });
+        throw e;
+      }
+    });
+  saving = job.finally(() => {
+    if (saving === job) saving = null;
+  });
+  return saving;
+}
+
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    // Don't save half-way through a drag; the end of the gesture triggers another change.
+    if (store.inTransaction()) return scheduleSave();
+    runSave(false).catch((e) => store.toast('Autosave failed: ' + (e as Error).message, 'error'));
+  }, SAVE_DELAY_MS);
+}
+
+/** Save pending changes right away (before leaving the editor, closing the tab, exporting...). */
+export async function flushSave(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  await runSave(true);
+}
+
+/** Open a project in the editor and keep it in the library straight away (new, imported, captured). */
+export async function openAndKeep(p: Project): Promise<void> {
+  store.loadProject(p);
+  store.set({ dirty: true });
+  await flushSave();
+}
+
 let autosaveTimer: number | null = null;
 export function startAutosave() {
+  if (!watching) {
+    watching = true;
+    let lastProject = store.get().project;
+    store.subscribe(() => {
+      const s = store.get();
+      if (s.project !== lastProject) {
+        lastProject = s.project;
+        if (s.screen === 'editor' && s.dirty) scheduleSave();
+      }
+    });
+    // Leaving the tab (switching apps, closing, reloading) saves immediately.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void flushSave().catch(() => undefined);
+    });
+    window.addEventListener('pagehide', () => void flushSave().catch(() => undefined));
+  }
   if (autosaveTimer) clearInterval(autosaveTimer);
   const minutes = Math.max(1, Math.min(60, store.get().config.autosaveMinutes || 5));
   autosaveTimer = window.setInterval(async () => {

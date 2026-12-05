@@ -95,6 +95,31 @@ function NewProject({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const create = () => {
+    const cli = clients.find((c) => c.id === clientId);
+    startNewProject(name, w / FT, dpt / FT, units);
+    store.update(
+      (p) => {
+        p.info.address = address || cli?.address || '';
+        if (cli) {
+          p.info.client = cli.name;
+          p.info.clientPhone = cli.phone;
+          p.info.clientEmail = cli.email;
+          p.crm = {
+            ...defaultProjectCrm(p.id),
+            ...(p.crm ?? {}),
+            clientId: cli.id,
+            leadSource: cli.leadSource,
+            budgetRange: cli.budgetRange,
+          };
+        }
+      },
+      { history: false },
+    );
+    const finalAddr = address || cli?.address || '';
+    store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
+  };
+
   return (
     <Modal
       title="New project"
@@ -102,34 +127,8 @@ function NewProject({ onClose }: { onClose: () => void }) {
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              const cli = clients.find((c) => c.id === clientId);
-              startNewProject(name, w / FT, dpt / FT, units);
-              store.update(
-                (p) => {
-                  p.info.address = address || cli?.address || '';
-                  if (cli) {
-                    p.info.client = cli.name;
-                    p.info.clientPhone = cli.phone;
-                    p.info.clientEmail = cli.email;
-                    p.crm = {
-                      ...defaultProjectCrm(p.id),
-                      ...(p.crm ?? {}),
-                      clientId: cli.id,
-                      leadSource: cli.leadSource,
-                      budgetRange: cli.budgetRange,
-                    };
-                  }
-                },
-                { history: false },
-              );
-              const finalAddr = address || cli?.address || '';
-              store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
-            }}
-          >
-            Create
+          <Button variant="primary" onClick={create}>
+            Create project
           </Button>
         </>
       }
@@ -144,7 +143,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
         </Row>
       )}
       <Row label="Project name">
-        <TextInput value={name} onChange={setName} />
+        <TextInput value={name} onChange={setName} autoFocus onEnter={create} />
       </Row>
       <Row label="Units">
         <Segmented
@@ -166,7 +165,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
         <LengthInput value={dpt} min={3} max={777} onChange={setD} />
       </Row>
       <Row label="Client address (optional)">
-        <TextInput value={address} onChange={setAddress} placeholder="Loads aerial imagery and terrain" />
+        <TextInput value={address} onChange={setAddress} placeholder="Loads aerial imagery and terrain" onEnter={create} />
       </Row>
     </Modal>
   );
@@ -196,7 +195,7 @@ function Config({ onClose }: { onClose: () => void }) {
       <Row label="Graphics quality">
         <Segmented value={c.quality} onChange={(v) => set({ quality: v })} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }]} />
       </Row>
-      <Row label="Autosave every">
+      <Row label="Backup snapshot every">
         <Select
           value={String(c.autosaveMinutes)}
           onChange={(v) => {

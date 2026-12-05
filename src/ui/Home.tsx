@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Folder,
@@ -27,6 +27,7 @@ import {
   loadProject,
   latestAutosave,
   parseProjectText,
+  openAndKeep,
   type ProjectMeta,
 } from '../app/persistence';
 import { listClients } from '../crm/clients';
@@ -90,8 +91,62 @@ function parentDir(p: string) {
   return /^[A-Za-z]:$/.test(par) ? par + '\\' : par;
 }
 
+const PROJECT_FILE = /\.(gwnative|json)$/i;
+
+/** First-run welcome: shown instead of an empty project list. */
+function Welcome() {
+  return (
+    <div className="welcome">
+      <div className="welcome-art" aria-hidden="true">
+        <svg viewBox="0 0 220 120" width="220" height="120">
+          <defs>
+            <linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#2c4a3b" />
+              <stop offset="1" stopColor="#1b2420" />
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="220" height="120" rx="16" fill="url(#wsky)" />
+          <circle cx="172" cy="30" r="12" fill="#f3d98b" opacity="0.9" />
+          <path d="M0 92 Q60 70 120 86 T220 80 V120 H0Z" fill="#3f755c" />
+          <path d="M0 104 Q70 90 140 102 T220 98 V120 H0Z" fill="#2f5c47" />
+          <rect x="70" y="58" width="52" height="30" rx="2" fill="#d9e2dc" />
+          <path d="M64 60 L96 40 L128 60Z" fill="#8aa596" />
+          <rect x="90" y="72" width="11" height="16" fill="#3a4a43" />
+          <rect x="132" y="88" width="40" height="10" rx="2" fill="#c7b89a" />
+          <circle cx="44" cy="74" r="14" fill="#6fa36f" />
+          <rect x="42" y="84" width="4" height="10" fill="#5a4636" />
+          <circle cx="186" cy="80" r="9" fill="#7fb17a" />
+        </svg>
+      </div>
+      <h2>Design your first outdoor space</h2>
+      <p>Start from a blank lot, pull in a real property from its address, or explore a finished sample. Everything saves automatically.</p>
+      <div className="welcome-actions">
+        <button className="btn btn-primary btn-lg" onClick={newProjectFlow}>
+          <FilePlus2 size={16} /> New project
+        </button>
+        <button className="btn btn-lg" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+          <Camera size={16} /> Start from an address
+        </button>
+        <button className="btn btn-lg" onClick={() => store.loadProject(buildDemoProject())}>
+          <Sparkles size={16} /> Explore the sample
+        </button>
+      </div>
+      <div className="welcome-hint">
+        <Upload size={13} /> Have a <code>.gwnative</code> file? Drop it anywhere on this page, or{' '}
+        <button className="link-btn" onClick={() => void importFlow()}>
+          open a file
+        </button>
+        .
+      </div>
+    </div>
+  );
+}
+
 export function Home() {
   const [recents, setRecents] = useState<ProjectMeta[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
   const [activeNav, setActiveNav] = useState<'recents' | 'clients' | string>('recents');
@@ -104,7 +159,10 @@ export function Home() {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const refreshAll = () => {
-    void listProjects().then(setRecents);
+    void listProjects().then((list) => {
+      setRecents(list);
+      setLoaded(true);
+    });
     void listClients().then(setClients);
   };
 
@@ -139,9 +197,13 @@ export function Home() {
   const openRecent = async (id: string) => {
     const p = await loadProject(id);
     if (!p) return store.toast('Project not found', 'error');
+    // A backup newer than the saved copy means the last session ended before its final save: restore it,
+    // and offer to go back to the saved version.
     const auto = await latestAutosave(id);
-    if (auto && auto.t > p.modified + 1000 && confirm('A newer autosave of this project exists. Restore it?')) {
+    if (auto && auto.t > p.modified + 1000) {
       store.loadProject(auto.p);
+      store.set({ dirty: true });
+      store.toast('Restored changes from your last session', 'info', { label: 'Use saved version', run: () => store.loadProject(p) });
     } else {
       store.loadProject(p);
     }
@@ -155,6 +217,21 @@ export function Home() {
       store.toast(`Opened ${baseName(path)}`, 'success');
     } catch (e) {
       store.toast('Could not open file: ' + (e instanceof Error ? e.message : String(e)), 'error');
+    }
+  };
+
+  const openDroppedFiles = async (files: FileList) => {
+    const f = [...files].find((x) => PROJECT_FILE.test(x.name));
+    if (!f) {
+      store.toast('Drop a Groundwork project file (.gwnative or .groundwork.json)', 'error');
+      return;
+    }
+    try {
+      const proj = parseProjectText(await f.text());
+      await openAndKeep(proj);
+      store.toast(`Opened "${proj.name}" — it's now in your projects`, 'success');
+    } catch (e) {
+      store.toast(`Couldn't open ${f.name}: ${e instanceof Error ? e.message : String(e)}`, 'error');
     }
   };
 
@@ -200,7 +277,35 @@ export function Home() {
   const activeFolderMeta = quickFolders.find((f) => f.id === activeNav);
 
   return (
-    <div className="home-shell">
+    <div
+      className={cx('home-shell', dragging && 'dropping')}
+      onDragEnter={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        dragDepth.current++;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        void openDroppedFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragging && (
+        <div className="drop-overlay">
+          <Upload size={28} />
+          <div>Drop a .gwnative or .groundwork.json file to open it</div>
+        </div>
+      )}
       {/* Left sidebar */}
       <aside className="home-side">
         <div className="home-brand">
@@ -223,7 +328,8 @@ export function Home() {
           }}
         >
           <Kanban size={15} />
-          Projects &amp; Pipeline
+          <span className="grow" style={{ textAlign: 'left' }}>Projects</span>
+          {recents.length > 0 && <span className="nav-count">{recents.length}</span>}
         </button>
 
         <button
@@ -260,11 +366,15 @@ export function Home() {
         <div className="home-side-group">Tools</div>
         <button className="home-nav-item" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
           <Camera size={15} />
-          Capture Property…
+          Start from an address…
         </button>
         <button className="home-nav-item" onClick={() => store.loadProject(buildDemoProject())}>
           <Sparkles size={15} />
-          Sample Backyard
+          Explore the sample
+        </button>
+        <button className="home-nav-item" onClick={() => void importFlow()}>
+          <Upload size={15} />
+          Open a file…
         </button>
 
         <div className="home-side-foot">
@@ -290,7 +400,7 @@ export function Home() {
               </IconButton>
             </>
           )}
-          <div className="home-crumb" title={dirPath ?? (activeNav === 'clients' ? 'Client Directory' : 'Projects & Pipeline')}>
+          <div className="home-crumb" title={dirPath ?? (activeNav === 'clients' ? 'Clients' : 'Projects')}>
             {activeNav === 'recents' ? (
               <Kanban size={14} color="#a6cbb0" />
             ) : activeNav === 'clients' ? (
@@ -298,7 +408,7 @@ export function Home() {
             ) : (
               <FolderOpen size={14} color="#a6cbb0" />
             )}
-            <span>{dirPath ? baseName(dirPath) : activeNav === 'clients' ? 'Client Directory' : 'Projects & Pipeline'}</span>
+            <span>{dirPath ? baseName(dirPath) : activeNav === 'clients' ? 'Clients' : 'Projects'}</span>
           </div>
           {dirPath && (
             <>
@@ -314,7 +424,7 @@ export function Home() {
           <div className="home-search">
             <Search size={14} color="#6e7785" />
             <input
-              placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : 'Search projects, clients, quotes…'}
+              placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : 'Search projects, clients, addresses…'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -322,17 +432,19 @@ export function Home() {
         </header>
 
         <div className="home-content">
-          {activeNav === 'recents' ? (
+          {activeNav === 'recents' && !loaded ? null : activeNav === 'recents' && recents.length === 0 ? (
+            <Welcome />
+          ) : activeNav === 'recents' ? (
             <>
-              <div className="home-section-label">Start</div>
+              <div className="home-section-label">Start something new</div>
               <div className="home-quick-row">
                 <button className="home-quick-card" onClick={newProjectFlow}>
                   <div className="home-quick-ic">
                     <FilePlus2 size={18} />
                   </div>
                   <div>
-                    <h3>New Empty Lot</h3>
-                    <p>Start a clean 2D &amp; 3D site plan or enter an address.</p>
+                    <h3>New project</h3>
+                    <p>A blank lot you size yourself, optionally loaded from an address.</p>
                   </div>
                 </button>
                 <button
@@ -343,8 +455,8 @@ export function Home() {
                     <Camera size={18} />
                   </div>
                   <div>
-                    <h3>Capture Property</h3>
-                    <p>Download aerials, footprint, slope &amp; Street View for an address.</p>
+                    <h3>Start from an address</h3>
+                    <p>Aerials, the house outline, terrain and Street View, ready to design on.</p>
                   </div>
                 </button>
                 <button
@@ -355,8 +467,8 @@ export function Home() {
                     <Sparkles size={18} />
                   </div>
                   <div>
-                    <h3>Sample Backyard</h3>
-                    <p>Explore a finished house, patio, pergola, pool &amp; plantings.</p>
+                    <h3>Explore the sample</h3>
+                    <p>A finished backyard with patio, pergola, pool and plantings.</p>
                   </div>
                 </button>
                 <button className="home-quick-card" onClick={importFlow}>
@@ -364,14 +476,14 @@ export function Home() {
                     <Upload size={18} />
                   </div>
                   <div>
-                    <h3>Open Project File</h3>
-                    <p>Open any .gwnative or .groundwork.json project.</p>
+                    <h3>Open a file</h3>
+                    <p>A .gwnative or .groundwork.json file, or drop one on this page.</p>
                   </div>
                 </button>
               </div>
 
               <div className="home-section-label">
-                <Clock size={12} /> Project Pipeline ({recents.length})
+                <Clock size={12} /> Your projects
               </div>
               <PipelineView
                 projects={recents}
@@ -478,7 +590,8 @@ export function Home() {
           <ImageViewer images={images} index={viewerIndex} onIndex={setViewerIndex} onClose={() => setViewerIndex(null)} />
         )}
 
-        {/* Bottom action bar matching Mac Open dialog */}
+        {/* Bottom action bar matching Mac Open dialog (desktop folder browsing only; the web has no folders) */}
+        {quickFolders.length > 0 && (
         <footer className="home-foot">
           <button className="btn btn-primary" onClick={newProjectFlow}>
             <FilePlus2 size={14} /> New Document
@@ -506,6 +619,7 @@ export function Home() {
               : 'Browse Files…'}
           </button>
         </footer>
+        )}
       </main>
     </div>
   );

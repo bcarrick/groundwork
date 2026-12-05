@@ -112,6 +112,8 @@ export interface AppState {
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
+  /** Library autosave status, shown next to the project name. */
+  saveState: 'idle' | 'saving' | 'error';
   library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
@@ -120,7 +122,7 @@ export interface AppState {
   constructionView: 'markup' | 'pages';
   activeLayer: string;
   activePage: string | null;
-  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success' }[];
+  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: { label: string; run: () => void } }[];
   canUndo: boolean;
   canRedo: boolean;
   /** increments to request re-render of overlays (tool previews) */
@@ -200,6 +202,7 @@ class Store {
       config,
       dirty: false,
       lastSaved: null,
+      saveState: 'idle',
       library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
@@ -338,10 +341,16 @@ class Store {
     this.emit();
   }
 
-  toast(text: string, kind: 'info' | 'error' | 'success' = 'info') {
+  /** Show a short message. An optional action adds a button (e.g. Undo) and keeps the toast up longer. */
+  toast(text: string, kind: 'info' | 'error' | 'success' = 'info', action?: { label: string; run: () => void }) {
     const id = this.toastId++;
-    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-    setTimeout(() => this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3500);
+    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind, action }] }));
+    setTimeout(() => this.dismissToast(id), action ? 10000 : kind === 'error' ? 6000 : 3500);
+    return id;
+  }
+
+  dismissToast(id: number) {
+    this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   }
 
   bumpOverlay() {

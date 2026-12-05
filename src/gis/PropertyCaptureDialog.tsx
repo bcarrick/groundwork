@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Download, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
 import { store, addObjects } from '../app/store';
+import { openAndKeep } from '../app/persistence';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
 import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
 import {
@@ -171,8 +172,8 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
 
   const openDesign = () => {
     if (!design) return;
-    store.loadProject(structuredClone(design));
-    store.toast(`Opened ${lastReport?.designFile ?? 'the captured design'}`, 'success');
+    void openAndKeep(structuredClone(design));
+    store.toast(`Opened ${lastReport?.designFile ?? 'the captured design'} — it's in your projects`, 'success');
     onClose();
   };
 

@@ -1,5 +1,5 @@
 // Visual Project Pipeline: KPI bar, Follow-Ups Due strip, 1-click status filters, Grid cards & drag-and-drop Kanban board.
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutGrid,
   Kanban,
@@ -10,6 +10,11 @@ import {
   Download,
   ListChecks,
   CalendarClock,
+  MoreHorizontal,
+  Pencil,
+  Copy,
+  FolderOpen,
+  ArrowDownUp,
 } from 'lucide-react';
 import {
   PIPELINE_STAGES,
@@ -23,17 +28,112 @@ import {
   type ClientRecord,
 } from './types';
 import { exportClientsAndPipeline, type CrmExportPlatform } from './exports';
-import { updateProjectCrmFromHome, deleteProject, type ProjectMeta } from '../app/persistence';
+import { updateProjectCrmFromHome, deleteProject, renameProject, duplicateProject, exportSavedProject, type ProjectMeta } from '../app/persistence';
+import { store } from '../app/store';
 import { fmtMoney } from '../lib/units';
 import { IconButton, cx } from '../ui/kit';
 
-function fmtDate(ms: number) {
+/** "Edited just now", "Edited 5 min ago", "Edited yesterday", "Edited Mar 3". */
+function fmtEdited(ms: number) {
   if (!ms) return '';
-  try {
-    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return '';
-  }
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return 'Edited just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `Edited ${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `Edited ${h} hr ago`;
+  const d = Math.round(h / 24);
+  if (d === 1) return 'Edited yesterday';
+  if (d < 7) return `Edited ${d} days ago`;
+  const date = new Date(ms);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return 'Edited ' + date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+type SortKey = 'edited' | 'name' | 'client' | 'value';
+const SORT_KEY = 'groundwork.projectSort.v1';
+
+/** Project title that turns into a text field when Rename is chosen in the card menu. */
+function EditableTitle({ m, editing, onDone, className }: { m: ProjectMeta; editing: boolean; onDone: () => void; className: string }) {
+  const [val, setVal] = useState(m.name);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) {
+      setVal(m.name);
+      requestAnimationFrame(() => ref.current?.select());
+    }
+  }, [editing, m.name]);
+  if (!editing) return <b className={className} title={m.name}>{m.name}</b>;
+  const commit = async () => {
+    if (val.trim() && val.trim() !== m.name) await renameProject(m.id, val);
+    onDone();
+  };
+  return (
+    <input
+      ref={ref}
+      className="card-rename"
+      value={val}
+      aria-label="Project name"
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setVal(e.target.value)}
+      onBlur={() => void commit()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') void commit();
+        if (e.key === 'Escape') onDone();
+      }}
+    />
+  );
+}
+
+/** The "⋯" menu on a project card. */
+function CardMenu({ m, onOpen, onRename, onDuplicate, onDelete }: { m: ProjectMeta; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const item = (icon: React.ReactNode, label: string, run: () => void, danger = false) => (
+    <button
+      className={cx('card-menu-item', danger && 'danger')}
+      role="menuitem"
+      onClick={(e) => {
+        e.stopPropagation();
+        setOpen(false);
+        run();
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+  return (
+    <div className={cx('card-menu-wrap', open && 'open')} ref={ref} onClick={(e) => e.stopPropagation()}>
+      <IconButton label={`More actions for ${m.name}`} className="card-menu-btn" onClick={() => setOpen((v) => !v)}>
+        <MoreHorizontal size={15} />
+      </IconButton>
+      {open && (
+        <div className="card-menu" role="menu">
+          {item(<FolderOpen size={13} />, 'Open', onOpen)}
+          {item(<Pencil size={13} />, 'Rename', onRename)}
+          {item(<Copy size={13} />, 'Duplicate', onDuplicate)}
+          {item(<Download size={13} />, 'Download file', () => void exportSavedProject(m.id))}
+          <div className="card-menu-sep" />
+          {item(<Trash2 size={13} />, 'Delete', onDelete, true)}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function PipelineView({
@@ -54,10 +154,20 @@ export function PipelineView({
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<ProjectStatus | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem(SORT_KEY) as SortKey) || 'edited');
+  useEffect(() => {
+    try {
+      localStorage.setItem(SORT_KEY, sort);
+    } catch {
+      /* ignore */
+    }
+  }, [sort]);
   const q = query.trim().toLowerCase();
 
   // Compute pipeline KPIs across all saved projects
+  const live = useMemo(() => projects.filter((p) => !hidden.has(p.id)), [projects, hidden]);
   const kpis = useMemo(() => {
     let activeTotal = 0;
     let activeCount = 0;
@@ -68,7 +178,7 @@ export function PipelineView({
     let dueCount = 0;
     const byStatus: Record<string, number> = {};
 
-    for (const p of projects) {
+    for (const p of live) {
       const st = p.status ?? 'designing';
       byStatus[st] = (byStatus[st] ?? 0) + 1;
       const val = p.estimateTotal ?? 0;
@@ -91,7 +201,7 @@ export function PipelineView({
       }
     }
     return { activeTotal, activeCount, proposalTotal, proposalCount, wonTotal, wonCount, dueCount, byStatus };
-  }, [projects]);
+  }, [live]);
 
   const dueFollowUps = useMemo(() => {
     return projects
@@ -105,7 +215,8 @@ export function PipelineView({
   }, [projects]);
 
   const filtered = useMemo(() => {
-    return projects.filter((p) => {
+    const list = projects.filter((p) => {
+      if (hidden.has(p.id)) return false;
       const st = p.status ?? 'designing';
       if (statusFilter === 'due') {
         const diff = followUpDaysDiff(p.followUpDate);
@@ -122,7 +233,14 @@ export function PipelineView({
         stageMeta(st).label.toLowerCase().includes(q)
       );
     });
-  }, [projects, statusFilter, q]);
+    const by: Record<SortKey, (a: ProjectMeta, b: ProjectMeta) => number> = {
+      edited: (a, b) => b.modified - a.modified,
+      name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+      client: (a, b) => (a.client || '\uffff').localeCompare(b.client || '\uffff', undefined, { sensitivity: 'base' }) || b.modified - a.modified,
+      value: (a, b) => (b.estimateTotal ?? 0) - (a.estimateTotal ?? 0),
+    };
+    return list.sort(by[sort]);
+  }, [projects, statusFilter, q, hidden, sort]);
 
   const moveStage = async (id: string, nextStatus: ProjectStatus) => {
     await updateProjectCrmFromHome(id, { status: nextStatus });
@@ -144,12 +262,44 @@ export function PipelineView({
     onRefresh();
   };
 
-  const handleDelete = async (e: MouseEvent, m: ProjectMeta) => {
-    e.stopPropagation();
-    if (confirm(`Delete "${m.name}"? This cannot be undone.`)) {
-      await deleteProject(m.id);
+  // Delete hides the card at once and offers Undo; the project is only removed once the toast is gone.
+  const handleDelete = (m: ProjectMeta) => {
+    setHidden((h) => new Set(h).add(m.id));
+    let undone = false;
+    store.toast(`Deleted "${m.name}"`, 'info', {
+      label: 'Undo',
+      run: () => {
+        undone = true;
+        setHidden((h) => {
+          const n = new Set(h);
+          n.delete(m.id);
+          return n;
+        });
+      },
+    });
+    window.setTimeout(() => {
+      if (!undone) void deleteProject(m.id).then(onRefresh);
+    }, 10200);
+  };
+  const handleDuplicate = async (m: ProjectMeta) => {
+    const id = await duplicateProject(m.id);
+    if (id) {
       onRefresh();
+      store.toast(`Made a copy of "${m.name}"`, 'success');
     }
+  };
+  const menuFor = (m: ProjectMeta) => (
+    <CardMenu
+      m={m}
+      onOpen={() => onOpen(m.id)}
+      onRename={() => setRenaming(m.id)}
+      onDuplicate={() => void handleDuplicate(m)}
+      onDelete={() => handleDelete(m)}
+    />
+  );
+  const finishRename = () => {
+    setRenaming(null);
+    onRefresh();
   };
 
   return (
@@ -227,7 +377,7 @@ export function PipelineView({
             className={cx('stage-pill', statusFilter === 'all' && 'active')}
             onClick={() => setStatusFilter('all')}
           >
-            All ({projects.length})
+            All ({live.length})
           </button>
           {PIPELINE_STAGES.filter((s) => s.id !== 'archived' || (kpis.byStatus.archived ?? 0) > 0).map((s) => {
             const count = kpis.byStatus[s.id] ?? 0;
@@ -246,6 +396,15 @@ export function PipelineView({
         </div>
 
         <div className="pipeline-right">
+          <label className="sort-select" title="Sort projects">
+            <ArrowDownUp size={13} />
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort projects">
+              <option value="edited">Last edited</option>
+              <option value="name">Name</option>
+              <option value="client">Client</option>
+              <option value="value">Estimate</option>
+            </select>
+          </label>
           <div style={{ position: 'relative' }}>
             <button
               className="btn btn-sm"
@@ -320,15 +479,16 @@ export function PipelineView({
                   </div>
                   <div className="recent-meta">
                     <div className="crm-card-top">
-                      <b className="crm-card-title">{m.name}</b>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <EditableTitle m={m} editing={renaming === m.id} onDone={finishRename} className="crm-card-title" />
+                      </div>
                       {(m.estimateTotal ?? 0) > 0 && (
                         <span className="crm-card-price">{fmtMoney(m.estimateTotal!)}</span>
                       )}
                     </div>
                     <span className="crm-card-sub">
-                      {m.client ? m.client : 'No client assigned'}
-                      {' · '}
-                      {fmtDate(m.modified)}
+                      {m.client ? `${m.client} · ` : ''}
+                      {fmtEdited(m.modified)}
                     </span>
                     <div className="crm-card-foot" onClick={(e) => e.stopPropagation()}>
                       <select
@@ -356,13 +516,7 @@ export function PipelineView({
                       )}
                     </div>
                   </div>
-                  <IconButton
-                    label="Delete project"
-                    className="recent-del"
-                    onClick={(e) => void handleDelete(e, m)}
-                  >
-                    <Trash2 size={13} />
-                  </IconButton>
+                  {menuFor(m)}
                 </div>
               );
             })}
@@ -420,7 +574,10 @@ export function PipelineView({
                         {m.thumb && (
                           <div className="kanban-thumb" style={{ backgroundImage: `url(${m.thumb})` }} />
                         )}
-                        <div className="kanban-card-title">{m.name}</div>
+                        <div className="kanban-card-head">
+                          <div className="kanban-card-title">{m.name}</div>
+                          {menuFor(m)}
+                        </div>
                         <div className="kanban-card-client">
                           {m.client || 'Unassigned client'}
                           {opt ? ` · ${opt}` : ''}

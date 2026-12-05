@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mountain,
   Save,
+  Loader2,
+  AlertCircle,
   Undo2,
   Redo2,
   Settings,
@@ -16,6 +18,7 @@ import {
   Plus,
   Download,
   Upload,
+  FolderOpen,
   HelpCircle,
   PanelLeft,
   PanelRight,
@@ -257,6 +260,8 @@ export function Editor() {
 function AppBar() {
   const name = useStore((s) => s.project.name);
   const dirty = useStore((s) => s.dirty);
+  const saveState = useStore((s) => s.saveState);
+  const lastSaved = useStore((s) => s.lastSaved);
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const view = useStore((s) => s.view);
@@ -279,7 +284,7 @@ function AppBar() {
       <button
         className="icon-btn"
         onClick={goHomeFlow}
-        title="Documents & Home (Ctrl+O)"
+        title="All projects (Ctrl+O)" aria-label="All projects"
         style={{ padding: 0 }}
       >
         <div className="brand-logo">
@@ -304,7 +309,6 @@ function AppBar() {
         value={name}
         onChange={(e) => store.update((p) => void (p.name = e.target.value), { history: false })}
       />
-      {dirty && <span className="dirty-dot" title="Unsaved changes" />}
 
       <div className="sep" />
 
@@ -314,18 +318,11 @@ function AppBar() {
       <IconButton label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => store.redo()}>
         <Redo2 size={15} />
       </IconButton>
-      <button
-        className={cx('toolbar-pill save-pill', dirty && 'dirty')}
-        onClick={saveNow}
-        title={dirty ? 'Save unsaved changes (Ctrl+S)' : 'All changes saved (Ctrl+S)'}
-      >
-        <Save size={13} />
-        <span>{dirty ? 'Save*' : 'Saved'}</span>
-      </button>
-      <IconButton label="Open project file" onClick={importFlow}>
-        <Upload size={15} />
+      <SaveStatus dirty={dirty} state={saveState} lastSaved={lastSaved} />
+      <IconButton label="Open a project file (.gwnative or .groundwork.json)" onClick={importFlow}>
+        <FolderOpen size={15} />
       </IconButton>
-      <IconButton label="Export design (.gwnative — opens in Groundwork on the web, Mac and Windows)" onClick={exportFlow}>
+      <IconButton label="Download a copy (.gwnative — opens in Groundwork on the web, Mac and Windows)" onClick={exportFlow}>
         <Download size={15} />
       </IconButton>
 
@@ -1152,4 +1149,43 @@ function StatusBar() {
       <span>{units === 'imperial' ? 'Feet & inches' : 'Meters'}</span>
     </div>
   );
+}
+
+/** Autosave status: "Saving…" while changes are pending, "Saved" once they're in the project library. */
+function SaveStatus({ dirty, state, lastSaved }: { dirty: boolean; state: 'idle' | 'saving' | 'error'; lastSaved: number | null }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const ago = lastSaved ? relativeTime(lastSaved) : null;
+  if (state === 'error') {
+    return (
+      <button className="toolbar-pill save-pill error" onClick={saveNow} title="The last save failed. Click to try again (Ctrl+S).">
+        <AlertCircle size={13} />
+        <span>Retry save</span>
+      </button>
+    );
+  }
+  const busy = dirty || state === 'saving';
+  return (
+    <button
+      className={cx('toolbar-pill save-pill', busy && 'saving')}
+      onClick={saveNow}
+      title={busy ? 'Saving your changes…' : `All changes saved to your projects${ago ? ' · ' + ago : ''} (Ctrl+S)`}
+    >
+      {busy ? <Loader2 size={13} className="spin" /> : <Check size={13} />}
+      <span>{busy ? 'Saving…' : 'Saved'}</span>
+    </button>
+  );
+}
+
+function relativeTime(t: number): string {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hr ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
