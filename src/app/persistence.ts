@@ -5,6 +5,7 @@ import { store } from './store';
 import { newProject } from '../model/defaults';
 import { uid } from '../lib/random';
 import { isTauri, openProjectTextNative, saveBlobNative } from './desktop';
+import { fromSharedFile, projectFileText } from './interop';
 
 const projectsDB = createStore('groundwork-projects', 'projects');
 const metaDB = createStore('groundwork-meta', 'meta');
@@ -168,9 +169,11 @@ export function safeName(s: string) {
   return (s || 'project').replace(/[^a-z0-9\- _]+/gi, '').trim().replace(/\s+/g, '-') || 'project';
 }
 
+/** Saves the design as "<name>.gwnative", the file Groundwork Native (Mac) opens; the Save dialog also
+ *  offers .groundwork.json. Either way the JSON is the shared format (see interop.ts). */
 export function exportProjectFile(p: Project = store.get().project) {
-  const blob = new Blob([JSON.stringify(p)], { type: 'application/json' });
-  downloadBlob(blob, `${safeName(p.name)}.groundwork.json`);
+  const blob = new Blob([projectFileText(p)], { type: 'application/json' });
+  downloadBlob(blob, `${safeName(p.name)}.gwnative`);
 }
 
 export function pickFile(accept: string): Promise<File | null> {
@@ -185,9 +188,9 @@ export function pickFile(accept: string): Promise<File | null> {
 }
 
 export function parseProjectText(text: string): Project {
-  const p = JSON.parse(text) as Project;
-  if (p.format !== 'groundwork') throw new Error('Not a Groundwork project file');
-  const m = migrate(p);
+  const raw = JSON.parse(text);
+  if (raw?.format !== 'groundwork') throw new Error('Not a Groundwork project file');
+  const m = migrate(fromSharedFile(raw));
   m.id = uid('prj');
   return m;
 }

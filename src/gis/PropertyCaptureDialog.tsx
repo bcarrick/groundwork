@@ -20,6 +20,7 @@ import {
   type CoverageLevel,
   type PropertyReport,
 } from './propertyCapture';
+import type { Project } from '../model/types';
 import { loadGis } from './gis';
 
 const FOLDER_KEY = 'groundwork.captureFolder.v1';
@@ -66,6 +67,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<'setup' | 'running' | 'finished' | 'cancelled' | 'failed'>('setup');
   const [errorMsg, setErrorMsg] = useState('');
   const [done, setDone] = useState(0);
+  const [design, setDesign] = useState<Project | null>(null);
   const [total, setTotal] = useState(1);
   const [statusMsg, setStatusMsg] = useState('');
   const [thumbs, setThumbs] = useState<Thumb[]>([]);
@@ -127,6 +129,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
     setThumbs([]);
     setOutputFolder(null);
     setLastReport(null);
+    setDesign(null);
     setErrorMsg('');
 
     try {
@@ -149,6 +152,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
       });
       setOutputFolder(res.folder);
       setLastReport(res.report);
+      setDesign(res.design ?? null);
       setPhase('finished');
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') {
@@ -160,6 +164,13 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
     } finally {
       abortRef.current = null;
     }
+  };
+
+  const openDesign = () => {
+    if (!design) return;
+    store.loadProject(structuredClone(design));
+    store.toast(`Opened ${lastReport?.designFile ?? 'the captured design'}`, 'success');
+    onClose();
   };
 
   const loadIntoEditor = async () => {
@@ -204,7 +215,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
           {phase === 'setup' ? (
             <>
               <div className="tip" style={{ marginTop: 0 }}>
-                Collects top-down aerials (Esri & USGS), building outline &amp; site tags (OpenStreetMap), terrain elevation (Terrarium), street map, optional Google Street View photos, contact sheets, and a Blender/AI-ready <code>context.md</code> into a folder named after the address.
+                Collects top-down aerials (Esri & USGS), building outline &amp; site tags (OpenStreetMap), terrain elevation (Terrarium), street map, optional Google Street View photos, contact sheets, and a Blender/AI-ready <code>context.md</code> into a folder named <code>&lt;address&gt;.groundwork</code>, plus a Groundwork design (<code>&lt;address&gt;.gwnative</code>) you can open and design in.
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -359,8 +370,13 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                   </Button>
                 </>
               )}
+              {design && (
+                <Button variant="primary" icon={<Layers size={14} />} onClick={openDesign}>
+                  Open in Groundwork
+                </Button>
+              )}
               {selectedMatch && (
-                <Button variant="primary" icon={<Layers size={14} />} disabled={loadingLot} onClick={loadIntoEditor}>
+                <Button variant={design ? undefined : 'primary'} icon={<Layers size={14} />} disabled={loadingLot} onClick={loadIntoEditor}>
                   {loadingLot ? 'Loading…' : 'Load Lot into Editor'}
                 </Button>
               )}

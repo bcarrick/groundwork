@@ -28,6 +28,61 @@ struct DirEntryInfo {
     modified_ms: u64,
     is_project: bool,
     is_capture: bool,
+    /// jpg / png / webp / gif / bmp: shown as thumbnails in the folder browser
+    is_image: bool,
+    /// for capture folders: an image to preview the property (aerial, else a contact sheet)
+    preview: Option<String>,
+}
+
+const IMAGE_EXTS: [&str; 7] = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"];
+
+fn image_mime(lower: &str) -> Option<&'static str> {
+    if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        Some("image/jpeg")
+    } else if lower.ends_with(".png") {
+        Some("image/png")
+    } else if lower.ends_with(".webp") {
+        Some("image/webp")
+    } else if lower.ends_with(".gif") {
+        Some("image/gif")
+    } else if lower.ends_with(".bmp") {
+        Some("image/bmp")
+    } else if lower.ends_with(".avif") {
+        Some("image/avif")
+    } else {
+        None
+    }
+}
+
+/// An image file as a data URL, for thumbnails and the image viewer in the folder browser.
+#[tauri::command]
+fn read_image_data_url(path: String) -> Result<String, String> {
+    let lower = path.to_ascii_lowercase();
+    let mime = image_mime(&lower).ok_or_else(|| format!("Not an image: {path}"))?;
+    let meta = fs::metadata(&path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    if meta.len() > 60 * 1024 * 1024 {
+        return Err(format!("{path} is too large to preview"));
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// The image that best shows a Property Capture folder (Windows and Groundwork Native layouts).
+fn capture_preview(dir: &Path) -> Option<String> {
+    for rel in [
+        "aerial/esri_top_down.jpg",
+        "aerial/apple_satellite_top_down.jpg",
+        "aerial/esri_closeup.jpg",
+        "contact_sheet_aerial.jpg",
+        "contact_sheet_3d_orbit.jpg",
+        "contact_sheet_street_level.jpg",
+    ] {
+        let p = dir.join(rel);
+        if p.is_file() {
+            return Some(p.to_string_lossy().to_string());
+        }
+    }
+    None
 }
 
 #[tauri::command]
@@ -132,14 +187,24 @@ fn default_capture_folder(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn create_unique_folder(base_dir: String, name: String) -> Result<String, String> {
+fn create_unique_folder(base_dir: String, name: String, suffix: Option<String>) -> Result<String, String> {
     let base = PathBuf::from(&base_dir);
     fs::create_dir_all(&base).map_err(|e| format!("Failed to create {base_dir}: {e}"))?;
     let safe = sanitize_folder_name(&name);
-    let mut candidate = base.join(&safe);
+    // Groundwork Native names capture folders "<address>.groundwork"; the suffix follows any " 2", " 3".
+    let ext: String = suffix
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('.')
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let suffix = if ext.is_empty() { String::new() } else { format!(".{ext}") };
+    let mut candidate = base.join(format!("{safe}{suffix}"));
     let mut n = 2usize;
     while candidate.exists() {
-        candidate = base.join(format!("{safe} {n}"));
+        candidate = base.join(format!("{safe} {n}{suffix}"));
         n += 1;
     }
     fs::create_dir_all(&candidate)
@@ -292,9 +357,11 @@ fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
             && (lower.ends_with(".groundwork.json") || lower.ends_with(".gwnative"));
         let is_capture = is_dir
             && (p.join("context.md").exists() || p.join("metadata.json").exists());
-        if !is_dir && !is_project {
+        let is_image = !is_dir && IMAGE_EXTS.iter().any(|ext| lower.ends_with(ext));
+        if !is_dir && !is_project && !is_image {
             continue;
         }
+        let preview = if is_capture { capture_preview(&p) } else { None };
         let modified_ms = meta
             .modified()
             .ok()
@@ -309,6 +376,8 @@ fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
             modified_ms,
             is_project,
             is_capture,
+            is_image,
+            preview,
         });
     }
     entries.sort_by(|a, b| {
@@ -316,6 +385,7 @@ fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
             .cmp(&a.is_project)
             .then_with(|| b.is_capture.cmp(&a.is_capture))
             .then_with(|| b.is_dir.cmp(&a.is_dir))
+            .then_with(|| a.is_image.cmp(&b.is_image))
             .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
     });
     Ok(entries)
@@ -350,6 +420,7 @@ pub fn run() {
             open_path_default,
             list_quick_folders,
             list_directory_entries,
+            read_image_data_url,
             get_mcp_helper_path
         ])
         .run(tauri::generate_context!())

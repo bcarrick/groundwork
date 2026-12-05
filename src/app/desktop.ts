@@ -8,6 +8,12 @@ export function isTauri(): boolean {
 
 function filtersForFilename(filename: string): Array<{ name: string; extensions: string[] }> {
   const lower = filename.toLowerCase();
+  if (lower.endsWith('.gwnative')) {
+    return [
+      { name: 'Groundwork Design (Mac and Windows)', extensions: ['gwnative'] },
+      { name: 'Groundwork Web Project (.groundwork.json)', extensions: ['json'] },
+    ];
+  }
   if (lower.endsWith('.groundwork.json') || lower.endsWith('.json')) {
     return [{ name: 'Groundwork Project', extensions: ['json'] }];
   }
@@ -21,7 +27,7 @@ function filtersForFilename(filename: string): Array<{ name: string; extensions:
 
 function isTextFilename(filename: string): boolean {
   const lower = filename.toLowerCase();
-  return lower.endsWith('.json') || lower.endsWith('.dxf') || lower.endsWith('.csv') || lower.endsWith('.obj') || lower.endsWith('.txt');
+  return lower.endsWith('.json') || lower.endsWith('.gwnative') || lower.endsWith('.dxf') || lower.endsWith('.csv') || lower.endsWith('.obj') || lower.endsWith('.txt');
 }
 
 export async function saveBlobNative(blob: Blob, filename: string): Promise<string | null> {
@@ -44,7 +50,7 @@ export async function saveBlobNative(blob: Blob, filename: string): Promise<stri
 export async function openProjectTextNative(): Promise<{ path: string; text: string } | null> {
   const selected = await open({
     multiple: false,
-    filters: [{ name: 'Groundwork Project', extensions: ['json', 'gwnative'] }],
+    filters: [{ name: 'Groundwork Design', extensions: ['gwnative', 'json'] }],
   });
   if (typeof selected !== 'string') return null;
   const text = await invoke<string>('read_project_file', { path: selected });
@@ -112,9 +118,10 @@ export async function pickFolderNative(defaultPath?: string): Promise<string | n
   return typeof selected === 'string' ? selected : null;
 }
 
-export async function createUniqueFolderNative(baseDir: string, name: string): Promise<string> {
-  if (!isTauri()) return `${baseDir}/${name}`;
-  return invoke<string>('create_unique_folder', { baseDir, name });
+/** Creates `baseDir/<name><suffix>`, or `<name> 2<suffix>`, `<name> 3<suffix>`… when it already exists. */
+export async function createUniqueFolderNative(baseDir: string, name: string, suffix = ''): Promise<string> {
+  if (!isTauri()) return `${baseDir}/${name}${suffix}`;
+  return invoke<string>('create_unique_folder', { baseDir, name, suffix });
 }
 
 export async function writeCaptureFileNative(
@@ -160,6 +167,15 @@ export interface DirEntryInfo {
   modified_ms: number;
   is_project: boolean;
   is_capture: boolean;
+  /** jpg / png / webp / gif / bmp / avif */
+  is_image?: boolean;
+  /** capture folders: path of an image that previews the property */
+  preview?: string | null;
+}
+
+/** An image file on disk as a data URL (folder browser thumbnails and viewer). */
+export async function readImageDataUrlNative(path: string): Promise<string> {
+  return invoke<string>('read_image_data_url', { path });
 }
 
 export async function listQuickFoldersNative(): Promise<QuickFolder[]> {
