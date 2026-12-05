@@ -35,13 +35,26 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
+    "resources": {
+      "icons/document.ico": "document.ico"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["gwnative"],
+        "name": "Groundwork Landscape Design",
+        "description": "Groundwork Landscape Design",
+        "role": "Editor",
+        "mimeType": "application/x-groundwork"
+      }
+    ],
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper",
         "silent": true
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "nsis-hooks.nsh"
       }
     }
   }

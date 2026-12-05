@@ -32,11 +32,18 @@ function isTextFilename(filename: string): boolean {
 }
 
 export async function saveBlobNative(blob: Blob, filename: string): Promise<string | null> {
-  const target = await save({
+  let target = await save({
     defaultPath: filename,
     filters: filtersForFilename(filename),
   });
   if (!target) return null;
+  if (
+    filename.toLowerCase().endsWith('.gwnative') &&
+    target.toLowerCase().endsWith('.json') &&
+    !target.toLowerCase().endsWith('.groundwork.json')
+  ) {
+    target = target.slice(0, -5) + '.groundwork.json';
+  }
 
   if (isTextFilename(filename)) {
     const content = await blob.text();
@@ -191,6 +198,15 @@ export async function listDirectoryEntriesNative(path: string): Promise<DirEntry
 
 export async function readProjectFileNative(path: string): Promise<string> {
   return invoke<string>('read_project_file', { path });
+}
+
+export async function takeStartupProjectPathNative(): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invoke<string | null>('take_startup_project_path');
+  } catch {
+    return null;
+  }
 }
 
 export async function setWindowTitleNative(title: string): Promise<void> {

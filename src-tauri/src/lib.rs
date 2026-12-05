@@ -3,7 +3,10 @@ use serde::Serialize;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
+
+static STARTUP_PROJECT_TAKEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize)]
 struct HttpFetchResponse {
@@ -209,6 +212,10 @@ fn create_unique_folder(base_dir: String, name: String, suffix: Option<String>) 
     }
     fs::create_dir_all(&candidate)
         .map_err(|e| format!("Failed to create capture folder: {e}"))?;
+    #[cfg(target_os = "windows")]
+    if ext.eq_ignore_ascii_case("groundwork") {
+        stamp_windows_capture_folder_icon(&candidate);
+    }
     Ok(candidate.to_string_lossy().to_string())
 }
 
@@ -333,6 +340,28 @@ fn list_quick_folders(app: tauri::AppHandle) -> Result<Vec<QuickFolder>, String>
     Ok(out)
 }
 
+fn is_groundwork_project_file(path: &Path, lower_name: &str, size: u64) -> bool {
+    if lower_name.ends_with(".gwnative") || lower_name.ends_with(".groundwork.json") {
+        return true;
+    }
+    if lower_name.ends_with(".json")
+        && lower_name != "metadata.json"
+        && size > 12
+        && size < 50 * 1024 * 1024
+    {
+        if let Ok(mut f) = fs::File::open(path) {
+            let mut head = [0u8; 512];
+            if let Ok(n) = f.read(&mut head) {
+                let s = String::from_utf8_lossy(&head[..n]);
+                if s.contains("\"format\"") && s.contains("\"groundwork\"") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command]
 fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
     let dir = Path::new(&path);
@@ -343,7 +372,7 @@ fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
     let mut entries = Vec::new();
     for item in rd.flatten() {
         let name = item.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") {
             continue;
         }
         let p = item.path();
@@ -353,8 +382,7 @@ fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
         };
         let is_dir = meta.is_dir();
         let lower = name.to_ascii_lowercase();
-        let is_project = !is_dir
-            && (lower.ends_with(".groundwork.json") || lower.ends_with(".gwnative"));
+        let is_project = !is_dir && is_groundwork_project_file(&p, &lower, meta.len());
         let is_capture = is_dir
             && (p.join("context.md").exists() || p.join("metadata.json").exists());
         let is_image = !is_dir && IMAGE_EXTS.iter().any(|ext| lower.ends_with(ext));
@@ -404,10 +432,126 @@ fn get_mcp_helper_path() -> Result<String, String> {
     Ok(helper.to_string_lossy().to_string())
 }
 
+#[tauri::command]
+fn take_startup_project_path() -> Option<String> {
+    if STARTUP_PROJECT_TAKEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    for arg in std::env::args().skip(1) {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let p = Path::new(&arg);
+        if !p.is_file() {
+            continue;
+        }
+        let lower = arg.to_ascii_lowercase();
+        if lower.ends_with(".gwnative") || lower.ends_with(".json") {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn stamp_windows_capture_folder_icon(folder: &Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let ini_path = folder.join("desktop.ini");
+    let ini = format!(
+        "[.ShellClassInfo]\r\nIconResource={},0\r\nInfoTip=Groundwork Property Capture\r\n",
+        exe.display()
+    );
+    if fs::write(&ini_path, ini).is_ok() {
+        let _ = std::process::Command::new("attrib")
+            .args(["+s", "+h", &ini_path.to_string_lossy()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        let _ = std::process::Command::new("attrib")
+            .args(["+r", &folder.to_string_lossy()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ensure_windows_file_associations(app: &tauri::AppHandle) {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHChangeNotify(
+            wEventId: i32,
+            uFlags: u32,
+            dwItem1: *const core::ffi::c_void,
+            dwItem2: *const core::ffi::c_void,
+        );
+    }
+
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let cand1 = exe_dir.join("document.ico");
+    let cand2 = app
+        .path()
+        .resource_dir()
+        .map(|r| r.join("document.ico"))
+        .unwrap_or_else(|_| cand1.clone());
+    let icon_val = if cand1.is_file() {
+        format!("{},0", cand1.display())
+    } else if cand2.is_file() {
+        format!("{},0", cand2.display())
+    } else {
+        format!("{},0", exe.display())
+    };
+    let open_cmd = format!("\"{}\" \"%1\"", exe.display());
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok((classes, _)) = hkcu.create_subkey("Software\\Classes") else { return };
+
+    let prev_icon: String = classes
+        .open_subkey("Groundwork.gwnative\\DefaultIcon")
+        .and_then(|k| k.get_value(""))
+        .unwrap_or_default();
+
+    if let Ok((ext_key, _)) = classes.create_subkey(".gwnative") {
+        let _ = ext_key.set_value("", &"Groundwork.gwnative");
+        let _ = ext_key.set_value("Content Type", &"application/x-groundwork");
+    }
+    if let Ok((prog_key, _)) = classes.create_subkey("Groundwork.gwnative") {
+        let _ = prog_key.set_value("", &"Groundwork Landscape Design");
+        if let Ok((ico_key, _)) = prog_key.create_subkey("DefaultIcon") {
+            let _ = ico_key.set_value("", &icon_val);
+        }
+        if let Ok((cmd_key, _)) = prog_key.create_subkey("shell\\open\\command") {
+            let _ = cmd_key.set_value("", &open_cmd);
+        }
+    }
+    // Register in .json OpenWithProgids so right-click -> Open With -> Groundwork works on .groundwork.json files without hijacking .json
+    if let Ok((json_ow, _)) = classes.create_subkey(".json\\OpenWithProgids") {
+        let _ = json_ow.set_value("Groundwork.gwnative", &"");
+    }
+
+    if prev_icon != icon_val {
+        unsafe {
+            // SHCNE_ASSOCCHANGED = 0x08000000, SHCNF_IDLIST = 0x0000
+            SHChangeNotify(0x08000000, 0, std::ptr::null(), std::ptr::null());
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            ensure_windows_file_associations(app.handle());
+            #[cfg(not(target_os = "windows"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_project_file,
             write_text_file,
@@ -421,7 +565,8 @@ pub fn run() {
             list_quick_folders,
             list_directory_entries,
             read_image_data_url,
-            get_mcp_helper_path
+            get_mcp_helper_path,
+            take_startup_project_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running Groundwork");

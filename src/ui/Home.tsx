@@ -420,9 +420,15 @@ export function Home() {
                         ) : entry.is_dir ? (
                           <Folder size={17} color={entry.is_capture ? '#a6cbb0' : '#63a4ff'} />
                         ) : (
-                          <div className="brand-logo" style={{ width: 20, height: 20, borderRadius: 5 }}>
-                            <Mountain size={12} color="#e8f5e9" />
-                          </div>
+                          <svg width="22" height="24" viewBox="0 0 24 26" style={{ flex: 'none' }} aria-hidden="true">
+                            <path d="M4 1.5h11.5L20.5 6.5V22.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V3.5a2 2 0 0 1 2-2Z" fill="#f7f8f4" stroke="#9db0a0" strokeWidth="1.2" />
+                            <path d="M15.5 1.5V5.5a1 1 0 0 0 1 1h4" fill="#dfe9e0" stroke="#9db0a0" strokeWidth="1.1" strokeLinejoin="round" />
+                            <rect x="4.5" y="8" width="13.5" height="10.5" rx="2" fill="#9bcce0" />
+                            <circle cx="14.5" cy="11" r="1.7" fill="#fef3ce" />
+                            <path d="M4.5 14.5 Q8.5 11.5 12.5 14 T18 13.5 L18 18.5 L4.5 18.5 Z" fill="#639d53" />
+                            <path d="M4.5 16.3 Q9.5 14.5 14 16.5 T18 15.8 L18 18.5 L4.5 18.5 Z" fill="#295930" />
+                            <rect x="5" y="20.2" width="12.5" height="2.4" rx="1.2" fill="#1d3b2e" />
+                          </svg>
                         )}
                         <span className="file-row-name">{entry.name}</span>
                         {entry.is_capture && <span className="file-badge">Property Capture</span>}
