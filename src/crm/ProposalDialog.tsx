@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { X, FileText, Plus, Trash2, Mail, Sparkles } from 'lucide-react';
 import { store, useStore } from '../app/store';
 import { uid } from '../lib/random';
-import { defaultProjectCrm, type ProposalAddOn } from './types';
+import { defaultProjectCrm, DEFAULT_FINANCING, monthlyPayment, type ProposalAddOn } from './types';
 import { generateProposalPDF } from './proposalPdf';
 import { launchEmailProposal } from './exports';
 import { computeEstimate } from '../data/smartData';
@@ -22,11 +22,14 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
   const subtotal = useMemo(() => est.reduce((s, l) => s + l.total, 0), [est]);
   const depositPct = crm.depositPercent ?? 50;
   const depositAmt = (subtotal * depositPct) / 100;
+  const fin = { ...DEFAULT_FINANCING, ...(crm.financing ?? {}) };
+  const monthlyAmt = fin.enabled && subtotal > 0 ? monthlyPayment(subtotal, fin.apr, fin.termMonths) : 0;
   const addOns: ProposalAddOn[] = crm.optionalAddOns ?? [];
 
   const [includeSitePlan, setIncludeSitePlan] = useState(true);
   const [includeGallery, setIncludeGallery] = useState(true);
   const [includePlants, setIncludePlants] = useState(true);
+  const [includeBloomCalendar, setIncludeBloomCalendar] = useState(true);
   const [includeTerms, setIncludeTerms] = useState(true);
   const [markSent, setMarkSent] = useState(crm.status !== 'approved' && crm.status !== 'in-construction' && crm.status !== 'completed');
   const [busy, setBusy] = useState('');
@@ -52,6 +55,7 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
         includeSitePlan,
         includeGallery,
         includePlants,
+        includeBloomCalendar,
         includeTerms,
         onProgress: setBusy,
       });
@@ -106,8 +110,8 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
               <b>{fmtMoney(depositAmt)}</b>
             </div>
             <div>
-              <span>Add-Ons</span>
-              <b>{addOns.length}</b>
+              <span>Est. Financing</span>
+              <b>{fin.enabled && monthlyAmt > 0 ? `${fmtMoney(monthlyAmt)}/mo` : 'Off'}</b>
             </div>
           </div>
 
@@ -154,6 +158,53 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
               <Row label="Illustrated Plant Schedule">
                 <Toggle value={includePlants} onChange={setIncludePlants} />
               </Row>
+              <Row label="4-Season Bloom Calendar">
+                <Toggle value={includeBloomCalendar} onChange={setIncludeBloomCalendar} label="12-mo color + care guide" />
+              </Row>
+              <Row label="Show Monthly Financing">
+                <Toggle
+                  value={fin.enabled}
+                  onChange={(v) =>
+                    store.update((d) => {
+                      const c = ensureCrm(d);
+                      c.financing = { ...DEFAULT_FINANCING, ...(c.financing ?? {}), enabled: v };
+                    })
+                  }
+                />
+              </Row>
+              {fin.enabled && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <Row label="APR">
+                    <NumberInput
+                      value={fin.apr}
+                      min={0}
+                      max={25}
+                      step={0.25}
+                      suffix="%"
+                      onChange={(v) =>
+                        store.update((d) => {
+                          const c = ensureCrm(d);
+                          c.financing = { ...DEFAULT_FINANCING, ...(c.financing ?? {}), apr: v };
+                        })
+                      }
+                    />
+                  </Row>
+                  <Row label="Months">
+                    <NumberInput
+                      value={fin.termMonths}
+                      min={12}
+                      max={240}
+                      step={12}
+                      onChange={(v) =>
+                        store.update((d) => {
+                          const c = ensureCrm(d);
+                          c.financing = { ...DEFAULT_FINANCING, ...(c.financing ?? {}), termMonths: v };
+                        })
+                      }
+                    />
+                  </Row>
+                </div>
+              )}
               <Row label="Terms & Signature Block">
                 <Toggle value={includeTerms} onChange={setIncludeTerms} />
               </Row>

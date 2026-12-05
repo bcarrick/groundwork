@@ -13,6 +13,8 @@ import { thumbs } from '../three/thumbs';
 import { fmtArea, fmtLen, fmtBearing, fmtSmall, FT, getUnits } from '../lib/units';
 import { pointRadius, isClosedShape } from '../model/transform';
 import { pergolaPosts } from '../three/builders/structures';
+import { computeSiteCompliance } from '../analysis/siteMetrics';
+import { computeSunMap, computeDrainage, type SunMapSeason } from '../analysis/siteAnalysis';
 
 export interface PlanView {
   cx: number;
@@ -43,6 +45,10 @@ export interface PlanStyle {
   textScale: number;
   gridSize: number;
   sub?: { vertex?: number; edge?: number } | null;
+  showSetbacks?: boolean;
+  showDrainage?: boolean;
+  showSunMap?: boolean;
+  sunMapSeason?: SunMapSeason;
 }
 
 export const W2S = (v: PlanView, x: number, y: number): [number, number] => [(x - v.cx) * v.zoom + v.w / 2, v.h / 2 - (y - v.cy) * v.zoom];
@@ -1036,6 +1042,14 @@ export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Pr
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(c, ox, oy, (g.nx - 1) * g.step * v.zoom, (g.ny - 1) * g.step * v.zoom);
   }
+  const sunMap = style.showSunMap ? computeSunMap(project, site, style.sunMapSeason ?? 'summer') : null;
+  if (sunMap) {
+    const [ox, oy] = W2S(v, sunMap.x0, sunMap.y0 + sunMap.h);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(sunMap.canvas, ox, oy, sunMap.w * v.zoom, sunMap.h * v.zoom);
+    ctx.restore();
+  }
   if (style.grid) drawGrid(ctx, v, style);
   if (style.contours) {
     const metric = getUnits() === 'metric';
@@ -1132,6 +1146,147 @@ export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Pr
       }
     }
   }
+  // Analytical overlays: Setback Envelope, Drainage Flow Arrows & Sun Conflict Badges
+  if (style.showSetbacks) {
+    const comp = computeSiteCompliance(project);
+    if (comp.setbackRing && comp.setbackRing.length >= 3) {
+      ctx.save();
+      ctx.beginPath();
+      polyTo(ctx, v, comp.setbackRing, true);
+      ctx.fillStyle = 'rgba(245, 159, 0, 0.04)';
+      ctx.fill();
+      ctx.strokeStyle = style.mode === 'bw' ? '#333' : '#f59f00';
+      ctx.lineWidth = 1.6 * ts;
+      ctx.setLineDash([8 * ts, 5 * ts]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Label along top edge of buildable envelope
+      const topPt = comp.setbackRing.reduce((best, p) => (p.y > best.y ? p : best), comp.setbackRing[0]);
+      const [lx, ly] = W2S(v, (comp.setbackRing[0].x + comp.setbackRing[1].x) / 2, topPt.y);
+      label(ctx, 'SETBACK ENVELOPE', lx, ly - 10 * ts, style, {
+        size: 9,
+        bold: true,
+        color: '#b45309',
+        bg: 'rgba(255,251,235,0.9)',
+      });
+      // Highlight encroaching objects in red
+      if (comp.violations.length) {
+        const badIds = new Set(comp.violations.map((vi) => vi.id));
+        for (const o of sorted) {
+          if (!badIds.has(o.id)) continue;
+          if (!('points' in o) || !Array.isArray((o as any).points)) continue;
+          ctx.beginPath();
+          pathTo(ctx, v, (o as any).points, isClosedShape(o));
+          ctx.strokeStyle = '#e03131';
+          ctx.lineWidth = 2.6 * ts;
+          ctx.setLineDash([6 * ts, 4 * ts]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const c = prepared(o as any).centroid;
+          const [vx, vy] = W2S(v, c.x, c.y);
+          label(ctx, 'SETBACK VIOLATION', vx, vy, style, {
+            size: 9.5,
+            bold: true,
+            color: '#fff',
+            bg: 'rgba(224,49,49,0.92)',
+          });
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  if (style.showDrainage) {
+    const drain = computeDrainage(project, site);
+    ctx.save();
+    for (const ar of drain.arrows) {
+      if (ar.pts.length < 2) continue;
+      const pct = ar.slope * 100;
+      const col = pct >= 10 ? '#e8590c' : pct >= 4 ? '#1971c2' : '#0ca678';
+      ctx.beginPath();
+      const [x0, y0] = W2S(v, ar.pts[0].x, ar.pts[0].y);
+      ctx.moveTo(x0, y0);
+      for (let k = 1; k < ar.pts.length; k++) {
+        const [xk, yk] = W2S(v, ar.pts[k].x, ar.pts[k].y);
+        ctx.lineTo(xk, yk);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.min(2.6, 1.3 + pct * 0.08) * ts;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // Arrowhead at end
+      const pPrev = ar.pts[ar.pts.length - 2];
+      const pEnd = ar.pts[ar.pts.length - 1];
+      const [ax0, ay0] = W2S(v, pPrev.x, pPrev.y);
+      const [ax1, ay1] = W2S(v, pEnd.x, pEnd.y);
+      const ang = Math.atan2(ay1 - ay0, ax1 - ax0);
+      const head = 6.5 * ts;
+      ctx.beginPath();
+      ctx.moveTo(ax1, ay1);
+      ctx.lineTo(ax1 - head * Math.cos(ang - 0.45), ay1 - head * Math.sin(ang - 0.45));
+      ctx.lineTo(ax1 - head * Math.cos(ang + 0.45), ay1 - head * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    for (const ls of drain.lowSpots) {
+      const [lx, ly] = W2S(v, ls.x, ls.y);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 12 * ts, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(25, 113, 194, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = '#1971c2';
+      ctx.lineWidth = 1.6 * ts;
+      ctx.setLineDash([4 * ts, 3 * ts]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      label(ctx, 'Low spot', lx, ly - 17 * ts, style, { size: 9, bold: true, color: '#fff', bg: 'rgba(25,113,194,0.9)' });
+    }
+    for (const fw of drain.foundationWarnings) {
+      const [fx, fy] = W2S(v, fw.x, fw.y);
+      const r = 7 * ts;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy - r);
+      ctx.lineTo(fx + r, fy);
+      ctx.lineTo(fx, fy + r);
+      ctx.lineTo(fx - r, fy);
+      ctx.closePath();
+      ctx.fillStyle = '#e03131';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.3 * ts;
+      ctx.stroke();
+      label(ctx, `${fw.slopePct}% → house`, fx, fy - 14 * ts, style, { size: 8.5, bold: true, color: '#fff', bg: 'rgba(224,49,49,0.92)' });
+    }
+    ctx.restore();
+  }
+
+  if (sunMap && sunMap.conflicts.length) {
+    ctx.save();
+    for (const cf of sunMap.conflicts) {
+      const [cx, cy] = W2S(v, cf.x, cf.y);
+      const bg = cf.reason === 'too-shady' ? '#364fc7' : '#d9480f';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8 * ts, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5 * ts;
+      ctx.stroke();
+      label(ctx, '!', cx, cy, style, { size: 10, bold: true, color: '#fff' });
+      if (v.zoom >= 14) {
+        label(ctx, `${cf.actualHours.toFixed(1)}h · ${cf.reason === 'too-shady' ? 'Too shady' : 'Too sunny'}`, cx, cy - 15 * ts, style, {
+          size: 8.5,
+          bold: true,
+          color: '#fff',
+          bg,
+        });
+      }
+    }
+    ctx.restore();
+  }
+
   // selection & hover highlight
   if (style.editor) {
     for (const o of sorted) {

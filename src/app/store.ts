@@ -105,6 +105,10 @@ export interface AppState {
   fastEdit: boolean;
   slopeMap: boolean;
   showContours: boolean;
+  showSetbacks: boolean;
+  showDrainage: boolean;
+  showSunMap: boolean;
+  sunMapSeason: 'summer' | 'equinox' | 'winter';
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
@@ -189,6 +193,10 @@ class Store {
       fastEdit: false,
       slopeMap: false,
       showContours: true,
+      showSetbacks: false,
+      showDrainage: false,
+      showSunMap: false,
+      sunMapSeason: 'summer',
       config,
       dirty: false,
       lastSaved: null,

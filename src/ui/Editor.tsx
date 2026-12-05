@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mountain,
   Save,
@@ -40,6 +40,11 @@ import {
   X,
   Home as HomeIcon,
   LayoutGrid,
+  DollarSign,
+  Droplets,
+  ShieldAlert,
+  Trees,
+  Route,
 } from 'lucide-react';
 import { store, useStore, setStage, select, getObj, selectedObjects, type ViewMode } from '../app/store';
 import type { StageId } from '../model/types';
@@ -61,7 +66,11 @@ import {
 } from '../app/commands';
 import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
-import { fmtLen } from '../lib/units';
+import { fmtLen, fmtMoney } from '../lib/units';
+import { computeEstimate } from '../data/smartData';
+import { DEFAULT_FINANCING, monthlyPayment, parseBudgetRangeTarget } from '../crm/types';
+import { computeSunMap, computeDrainage } from '../analysis/siteAnalysis';
+import { computeSiteCompliance } from '../analysis/siteMetrics';
 import { IconButton, cx, Kbd } from './kit';
 import { Library } from './Library';
 import { Panel } from './Panel';
@@ -345,6 +354,8 @@ function AppBar() {
       <div className="grow" />
 
       {/* Right Mac-style studio actions */}
+      <LiveBudgetGauge onOpenData={() => toggleDrawer('data')} />
+
       <IconButton
         label="Capture Property from Address…"
         onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
@@ -411,6 +422,128 @@ export function fmtTime(t: number) {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${ap}`;
 }
 
+function fmtCompactMoney(n: number): string {
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(2)}M`;
+  if (n >= 10000) return `$${(n / 1000).toFixed(1)}k`;
+  return fmtMoney(n);
+}
+
+function LiveBudgetGauge({ onOpenData }: { onOpenData: () => void }) {
+  const project = useStore((s) => s.project);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const total = useMemo(() => {
+    const lines = computeEstimate(project, store.site());
+    return lines.reduce((sum, l) => sum + l.total, 0);
+  }, [project]);
+
+  const target = project.crm?.budgetTarget || parseBudgetRangeTarget(project.crm?.budgetRange) || 0;
+  const fin = { ...DEFAULT_FINANCING, ...(project.crm?.financing ?? {}) };
+  const pct = target > 0 ? Math.min(130, (total / target) * 100) : 0;
+  const status = target <= 0 ? 'neutral' : total > target ? 'over' : pct >= 85 ? 'warn' : 'ok';
+  const estMonthly = monthlyPayment(total, fin.apr, fin.termMonths);
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        className={cx('budget-gauge', status)}
+        onClick={() => setOpen((v) => !v)}
+        title={target > 0 ? `Live Estimate ${fmtMoney(total)} vs Target ${fmtMoney(target)} (${Math.round((total / target) * 100)}%)` : `Live Estimate ${fmtMoney(total)} · Click to set client budget target`}
+      >
+        <DollarSign size={12} />
+        <span className="bg-val">{fmtCompactMoney(total)}</span>
+        {target > 0 && (
+          <>
+            <span className="bg-sep">/</span>
+            <span className="bg-target">{fmtCompactMoney(target)}</span>
+            <span className="bg-bar">
+              <span className="bg-fill" style={{ width: `${Math.min(100, pct)}%` }} />
+            </span>
+          </>
+        )}
+      </button>
+      {open && (
+        <div className="budget-popover" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="bp-head">
+            <span>Live Budget Gauge</span>
+            <button className="layer-reset" onClick={() => { setOpen(false); onOpenData(); }}>
+              Open Estimate →
+            </button>
+          </div>
+          <div className="bp-nums">
+            <div>
+              <div className="bp-lbl">Current Design</div>
+              <div className="bp-big">{fmtMoney(total)}</div>
+            </div>
+            {target > 0 && (
+              <div style={{ textAlign: 'right' }}>
+                <div className="bp-lbl">{total > target ? 'Over Budget' : 'Remaining'}</div>
+                <div className={cx('bp-big', total > target ? 'over' : 'ok')}>
+                  {total > target ? `+${fmtMoney(total - target)}` : fmtMoney(target - total)}
+                </div>
+              </div>
+            )}
+          </div>
+          {target > 0 && (
+            <div className="bp-track">
+              <div className={cx('bp-fill', status)} style={{ width: `${Math.min(100, pct)}%` }} />
+            </div>
+          )}
+          <div className="bp-field">
+            <label>Client Target Budget ($)</label>
+            <input
+              className="input"
+              type="number"
+              step={2500}
+              min={0}
+              placeholder="e.g. 50000"
+              value={project.crm?.budgetTarget ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const val = raw === '' ? undefined : Math.max(0, Number(raw));
+                store.update(
+                  (d) => {
+                    if (!d.crm) d.crm = { status: 'designing', revisions: [], activities: [] };
+                    d.crm.budgetTarget = val;
+                  },
+                  { history: false },
+                );
+              }}
+            />
+          </div>
+          {total > 0 && (
+            <div className="bp-fin">
+              <span>Est. Financing ({fin.apr}% · {fin.termMonths} mo)</span>
+              <strong>~{fmtMoney(estMonthly)}/mo</strong>
+            </div>
+          )}
+          <div className="bp-actions">
+            <button
+              className="btn btn-sm btn-primary grow"
+              onClick={() => {
+                setOpen(false);
+                store.set({ dialog: { kind: 'proposal' } });
+              }}
+            >
+              Proposal PDF…
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
   const north = useStore((s) => s.project.site.north);
   const [, force] = useState(0);
@@ -432,6 +565,7 @@ function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
   return (
     <>
       <OverlapStackHUD />
+      <AnalysisLegendHUD />
       <QuickStartBanner />
       <div className="scalebar">
         {bar.label}
@@ -617,6 +751,96 @@ function OverlapStackHUD() {
   );
 }
 
+function AnalysisLegendHUD() {
+  const showSun = useStore((s) => s.showSunMap);
+  const season = useStore((s) => s.sunMapSeason);
+  const showDrain = useStore((s) => s.showDrainage);
+  const showSetbacks = useStore((s) => s.showSetbacks);
+  const project = useStore((s) => s.project);
+
+  if (!showSun && !showDrain && !showSetbacks) return null;
+
+  const sunRes = showSun ? computeSunMap(project, store.site(), season) : null;
+  const drainRes = showDrain ? computeDrainage(project, store.site()) : null;
+  const compRes = showSetbacks ? computeSiteCompliance(project) : null;
+
+  return (
+    <div className="analysis-hud" onPointerDown={(e) => e.stopPropagation()}>
+      {showSun && sunRes && (
+        <div className="ah-block">
+          <div className="ah-head">
+            <Sun size={12} color="#fab005" />
+            <span>Sun-Hours</span>
+            <div className="ah-seg">
+              {(['summer', 'equinox', 'winter'] as const).map((sn) => (
+                <button
+                  key={sn}
+                  className={cx(season === sn && 'active')}
+                  onClick={() => store.set({ sunMapSeason: sn })}
+                >
+                  {sn === 'summer' ? 'Jun' : sn === 'equinox' ? 'Mar' : 'Dec'}
+                </button>
+              ))}
+            </div>
+            <button className="ah-close" onClick={() => store.set({ showSunMap: false })} title="Hide Sun Map">
+              <X size={11} />
+            </button>
+          </div>
+          <div className="ah-ramp">
+            <span>0h Shade</span>
+            <div className="ah-grad" />
+            <span>8h+ Full</span>
+          </div>
+          {sunRes.conflicts.length > 0 && (
+            <div className="ah-warn">
+              {sunRes.conflicts.length} plant sunlight conflict{sunRes.conflicts.length > 1 ? 's' : ''}
+            </div>
+          )}
+        </div>
+      )}
+      {showDrain && drainRes && (
+        <div className="ah-block">
+          <div className="ah-head">
+            <Droplets size={12} color="#339af0" />
+            <span>Stormwater Flow</span>
+            <button className="ah-close" onClick={() => store.set({ showDrainage: false })} title="Hide Drainage">
+              <X size={11} />
+            </button>
+          </div>
+          <div className="ah-row">
+            <span className="ah-dot" style={{ background: '#0ca678' }} /> &lt;4%
+            <span className="ah-dot" style={{ background: '#1971c2', marginLeft: 6 }} /> 4–10%
+            <span className="ah-dot" style={{ background: '#e8590c', marginLeft: 6 }} /> 10%+
+          </div>
+          {(drainRes.lowSpots.length > 0 || drainRes.foundationWarnings.length > 0) && (
+            <div className="ah-warn">
+              {drainRes.foundationWarnings.length > 0 && `${drainRes.foundationWarnings.length} slopes → house`}
+              {drainRes.foundationWarnings.length > 0 && drainRes.lowSpots.length > 0 && ' · '}
+              {drainRes.lowSpots.length > 0 && `${drainRes.lowSpots.length} low spot${drainRes.lowSpots.length > 1 ? 's' : ''}`}
+            </div>
+          )}
+        </div>
+      )}
+      {showSetbacks && compRes && (
+        <div className="ah-block">
+          <div className="ah-head">
+            <ShieldAlert size={12} color={compRes.violations.length || compRes.overImpervious ? '#ff6b6b' : '#fab005'} />
+            <span>Coverage {compRes.imperviousPct.toFixed(1)}% / {compRes.maxImperviousPct}%</span>
+            <button className="ah-close" onClick={() => store.set({ showSetbacks: false })} title="Hide Setbacks">
+              <X size={11} />
+            </button>
+          </div>
+          {compRes.violations.length > 0 && (
+            <div className="ah-warn">
+              {compRes.violations.length} setback violation{compRes.violations.length > 1 ? 's' : ''}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function View3DOverlay() {
   const walk = useStore((s) => s.walk);
   const gizmo = useStore((s) => s.toolOpts.gizmoMode ?? 'translate');
@@ -780,11 +1004,41 @@ function SelectionActionBar() {
   const single = objs.length === 1 ? objs[0] : null;
   const allLocked = objs.every((o) => o.locked);
   const label = single ? objectDisplayName(single) : `${objs.length} objects`;
+  const canAutoPopulate =
+    single &&
+    ((single.type === 'hardscape' && !single.water && single.kind !== 'pool' && single.kind !== 'spa' && single.kind !== 'pond') ||
+      single.type === 'planter');
+  const canSpaceAlong =
+    single &&
+    'points' in single &&
+    Array.isArray((single as any).points) &&
+    (single as any).points.length >= 2 &&
+    single.type !== 'house';
 
   return (
     <div className="sel-bar" onPointerDown={(e) => e.stopPropagation()}>
       <span className="sel-bar-name">{label}</span>
       <span className="sel-bar-sep" />
+      {canAutoPopulate && (
+        <button
+          className="sel-bar-btn accent"
+          onClick={() => store.set({ dialog: { kind: 'auto-populate', data: { objectId: single.id } } })}
+          title="Smart Auto-Populate this planting bed with layered, zone-aware plants"
+        >
+          <Trees size={13} />
+          <span>Auto-Fill Plants</span>
+        </button>
+      )}
+      {canSpaceAlong && (
+        <button
+          className="sel-bar-btn"
+          onClick={() => store.set({ dialog: { kind: 'space-along-path', data: { objectId: single.id } } })}
+          title="Space plants, path lights, or items evenly along this path/edge"
+        >
+          <Route size={13} />
+          <span>Space Along</span>
+        </button>
+      )}
       {stack && stack.ids.length > 1 && (
         <button className="sel-bar-btn" onClick={() => tools.cycleOverlap(1)} title="Switch to next overlapping object (C)">
           <Layers size={13} />
@@ -851,6 +1105,9 @@ function StatusBar() {
   const grid = useStore((s) => s.showGrid);
   const contours = useStore((s) => s.showContours);
   const slope = useStore((s) => s.slopeMap);
+  const setbacks = useStore((s) => s.showSetbacks);
+  const drainage = useStore((s) => s.showDrainage);
+  const sunMap = useStore((s) => s.showSunMap);
   const [cur, setCur] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const f = (e: Event) => setCur((e as CustomEvent).detail);
@@ -878,6 +1135,15 @@ function StatusBar() {
       </button>
       <button className={cx('snap', slope && 'on')} onClick={() => store.set({ slopeMap: !slope })}>
         slope map
+      </button>
+      <button className={cx('snap', setbacks && 'on')} onClick={() => store.set({ showSetbacks: !setbacks })} title="Toggle property setback envelope & violation check">
+        setbacks
+      </button>
+      <button className={cx('snap', drainage && 'on')} onClick={() => store.set({ showDrainage: !drainage })} title="Toggle stormwater drainage flow arrows & low-spot check">
+        drainage
+      </button>
+      <button className={cx('snap', sunMap && 'on')} onClick={() => store.set({ showSunMap: !sunMap })} title="Toggle solar sun-hours heatmap & plant sun validation">
+        sun map
       </button>
       <span style={{ color: 'var(--text-2)' }}>
         {sel ? `${sel} selected · ` : ''}

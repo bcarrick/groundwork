@@ -16,12 +16,16 @@ import {
   todayISO,
   DEFAULT_PAYMENT_SCHEDULE,
   DEFAULT_PROPOSAL_TERMS,
+  DEFAULT_FINANCING,
+  monthlyPayment,
 } from './types';
+import { computeBloomCalendar, MONTH_SHORT } from './bloomCalendar';
 
 export interface ProposalPdfOptions {
   includeSitePlan: boolean;
   includeGallery: boolean;
   includePlants: boolean;
+  includeBloomCalendar?: boolean;
   includeTerms: boolean;
   onProgress?: (msg: string) => void;
 }
@@ -200,6 +204,9 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
   const plantCat = smart.categories.find((c) => c.id === 'plants');
   const subtotal = est.reduce((s, l) => s + l.total, 0);
   const depositAmt = (subtotal * depositPct) / 100;
+  const fin = { ...DEFAULT_FINANCING, ...(crm.financing ?? {}) };
+  const monthlyAmt = fin.enabled && subtotal > 0 ? monthlyPayment(subtotal, fin.apr, fin.termMonths) : 0;
+  const bloomData = computeBloomCalendar(project);
   const addOns = (crm.optionalAddOns ?? []).filter((a) => a.label.trim());
 
   const { hero, gallery } = await captureHeroAndGallery(project, opts.includeGallery, opts.onProgress);
@@ -342,6 +349,13 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
   doc.setTextColor(...SLATE);
   doc.text(`Deposit to Schedule (${depositPct}%): ${fmtMoney(depositAmt)}`, rx, ry);
   ry += 0.21;
+  if (fin.enabled && monthlyAmt > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...FOREST_LIGHT);
+    doc.text(`Est. Financing: ${fmtMoney(monthlyAmt)}/mo (${fin.apr}% APR · ${fin.termMonths} mo)`, rx, ry);
+    doc.setFont('helvetica', 'normal');
+    ry += 0.21;
+  }
   doc.setTextColor(...MUTED);
   doc.text(`Valid Through: ${validUntil}`, rx, ry);
   ry += 0.21;
@@ -516,6 +530,138 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
   }
 
   // =========================================================================
+  // 4-SEASON BLOOM CALENDAR & HOMEOWNER CARE GUIDE
+  // =========================================================================
+  if (opts.includeBloomCalendar !== false && bloomData.rows.length > 0) {
+    opts.onProgress?.('Building 4-season bloom calendar…');
+    doc.addPage();
+    let by = 0.92;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(...FOREST);
+    doc.text('4-Season Bloom Calendar & Care Guide', 0.55, by);
+    by += 0.2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(...MUTED);
+    doc.text(
+      `Year-round color & foliage timeline across ${bloomData.rows.length} species (${bloomData.totalPlants} plants · ${bloomData.evergreenPct}% evergreen backbone).`,
+      0.55,
+      by,
+    );
+    by += 0.28;
+
+    // 4-Season Balance Strip
+    const seasons = [
+      { label: 'Spring (Mar–May)', val: bloomData.seasons.spring, col: [47, 158, 68] as [number, number, number] },
+      { label: 'Summer (Jun–Aug)', val: bloomData.seasons.summer, col: [232, 89, 12] as [number, number, number] },
+      { label: 'Fall (Sep–Nov)', val: bloomData.seasons.fall, col: [184, 142, 62] as [number, number, number] },
+      { label: 'Winter (Dec–Feb)', val: bloomData.seasons.winter, col: [28, 126, 214] as [number, number, number] },
+    ];
+    const boxW = (W - 1.1 - 0.3) / 4;
+    seasons.forEach((sn, idx) => {
+      const bx = 0.55 + idx * (boxW + 0.1);
+      doc.setFillColor(...PAPER_TINT);
+      doc.roundedRect(bx, by, boxW, 0.56, 0.05, 0.05, 'F');
+      doc.setDrawColor(...BORDER);
+      doc.roundedRect(bx, by, boxW, 0.56, 0.05, 0.05, 'S');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...MUTED);
+      doc.text(sn.label, bx + 0.1, by + 0.2);
+      doc.setFontSize(12);
+      doc.setTextColor(...sn.col);
+      doc.text(`${sn.val}%`, bx + 0.1, by + 0.44);
+    });
+    by += 0.76;
+
+    // 12-Month Matrix Header
+    const nameW = 2.65;
+    const cellW = (W - 1.1 - nameW) / 12;
+    const drawBloomHeader = (topY: number) => {
+      doc.setFillColor(...FOREST);
+      doc.rect(0.55, topY, W - 1.1, 0.26, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.text('Species', 0.65, topY + 0.17);
+      MONTH_SHORT.forEach((m, i) => {
+        doc.text(m, 0.55 + nameW + i * cellW + cellW / 2, topY + 0.17, { align: 'center' });
+      });
+      return topY + 0.26;
+    };
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      const clean = hex.replace('#', '');
+      const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+
+    by = drawBloomHeader(by);
+    const bRowH = 0.28;
+    bloomData.rows.slice(0, 22).forEach((row, rIdx) => {
+      if (by + bRowH > H - 2.0) {
+        doc.addPage();
+        by = drawBloomHeader(0.92);
+      }
+      if (rIdx % 2 === 1) {
+        doc.setFillColor(...PAPER_TINT);
+        doc.rect(0.55, by, W - 1.1, bRowH, 'F');
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(...SLATE);
+      doc.text(`${row.def.common.slice(0, 26)} (×${row.count})`, 0.64, by + 0.18);
+
+      row.months.forEach((cell, mi) => {
+        const cx = 0.55 + nameW + mi * cellW + 0.04;
+        const cw = cellW - 0.08;
+        if (cell.kind === 'bloom') {
+          doc.setFillColor(...hexToRgb(cell.color));
+          doc.roundedRect(cx, by + 0.05, cw, bRowH - 0.1, 0.04, 0.04, 'F');
+        } else if (cell.kind === 'fall') {
+          doc.setFillColor(...hexToRgb(cell.color));
+          doc.roundedRect(cx, by + 0.07, cw, bRowH - 0.14, 0.03, 0.03, 'F');
+        } else if (cell.kind === 'evergreen') {
+          doc.setFillColor(125, 168, 134);
+          doc.rect(cx, by + 0.1, cw, bRowH - 0.2, 'F');
+        } else if (cell.kind === 'foliage') {
+          doc.setFillColor(200, 218, 202);
+          doc.rect(cx, by + 0.12, cw, bRowH - 0.24, 'F');
+        }
+      });
+      doc.setDrawColor(232, 235, 232);
+      doc.line(0.55, by + bRowH, W - 0.55, by + bRowH);
+      by += bRowH;
+    });
+
+    // Legend + Care Guide
+    by += 0.18;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...MUTED);
+    doc.text('Legend: Rounded vivid bar = Active Bloom  •  Amber/Red bar = Fall Foliage  •  Green bar = Evergreen Structure  •  Pale bar = Summer Foliage', 0.55, by);
+    by += 0.28;
+
+    if (bloomData.careTips.length > 0 && by + 1.2 < H - 0.65) {
+      doc.setFillColor(...PAPER_TINT);
+      doc.roundedRect(0.55, by, W - 1.1, 0.34 + bloomData.careTips.length * 0.2, 0.06, 0.06, 'F');
+      doc.setDrawColor(...BORDER);
+      doc.roundedRect(0.55, by, W - 1.1, 0.34 + bloomData.careTips.length * 0.2, 0.06, 0.06, 'S');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...FOREST);
+      doc.text('HOMEOWNER PLANT CARE & WATERING GUIDE', 0.72, by + 0.24);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      doc.setTextColor(...SLATE);
+      bloomData.careTips.forEach((tip, ti) => {
+        doc.text(`•  ${tip.slice(0, 108)}`, 0.72, by + 0.44 + ti * 0.19);
+      });
+    }
+  }
+
+  // =========================================================================
   // ESTIMATE, OPTIONAL ENHANCEMENTS, PAYMENT SCHEDULE, TERMS & SIGNATURE
   // =========================================================================
   doc.addPage();
@@ -584,7 +730,23 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
   doc.setFontSize(9);
   doc.text(`Deposit Required Upon Approval (${depositPct}%)`, 0.72, ey + 0.2);
   doc.text(fmtMoney(depositAmt), W - 0.72, ey + 0.2, { align: 'right' });
-  ey += 0.48;
+  ey += 0.34;
+
+  if (fin.enabled && monthlyAmt > 0) {
+    doc.setFillColor(238, 245, 240);
+    doc.rect(0.55, ey, W - 1.1, 0.32, 'F');
+    doc.setTextColor(...FOREST_LIGHT);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.text(
+      `Estimated Monthly Financing (${fin.apr}% APR · ${fin.termMonths} mos${fin.provider ? ` · ${fin.provider}` : ''})`,
+      0.72,
+      ey + 0.21,
+    );
+    doc.text(`~${fmtMoney(monthlyAmt)}/mo*`, W - 0.72, ey + 0.21, { align: 'right' });
+    ey += 0.36;
+  }
+  ey += 0.14;
 
   // Optional Enhancements / Add-Ons Table
   if (addOns.length > 0) {

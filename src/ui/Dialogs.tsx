@@ -10,6 +10,8 @@ import { MediaViewer } from '../presentation/MediaViewer';
 import { PropertyCaptureDialog } from '../gis/PropertyCaptureDialog';
 import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { ProposalDialog } from '../crm/ProposalDialog';
+import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
+import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
 import { listClients } from '../crm/clients';
 import { defaultProjectCrm, type ClientRecord } from '../crm/types';
 import { newPropertyLine } from '../model/defaults';
@@ -61,6 +63,10 @@ export function Dialogs() {
       return <ChatGPTDialog onClose={close} />;
     case 'proposal':
       return <ProposalDialog onClose={close} />;
+    case 'auto-populate':
+      return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'space-along-path':
+      return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
     case 'unsaved-changes':
       return <UnsavedChangesDialog onClose={close} data={d.data} />;
   }

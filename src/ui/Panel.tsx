@@ -1,5 +1,5 @@
 // Right Mac-style Inspector: Project Settings (Site | Environment | Details), Selection Properties, or Present/Construction/Data panels.
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   SlidersHorizontal,
   MapPin,
@@ -18,13 +18,21 @@ import {
   FileText,
   Sparkles,
   Ruler,
+  ShieldAlert,
+  Sun,
+  Droplets,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import { store, useStore, addObjects, select, setStage } from '../app/store';
 import { startDrawing } from '../app/tools';
 import { Section, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx } from './kit';
 import { Properties } from './Properties';
 import { TYPE_LABELS } from '../model/defaults';
-import { IN, fmtLen } from '../lib/units';
+import { IN, fmtLen, fmtArea } from '../lib/units';
+import { computeSiteCompliance } from '../analysis/siteMetrics';
+import { computeSunMap, computeDrainage } from '../analysis/siteAnalysis';
+import { DEFAULT_SETBACKS } from '../crm/types';
 import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
@@ -421,6 +429,9 @@ function SiteTab() {
           </Button>
         </div>
       </Section>
+
+      <SiteComplianceSection />
+      <SunDrainageSection />
     </>
   );
 }
@@ -664,6 +675,174 @@ function DetailsTab() {
         </div>
       </Section>
     </>
+  );
+}
+
+function SiteComplianceSection() {
+  const p = useStore((s) => s.project);
+  const showSetbacks = useStore((s) => s.showSetbacks);
+  const sb = { ...DEFAULT_SETBACKS, ...(p.crm?.setbacks ?? {}) };
+  const report = useMemo(() => computeSiteCompliance(p), [p]);
+
+  const setSb = (patch: Partial<typeof sb>) => {
+    store.update((d) => {
+      if (!d.crm) d.crm = { status: 'designing', revisions: [], activities: [] };
+      d.crm.setbacks = { ...DEFAULT_SETBACKS, ...(d.crm.setbacks ?? {}), ...patch };
+    });
+  };
+
+  const pctBar = Math.min(100, (report.imperviousPct / Math.max(1, report.maxImperviousPct)) * 100);
+  const covStatus = report.overImpervious ? 'over' : pctBar >= 85 ? 'warn' : 'ok';
+
+  return (
+    <Section title="Site Compliance & Setbacks" defaultOpen={true}>
+      <div className="compliance-card">
+        <div className="cc-head">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <ShieldAlert size={13} color={report.overImpervious ? '#ff6b6b' : '#58b368'} />
+            Impervious Coverage
+          </span>
+          <strong className={cx('cc-pct', covStatus)}>
+            {report.imperviousPct.toFixed(1)}% / {report.maxImperviousPct}%
+          </strong>
+        </div>
+        <div className="cc-track">
+          <div className={cx('cc-fill', covStatus)} style={{ width: `${pctBar}%` }} />
+        </div>
+        <div className="cc-meta">
+          <span>Lot: {fmtArea(report.lotArea)}</span>
+          <span className={report.remainingImperviousArea < 0 ? 'cc-over' : ''}>
+            {report.remainingImperviousArea >= 0
+              ? `${fmtArea(report.remainingImperviousArea)} left`
+              : `${fmtArea(-report.remainingImperviousArea)} OVER`}
+          </span>
+        </div>
+        {report.breakdown.length > 0 && (
+          <div className="cc-list">
+            {report.breakdown.map((b) => (
+              <div key={b.label} className="cc-row">
+                <span>{b.label}</span>
+                <span>{fmtArea(b.area)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Row label="Show 2D Setbacks">
+        <Toggle value={showSetbacks} onChange={(v) => store.set({ showSetbacks: v })} />
+      </Row>
+      <Row label="Max Impervious">
+        <NumberInput value={sb.maxImperviousPct} min={10} max={100} step={5} suffix="%" onChange={(v) => setSb({ maxImperviousPct: v })} />
+      </Row>
+      <Row label="Front Setback">
+        <LengthInput value={sb.front} min={0} max={30} onChange={(v) => setSb({ front: v })} />
+      </Row>
+      <Row label="Rear Setback">
+        <LengthInput value={sb.rear} min={0} max={30} onChange={(v) => setSb({ rear: v })} />
+      </Row>
+      <Row label="Side Setbacks">
+        <LengthInput value={sb.side} min={0} max={30} onChange={(v) => setSb({ side: v })} />
+      </Row>
+
+      {report.violations.length > 0 ? (
+        <div className="issue-list">
+          <div className="issue-head warn">
+            <AlertTriangle size={12} /> {report.violations.length} Setback Violation{report.violations.length > 1 ? 's' : ''}
+          </div>
+          {report.violations.map((v) => (
+            <button key={v.id} className="issue-item" onClick={() => { select([v.id]); store.set({ showSetbacks: true }); }}>
+              <span>{v.label}</span>
+              <span className="issue-tag">Select</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="issue-ok">
+          <CheckCircle2 size={12} /> All structures inside setback envelope
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function SunDrainageSection() {
+  const p = useStore((s) => s.project);
+  const showSun = useStore((s) => s.showSunMap);
+  const season = useStore((s) => s.sunMapSeason);
+  const showDrain = useStore((s) => s.showDrainage);
+
+  const sunRes = useMemo(() => (showSun ? computeSunMap(p, store.site(), season) : null), [p, showSun, season]);
+  const drainRes = useMemo(() => (showDrain ? computeDrainage(p, store.site()) : null), [p, showDrain]);
+
+  return (
+    <Section title="Sun-Hours & Drainage Analysis" defaultOpen={true}>
+      <Row label="Sun-Hours Map">
+        <Toggle value={showSun} onChange={(v) => store.set({ showSunMap: v })} />
+      </Row>
+      {showSun && (
+        <Row label="Season">
+          <Segmented
+            value={season}
+            onChange={(v) => store.set({ sunMapSeason: v as 'summer' | 'equinox' | 'winter' })}
+            options={[
+              { value: 'summer', label: 'Summer' },
+              { value: 'equinox', label: 'Spring/Fall' },
+              { value: 'winter', label: 'Winter' },
+            ]}
+          />
+        </Row>
+      )}
+      {sunRes && (
+        sunRes.conflicts.length > 0 ? (
+          <div className="issue-list">
+            <div className="issue-head warn">
+              <Sun size={12} /> {sunRes.conflicts.length} Plant Sun Conflict{sunRes.conflicts.length > 1 ? 's' : ''}
+            </div>
+            {sunRes.conflicts.slice(0, 8).map((c) => (
+              <button key={c.id} className="issue-item" onClick={() => select([c.id])}>
+                <span>{c.label}</span>
+                <span className="issue-tag">{c.actualHours.toFixed(1)}h · {c.reason === 'too-shady' ? 'Shady' : 'Sunny'}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="issue-ok">
+            <CheckCircle2 size={12} /> All plants match local sun hours
+          </div>
+        )
+      )}
+
+      <div style={{ height: 4 }} />
+      <Row label="Drainage Arrows">
+        <Toggle value={showDrain} onChange={(v) => store.set({ showDrainage: v })} />
+      </Row>
+      {drainRes && (
+        <div className="drain-summary">
+          <div className="cc-row">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Droplets size={12} color="#339af0" /> Max Site Slope
+            </span>
+            <strong>{drainRes.maxSlopePct.toFixed(1)}%</strong>
+          </div>
+          {drainRes.foundationWarnings.length > 0 && (
+            <div className="issue-head warn" style={{ marginTop: 4 }}>
+              <AlertTriangle size={12} /> {drainRes.foundationWarnings.length} edge{drainRes.foundationWarnings.length > 1 ? 's' : ''} sloping toward house
+            </div>
+          )}
+          {drainRes.lowSpots.length > 0 && (
+            <div className="issue-head info" style={{ marginTop: 3 }}>
+              <Droplets size={12} /> {drainRes.lowSpots.length} potential ponding low spot{drainRes.lowSpots.length > 1 ? 's' : ''}
+            </div>
+          )}
+          {drainRes.foundationWarnings.length === 0 && drainRes.lowSpots.length === 0 && (
+            <div className="issue-ok" style={{ marginTop: 4 }}>
+              <CheckCircle2 size={12} /> Positive drainage away from house
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
 

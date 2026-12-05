@@ -39,6 +39,26 @@ export interface ProposalAddOn {
   selected?: boolean;
 }
 
+export interface SetbackConfig {
+  enabled: boolean;
+  /** meters */
+  front: number;
+  rear: number;
+  side: number;
+  /** max allowable impervious lot coverage percent (e.g. 45) */
+  maxImperviousPct: number;
+}
+
+export interface FinancingConfig {
+  enabled: boolean;
+  /** annual percentage rate (e.g. 7.99) */
+  apr: number;
+  /** term in months (e.g. 120) */
+  termMonths: number;
+  /** optional lender / financing partner label (e.g. "HFS Financial") */
+  provider?: string;
+}
+
 export interface ProjectCrm {
   status: ProjectStatus;
   clientId?: string;
@@ -49,6 +69,10 @@ export interface ProjectCrm {
   followUpNote?: string;
   leadSource?: string;
   budgetRange?: string;
+  /** numeric target budget in USD for live editor gauge */
+  budgetTarget?: number;
+  setbacks?: SetbackConfig;
+  financing?: FinancingConfig;
   quoteNumber?: string;
   /** ISO YYYY-MM-DD */
   validUntil?: string;
@@ -155,11 +179,46 @@ export function generateQuoteNumber(projectId?: string): string {
   return `GW-${yr}-${String(1000 + (hash % 9000))}`;
 }
 
+export const DEFAULT_SETBACKS: SetbackConfig = {
+  enabled: false,
+  front: 6.096, // 20 ft
+  rear: 4.572, // 15 ft
+  side: 1.524, // 5 ft
+  maxImperviousPct: 45,
+};
+
+export const DEFAULT_FINANCING: FinancingConfig = {
+  enabled: true,
+  apr: 7.99,
+  termMonths: 120,
+};
+
+export function monthlyPayment(principal: number, apr: number, months: number): number {
+  if (principal <= 0 || months <= 0) return 0;
+  if (apr <= 0.0001) return principal / months;
+  const r = apr / 100 / 12;
+  const pow = Math.pow(1 + r, months);
+  return (principal * (r * pow)) / (pow - 1);
+}
+
+/** Extracts an upper numeric target from labels like "$30k – $60k" or "$200k+". */
+export function parseBudgetRangeTarget(range?: string): number {
+  if (!range) return 0;
+  const matches = [...range.matchAll(/\$(\d+(?:\.\d+)?)\s*([kKmM])?/g)];
+  if (!matches.length) return 0;
+  const last = matches[matches.length - 1];
+  const n = Number(last[1]);
+  const mult = last[2]?.toLowerCase() === 'm' ? 1_000_000 : last[2]?.toLowerCase() === 'k' ? 1000 : 1;
+  return isFinite(n) ? n * mult : 0;
+}
+
 export function defaultProjectCrm(projectId?: string): ProjectCrm {
   return {
     status: 'designing',
     optionTier: '',
     optionLabel: '',
+    setbacks: { ...DEFAULT_SETBACKS },
+    financing: { ...DEFAULT_FINANCING },
     quoteNumber: generateQuoteNumber(projectId),
     validUntil: todayISO(30),
     depositPercent: 50,

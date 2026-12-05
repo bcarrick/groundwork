@@ -1,6 +1,6 @@
 // Property editors for the selected object(s).
 import React from 'react';
-import { Trash2, Copy, Lock, Unlock, EyeOff, RotateCw, FlipHorizontal } from 'lucide-react';
+import { Trash2, Copy, Lock, Unlock, EyeOff, RotateCw, FlipHorizontal, Sparkles, Route } from 'lucide-react';
 import type { Draft } from 'immer';
 import { store, useStore, updateObj, getObj } from '../app/store';
 import type { AnyObject, FenceStyle, ObjOf, ObjectType } from '../model/types';
@@ -73,9 +73,45 @@ export function Properties() {
           <TextInput value={o.name ?? ''} placeholder={TYPE_LABELS[o.type]} onChange={(v) => up((d: any) => void (d.name = v || undefined))} />
         </Row>
         <ObjectInfo o={o} />
+        <ContextualPopulateActions o={o} />
       </Section>
       <TypeProps o={o} up={up} />
       <SegmentEditor o={o} />
+    </div>
+  );
+}
+
+function ContextualPopulateActions({ o }: { o: AnyObject }) {
+  const canAutoPopulate =
+    (o.type === 'hardscape' && !o.water && o.kind !== 'pool' && o.kind !== 'spa' && o.kind !== 'pond' && o.kind !== 'stream') ||
+    o.type === 'planter';
+  const canSpaceAlong =
+    'points' in o && Array.isArray((o as any).points) && (o as any).points.length >= 2 && o.type !== 'house';
+
+  if (!canAutoPopulate && !canSpaceAlong) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+      {canAutoPopulate && (
+        <Button
+          small
+          variant="primary"
+          className="btn-block"
+          icon={<Sparkles size={13} />}
+          onClick={() => store.set({ dialog: { kind: 'auto-populate', data: { objectId: o.id } } })}
+        >
+          Smart Auto-Populate Planting Bed…
+        </Button>
+      )}
+      {canSpaceAlong && (
+        <Button
+          small
+          className="btn-block"
+          icon={<Route size={13} />}
+          onClick={() => store.set({ dialog: { kind: 'space-along-path', data: { objectId: o.id } } })}
+        >
+          Space Plants / Lights Along Edge…
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Smart Data panel: automatic quantities, selected data, and estimate.
 import { useMemo, useState } from 'react';
-import { Download, AlertTriangle, Plus, Trash2, FileText, Mail } from 'lucide-react';
+import { Download, AlertTriangle, Plus, Trash2, FileText, Mail, Sprout, Hammer, Zap } from 'lucide-react';
 import { store, useStore, select, selectedObjects } from '../app/store';
 import { uid } from '../lib/random';
 import { computeSmartData, computeEstimate, DEFAULT_PRICES } from './smartData';
@@ -10,6 +10,9 @@ import { fmtArea, fmtLen, fmtVolume, fmtMoney, getUnits } from '../lib/units';
 import { downloadBlob, safeName } from '../app/persistence';
 import { getMaterialDef } from '../materials/catalog';
 import { CRM_EXPORT_PLATFORMS, exportProjectForPlatform, launchEmailProposal, type CrmExportPlatform } from '../crm/exports';
+import { computeBloomCalendar, MONTH_SHORT } from '../crm/bloomCalendar';
+import { computeLightingLoad, generateNurseryOrderPDF, generateHardscapeCrewPDF, generateLightingIrrigationPDF } from '../crm/tearSheets';
+import { DEFAULT_FINANCING, monthlyPayment } from '../crm/types';
 
 export function fmtValue(v: DataValue | undefined): string {
   if (!v) return '';
@@ -88,13 +91,33 @@ export function DataTable({ c }: { c: DataCategory }) {
 export function DataPanel() {
   const project = useStore((s) => s.project);
   const sel = useStore((s) => s.selection);
-  const [tab, setTab] = useState<'auto' | 'selected' | 'estimate'>('auto');
+  const [tab, setTab] = useState<'auto' | 'selected' | 'estimate' | 'bloom'>('auto');
   const [crmPlatform, setCrmPlatform] = useState<CrmExportPlatform>('jobber');
+  const [tearBusy, setTearBusy] = useState<string | null>(null);
   useStore((s) => s.config.units);
   const data = useMemo(() => computeSmartData(project, store.site()), [project, getUnits()]);
   const selData = useMemo(() => (sel.length ? computeSmartData(project, store.site(), selectedObjects()) : null), [project, sel]);
   const est = useMemo(() => computeEstimate(project, store.site()), [project]);
   const total = est.reduce((s, l) => s + l.total, 0);
+  const bloom = useMemo(() => computeBloomCalendar(project), [project]);
+  const lightingLoad = useMemo(() => computeLightingLoad(project), [project]);
+  const fin = { ...DEFAULT_FINANCING, ...(project.crm?.financing ?? {}) };
+  const estMonthly = total > 0 ? monthlyPayment(total, fin.apr, fin.termMonths) : 0;
+
+  const runTearSheet = async (kind: 'nursery' | 'hardscape' | 'mep') => {
+    if (tearBusy) return;
+    setTearBusy(kind);
+    try {
+      if (kind === 'nursery') await generateNurseryOrderPDF(project, store.site());
+      else if (kind === 'hardscape') await generateHardscapeCrewPDF(project, store.site());
+      else await generateLightingIrrigationPDF(project, store.site());
+      store.toast('Field tear-sheet PDF exported (pricing omitted)', 'success');
+    } catch (e) {
+      store.toast('PDF export failed: ' + (e as Error).message, 'error');
+    } finally {
+      setTearBusy(null);
+    }
+  };
   return (
     <div>
       <div className="panel-sub">Quantities update as you design. Click a row to select those objects. Export for ordering or pricing.</div>
@@ -103,9 +126,10 @@ export function DataPanel() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'auto', label: 'Automatic data' },
-            { value: 'selected', label: `Selected (${sel.length})` },
+            { value: 'auto', label: 'Data' },
+            { value: 'selected', label: `Sel (${sel.length})` },
             { value: 'estimate', label: 'Estimate' },
+            { value: 'bloom', label: 'Bloom' },
           ]}
         />
       </div>
@@ -244,8 +268,143 @@ export function DataPanel() {
               Reset prices ({Object.keys(DEFAULT_PRICES).length} items)
             </Button>
           </div>
+          {total > 0 && (
+            <div className="fin-preview-card">
+              <div className="fp-row">
+                <span>Est. Monthly Financing ({fin.apr}% APR · {fin.termMonths} mo)</span>
+                <strong>~{fmtMoney(estMonthly)}/mo</strong>
+              </div>
+              <div className="fp-sub">Customize APR/term or toggle visibility in Branded Proposal PDF.</div>
+            </div>
+          )}
+          {lightingLoad.totalFixtures > 0 && (
+            <div className="fin-preview-card">
+              <div className="fp-row">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Zap size={12} color="#fab005" /> 12V Lighting Load ({lightingLoad.totalFixtures} fixtures)
+                </span>
+                <strong>{lightingLoad.totalWatts} W → {lightingLoad.recommendedTransformerVA} VA</strong>
+              </div>
+              <div className="fp-sub">Recommended cable: {lightingLoad.recommendedWireGauge} ({lightingLoad.recommendedZones} circuit{lightingLoad.recommendedZones > 1 ? 's' : ''})</div>
+            </div>
+          )}
         </Section>
       )}
+      {tab === 'bloom' && (
+        <Section title={`4-Season Bloom Calendar (${bloom.rows.length} species)`}>
+          {bloom.rows.length === 0 ? (
+            <div className="empty">Place plants (or run Smart Auto-Populate on a planting bed) to generate your 12-month bloom calendar &amp; care guide.</div>
+          ) : (
+            <>
+              <div className="bloom-seasons">
+                <div className="bs-box">
+                  <span>Spring</span>
+                  <strong>{bloom.seasons.spring}%</strong>
+                </div>
+                <div className="bs-box">
+                  <span>Summer</span>
+                  <strong>{bloom.seasons.summer}%</strong>
+                </div>
+                <div className="bs-box">
+                  <span>Fall</span>
+                  <strong>{bloom.seasons.fall}%</strong>
+                </div>
+                <div className="bs-box">
+                  <span>Winter</span>
+                  <strong>{bloom.seasons.winter}%</strong>
+                </div>
+              </div>
+              <div className="bloom-table-wrap">
+                <table className="bloom-table">
+                  <thead>
+                    <tr>
+                      <th>Species</th>
+                      {MONTH_SHORT.map((m) => (
+                        <th key={m}>{m[0]}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bloom.rows.map((r) => (
+                      <tr
+                        key={r.speciesId}
+                        title={`${r.def.common} (${r.def.botanical}) — ${r.careTip}`}
+                        onClick={() => {
+                          const ids = project.objects.filter((o) => !o.hidden && o.type === 'plant' && o.species === r.speciesId).map((o) => o.id);
+                          if (ids.length) select(ids);
+                        }}
+                      >
+                        <td>
+                          <div className="bt-name">{r.def.common}</div>
+                          <div className="bt-cnt">×{r.count}</div>
+                        </td>
+                        {r.months.map((cell, mi) => (
+                          <td key={mi}>
+                            {cell.kind !== 'dormant' && (
+                              <span
+                                className={`bt-cell ${cell.kind}`}
+                                style={{ background: cell.color }}
+                                title={`${MONTH_SHORT[mi]}: ${cell.kind}`}
+                              />
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="bloom-legend">
+                <span><i className="bt-cell bloom" style={{ background: '#e64980' }} /> Bloom</span>
+                <span><i className="bt-cell fall" style={{ background: '#e8590c' }} /> Fall Color</span>
+                <span><i className="bt-cell evergreen" style={{ background: '#37b24d' }} /> Evergreen</span>
+                <span><i className="bt-cell foliage" style={{ background: '#8ce99a' }} /> Foliage</span>
+              </div>
+              {bloom.careTips.length > 0 && (
+                <div className="bloom-tips">
+                  {bloom.careTips.map((t, i) => (
+                    <div key={i} className="bloom-tip">• {t}</div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </Section>
+      )}
+      <Section title="Field & Vendor Tear-Sheet PDFs (No Pricing)">
+        <div className="tip" style={{ marginBottom: 6 }}>
+          Clean field packets with zero pricing — ready for wholesale nurseries, hardscape crews, and lighting/irrigation techs.
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <Button
+            small
+            className="btn-block"
+            icon={<Sprout size={13} />}
+            disabled={!!tearBusy}
+            onClick={() => runTearSheet('nursery')}
+          >
+            {tearBusy === 'nursery' ? 'Generating…' : 'Wholesale Nursery Order / Bid Sheet PDF'}
+          </Button>
+          <Button
+            small
+            className="btn-block"
+            icon={<Hammer size={13} />}
+            disabled={!!tearBusy}
+            onClick={() => runTearSheet('hardscape')}
+          >
+            {tearBusy === 'hardscape' ? 'Generating…' : 'Hardscape & Structures Crew Build Sheet PDF'}
+          </Button>
+          <Button
+            small
+            className="btn-block"
+            icon={<Zap size={13} />}
+            disabled={!!tearBusy}
+            onClick={() => runTearSheet('mep')}
+          >
+            {tearBusy === 'mep' ? 'Generating…' : 'Lighting (12V Load) & Irrigation Field Sheet PDF'}
+          </Button>
+        </div>
+      </Section>
       <Section title="Client Proposal & CRM Handoff">
         <div className="btn-row">
           <Button

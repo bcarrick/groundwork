@@ -37,6 +37,8 @@ import {
   Layers,
   Image as ImageIcon,
   SlidersHorizontal,
+  Sparkles,
+  Route,
 } from 'lucide-react';
 import { store, useStore, addObjects, type ToolId, type CreateSpec } from '../app/store';
 import { startDrawing, startPlacing } from '../app/tools';
@@ -457,6 +459,25 @@ function PlantsLibrary() {
       <div className="lib-search">
         <Search size={14} color="#6e7785" />
         <input className="input" placeholder={`Search ${PLANTS.length} plants & trees…`} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="lib-quick-tools">
+        <Button
+          small
+          variant="primary"
+          className="grow"
+          icon={<Sparkles size={12} />}
+          onClick={() => store.set({ dialog: { kind: 'auto-populate', data: { objectId: store.get().selection[0] } } })}
+        >
+          Auto-Fill Bed…
+        </Button>
+        <Button
+          small
+          icon={<Route size={12} />}
+          onClick={() => store.set({ dialog: { kind: 'space-along-path', data: { objectId: store.get().selection[0] } } })}
+          title="Space plants or lights evenly along a path or edge"
+        >
+          Along Path…
+        </Button>
       </div>
       <div className="section-body" style={{ paddingTop: 8, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
         <div className="row">

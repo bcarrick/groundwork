@@ -286,6 +286,10 @@ export class PlanCanvas {
         textScale: 1,
         gridSize: tools.gridSize(),
         sub: s.sub,
+        showSetbacks: s.showSetbacks,
+        showDrainage: s.showDrainage,
+        showSunMap: s.showSunMap,
+        sunMapSeason: s.sunMapSeason,
       },
       () => this.request(),
     );
