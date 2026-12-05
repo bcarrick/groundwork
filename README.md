@@ -83,7 +83,7 @@ The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatG
 
 ## Groundwork Field
 
-Field Visits is the installable mobile companion to this copy of Groundwork Studio, based on web rebuild commit `3d43712f035c0dbf986df5708e191c3cf6fb2048`. It has a browser-installable version and Capacitor iOS and Android projects. The native builds bundle the Field interface and English speech engine. They use platform location and orientation APIs and can hand off a ZIP through the phone’s share sheet.
+Field Visits is the mobile companion to this copy of Groundwork Studio, based on web rebuild commit `3d43712f035c0dbf986df5708e191c3cf6fb2048`. It includes a standalone browser-installable web app and fully native iOS (SwiftUI) and Android (Android Views) apps with zero WebViews or Capacitor dependencies. Both native apps use platform location, compass/tilt motion, camera, audio, offline English speech transcription, and system share sheets to export and sync the Groundwork visit ZIP.
 
 ### Run and test locally
 
@@ -111,14 +111,8 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 
 ### Build the native test versions
 
-```sh
-npm run sync:native
-npx cap open ios
-npx cap open android
-```
-
-- **iOS** — In Xcode, choose the `App` scheme and an iPhone simulator, then Run. For your own iPhone, connect and trust the device, enable Developer Mode if iOS prompts for it, and choose your Apple Account’s team under **Signing & Capabilities**. Xcode supports free personal-device testing. For TestFlight and store distribution, use a team enrolled in the Apple Developer Program. The development bundle ID is `app.groundwork.field`. Confirm the publisher and final bundle ID before creating a store record.
-- **Android** — Open the `android` project in Android Studio with Java 21 and Android SDK 36. Run on an emulator or on a USB-debugging device. For the command line, run `./gradlew :app:assembleDebug` from `android/`. To prepare a Play upload, create an upload keystore in Android Studio and generate a signed Android App Bundle. The Gradle alternative is to set `GW_ANDROID_STORE_FILE`, `GW_ANDROID_STORE_PASSWORD`, `GW_ANDROID_KEY_ALIAS`, and `GW_ANDROID_KEY_PASSWORD` outside the repo and run `./gradlew :app:bundleRelease`. Keep the upload key backed up and never commit it. Confirm the application ID `app.groundwork.field` before the first Play upload.
+- **iOS (SwiftUI)** — Open `ios/App/App.xcodeproj` in Xcode, choose the `App` scheme and an iPhone simulator, then Run. For your own iPhone, connect and trust the device, enable Developer Mode under **Settings → Privacy & Security → Developer Mode**, and choose your Apple Account’s team under **Signing & Capabilities**. Xcode supports free personal-device testing. For TestFlight and store distribution, use a team enrolled in the Apple Developer Program. The development bundle ID is `app.groundwork.field`. Confirm the publisher and final bundle ID before creating a store record.
+- **Android (Native Views)** — Run `npm run field:assets` once from the project root so `public/field/speech/en-us.model` is present, then open `android/` in Android Studio with Java 21 and Android SDK 36. Run on an emulator or on a USB-debugging device. For the command line, run `./gradlew :app:assembleDebug` from `android/`. To prepare a Play upload, create an upload keystore in Android Studio and generate a signed Android App Bundle. The Gradle alternative is to set `GW_ANDROID_STORE_FILE`, `GW_ANDROID_STORE_PASSWORD`, `GW_ANDROID_KEY_ALIAS`, and `GW_ANDROID_KEY_PASSWORD` outside the repo and run `./gradlew :app:bundleRelease`. Keep the upload key backed up and never commit it. Confirm the application ID `app.groundwork.field` before the first Play upload.
 
 ### From first phone test to store release
 

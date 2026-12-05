@@ -39,6 +39,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 def fieldAssets = layout.buildDirectory.dir('generated/fieldAssets')
@@ -64,4 +71,6 @@ dependencies {
     implementation 'androidx.camera:camera-view:1.6.1'
     implementation 'com.alphacephei:vosk-android:0.3.75'
     testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test:runner:1.6.2"
 }

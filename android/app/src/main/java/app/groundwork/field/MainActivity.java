@@ -1,14 +1,2024 @@
 package app.groundwork.field;
 
-import android.os.Bundle;
+import android.Manifest;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.location.*;
+import android.media.MediaPlayer;
+import android.media.MediaRecorder;
+import android.net.*;
+import android.os.*;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
 import androidx.activity.EdgeToEdge;
-import com.getcapacitor.BridgeActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.splashscreen.SplashScreen;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import org.json.*;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
+import static app.groundwork.field.FieldData.*;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends AppCompatActivity {
+    private enum Page { VISITS, SETUP, WORKSPACE, SETTINGS, PRIVACY, INBOX }
+    private enum Tab { MAP, PHOTOS, NOTES, PACK }
+
+    private FieldData data;
+    private Page page = Page.VISITS;
+    private Tab tab = Tab.MAP;
+    private JSONObject activePack;
+    private String selectedZoneId;
+
+    // Draft feature state
+    private boolean drafting = false;
+    private boolean draftGps = false;
+    private String draftKind = "bed";
+    private String draftName = "";
+    private JSONArray draftPoints = arr();
+    private Double draftAccuracy;
+    private long lastGpsTraceTime = 0;
+
+    // Guided perimeter walk
+    private boolean walkPerimeter = false;
+    private boolean useEsriLayer = false;
+
+    // Setup / search state
+    private final List<JSONObject> candidates = new ArrayList<>();
+    private final List<JSONObject> addressResults = new ArrayList<>();
+    private String searchQuery = "";
+    private boolean autoLookupDone = false;
+
+    // Notes / recording state
+    private String editingNoteId;
+    private String noteDraftText = "";
+    private MediaRecorder recorder;
+    private File activeMemoFile;
+    private String activeMemoId;
+    private String activeMemoZoneId;
+    private boolean recording = false;
+    private MediaPlayer audioPlayer;
+
+    // Sync / status
+    private boolean online = true;
+    private String bannerText = "";
+    private boolean bannerWarning = false;
+    private String busyText = "";
+    private final List<JSONObject> inboxEntries = new ArrayList<>();
+
+    // Location & network
+    private LocationManager locationManager;
+    private Location latestLocation;
+    private String gpsError = "";
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+
+    private final ExecutorService bg = Executors.newCachedThreadPool();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private LinearLayout rootLayout;
+    private ScrollView bodyScroll;
+    private LinearLayout bodyContainer;
+    private FieldMapView mapView;
+
+    private final ActivityResultLauncher<String[]> permissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                startLocationUpdates();
+                render();
+            });
+
+    private final ActivityResultLauncher<String> imagePicker =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) attachPickedImage(uri);
+            });
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(@NonNull Location location) {
+            latestLocation = location;
+            gpsError = "";
+            handleLocationUpdate(location);
+        }
+
+        @Override
+        public void onProviderDisabled(@NonNull String provider) {
+            if (latestLocation == null) gpsError = "GPS signal unavailable";
+        }
+    };
+
     @Override
-    public void onCreate(Bundle state) {
-        registerPlugin(FieldMotion.class);
-        super.onCreate(state);
+    protected void onCreate(Bundle savedInstanceState) {
+        SplashScreen.installSplashScreen(this);
+        super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+
+        try {
+            data = new FieldData(this);
+        } catch (Exception e) {
+            Toast.makeText(this, "Storage error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        applyAppearance(data.appearance);
+
+        if (data.current() != null) {
+            page = Page.WORKSPACE;
+            activePack = data.loadPack(data.current().optString("id"));
+        }
+
+        buildShell();
+        setupConnectivity();
+        requestInitialPermissions();
+        render();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        startLocationUpdates();
+        if (online && !data.teamKey.isEmpty() && !data.serverUrl.isEmpty()) {
+            triggerAutoSync();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopLocationUpdates();
+        stopAudioPlayer();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
+        }
+        if (recorder != null) {
+            try { recorder.stop(); } catch (Exception ignored) {}
+            try { recorder.release(); } catch (Exception ignored) {}
+        }
+        stopAudioPlayer();
+    }
+
+    private void applyAppearance(String mode) {
+        int night = "dark".equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
+                : "light".equals(mode) ? AppCompatDelegate.MODE_NIGHT_NO
+                : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+        AppCompatDelegate.setDefaultNightMode(night);
+    }
+
+    private boolean isDark() {
+        int mask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private int color(int resId) { return ContextCompat.getColor(this, resId); }
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private void buildShell() {
+        rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(color(R.color.gw_bg));
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return windowInsets;
+        });
+
+        bodyScroll = new ScrollView(this);
+        bodyScroll.setFillViewport(true);
+        bodyContainer = new LinearLayout(this);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyScroll.addView(bodyContainer, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rootLayout.addView(bodyScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(rootLayout);
+    }
+
+    private void setupConnectivity() {
+        connectivityManager = getSystemService(ConnectivityManager.class);
+        if (connectivityManager == null) return;
+        Network active = connectivityManager.getActiveNetwork();
+        NetworkCapabilities caps = active == null ? null : connectivityManager.getNetworkCapabilities(active);
+        online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(@NonNull Network network) {
+                ui.post(() -> { online = true; render(); triggerAutoSync(); });
+            }
+            @Override public void onLost(@NonNull Network network) {
+                ui.post(() -> { online = false; render(); });
+            }
+        };
+        try { connectivityManager.registerDefaultNetworkCallback(networkCallback); } catch (Exception ignored) {}
+    }
+
+    private void requestInitialPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (!needed.isEmpty()) {
+            permissionLauncher.launch(needed.toArray(new String[0]));
+        } else {
+            startLocationUpdates();
+        }
+    }
+
+    private void startLocationUpdates() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            gpsError = "Location permission is off";
+            return;
+        }
+        if (locationManager == null) locationManager = getSystemService(LocationManager.class);
+        if (locationManager == null) return;
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 1.0f, locationListener);
+                Location last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                if (last != null) latestLocation = last;
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 4000L, 2.0f, locationListener);
+                if (latestLocation == null) latestLocation = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            }
+        } catch (SecurityException ignored) {}
+    }
+
+    private void stopLocationUpdates() {
+        if (locationManager != null) {
+            try { locationManager.removeUpdates(locationListener); } catch (Exception ignored) {}
+        }
+    }
+
+    private JSONObject currentFixJson() {
+        if (latestLocation == null) return null;
+        JSONObject fix = obj(
+                "point", point(latestLocation.getLongitude(), latestLocation.getLatitude()),
+                "accuracy", (double) latestLocation.getAccuracy(),
+                "time", latestLocation.getTime()
+        );
+        if (latestLocation.hasAltitude()) set(fix, "altitude", latestLocation.getAltitude());
+        else set(fix, "altitude", NULL);
+        return fix;
+    }
+
+    private void handleLocationUpdate(Location loc) {
+        JSONObject visit = data.current();
+        if (page == Page.WORKSPACE && visit != null && drafting && draftGps && !visit.optBoolean("practice")) {
+            if (loc.getTime() > lastGpsTraceTime && loc.getAccuracy() <= 12f) {
+                JSONArray pt = point(loc.getLongitude(), loc.getLatitude());
+                if (distance(items(visit, "target"), pt) <= 500.0 && draftPoints.length() < 400) {
+                    boolean add = draftPoints.length() == 0;
+                    if (!add) {
+                        JSONArray last = draftPoints.optJSONArray(draftPoints.length() - 1);
+                        double minStep = Math.max(1.2, Math.min(4.0, loc.getAccuracy() * 0.4));
+                        add = distance(last, pt) >= minStep;
+                    }
+                    if (add) {
+                        lastGpsTraceTime = loc.getTime();
+                        draftPoints.put(pt);
+                        draftAccuracy = draftAccuracy == null ? (double) loc.getAccuracy() : Math.max(draftAccuracy, loc.getAccuracy());
+                        render();
+                        return;
+                    }
+                }
+            }
+        }
+        if (page == Page.VISITS && !autoLookupDone && loc.getAccuracy() <= 30f) {
+            JSONArray pt = point(loc.getLongitude(), loc.getLatitude());
+            for (int i = 0; i < data.visits.length(); i++) {
+                JSONObject v = data.visits.optJSONObject(i);
+                if (v != null && !v.optBoolean("practice") && inParcel(v.optJSONObject("parcel"), pt)) {
+                    autoLookupDone = true;
+                    openVisit(v);
+                    return;
+                }
+            }
+            if (online) {
+                autoLookupDone = true;
+                bg.execute(() -> {
+                    try {
+                        List<JSONObject> matches = FieldGis.parcelsAt(loc.getLongitude(), loc.getLatitude());
+                        ui.post(() -> {
+                            if (page == Page.VISITS && !matches.isEmpty()) {
+                                candidates.clear();
+                                for (JSONObject p : matches) {
+                                    String addr = p.optJSONObject("record").optString("address", "Current parcel");
+                                    candidates.add(obj("label", addr, "point", pt, "parcel", p, "gps", (double) loc.getAccuracy()));
+                                }
+                                render();
+                            }
+                        });
+                    } catch (Exception ignored) {}
+                });
+            }
+        }
+        if (mapView != null && page == Page.WORKSPACE && tab == Tab.MAP) {
+            updateMapView();
+        }
+    }
+
+    private int pendingSyncCount() {
+        int count = 0;
+        for (int i = 0; i < data.visits.length(); i++) {
+            JSONObject v = data.visits.optJSONObject(i);
+            if (v != null && !v.optBoolean("practice") && v.optInt("syncedRevision", 0) < v.optInt("revision", 1)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private String syncStatusLabel(JSONObject visit) {
+        if (visit.optBoolean("practice")) return "Training only";
+        if (data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return "Saved on device";
+        if (visit.optInt("syncedRevision", 0) >= visit.optInt("revision", 1)) return "Synced";
+        return online ? "Queued for sync" : "Offline · queued";
+    }
+
+    // ---- Rendering ----
+
+    private void render() {
+        bodyContainer.removeAllViews();
+        bodyContainer.addView(buildHeader());
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(14), dp(10), dp(14), dp(28));
+        bodyContainer.addView(content);
+
+        if (!bannerText.isEmpty()) {
+            content.addView(buildBanner(bannerText, bannerWarning));
+        }
+        if (!busyText.isEmpty()) {
+            TextView b = label(busyText, 13, color(R.color.gw_muted), false);
+            b.setPadding(dp(4), dp(4), dp(4), dp(8));
+            content.addView(b);
+        }
+
+        switch (page) {
+            case VISITS: renderVisits(content); break;
+            case SETUP: renderSetup(content); break;
+            case WORKSPACE: renderWorkspace(content); break;
+            case SETTINGS: renderSettings(content); break;
+            case PRIVACY: renderPrivacy(content); break;
+            case INBOX: renderInbox(content); break;
+        }
+    }
+
+    private View buildHeader() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(color(R.color.gw_paper));
+        bar.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        TextView brand = label("Groundwork Field", 17, color(R.color.gw_ink), true);
+        brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        brand.setOnClickListener(v -> go(Page.VISITS));
+        bar.addView(brand);
+
+        int pending = pendingSyncCount();
+        String syncTitle = (online ? "Inbox" : "Offline") + (pending > 0 ? " (" + pending + ")" : "");
+        Button inboxBtn = styledButton(syncTitle, color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        inboxBtn.setOnClickListener(v -> {
+            go(Page.INBOX);
+            refreshInbox();
+        });
+        bar.addView(inboxBtn);
+
+        View sp = new View(this);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
+        bar.addView(sp);
+
+        Button settingsBtn = styledButton("Settings", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        settingsBtn.setOnClickListener(v -> go(Page.SETTINGS));
+        bar.addView(settingsBtn);
+        return bar;
+    }
+
+    private View buildBanner(String message, boolean warning) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(rounded(warning ? color(R.color.gw_warning_bg) : color(R.color.gw_banner_bg), 12));
+        row.setPadding(dp(12), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        row.setLayoutParams(lp);
+
+        TextView tv = label(message, 13, warning ? color(R.color.gw_warning_ink) : color(R.color.gw_banner_ink), false);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(tv);
+
+        Button dismiss = styledButton("Dismiss", Color.TRANSPARENT, warning ? color(R.color.gw_warning_ink) : color(R.color.gw_banner_ink));
+        dismiss.setOnClickListener(v -> { bannerText = ""; bannerWarning = false; render(); });
+        row.addView(dismiss);
+        return row;
+    }
+
+    private void renderVisits(LinearLayout root) {
+        // Hero card
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setBackground(rounded(color(R.color.gw_hero), 16));
+        hero.setPadding(dp(18), dp(18), dp(18), dp(18));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.bottomMargin = dp(14);
+        hero.setLayoutParams(hlp);
+
+        hero.addView(label("GROUNDWORK STUDIO", 11, color(R.color.gw_accent_dot), true));
+        TextView h1 = label("Field visits", 26, color(R.color.gw_hero_ink), true);
+        h1.setPadding(0, dp(4), 0, dp(4));
+        hero.addView(h1);
+        TextView sub = label("Walk the property, map the work, and bring your site notes into the design.", 14, color(R.color.gw_hero_muted), false);
+        sub.setPadding(0, 0, 0, dp(14));
+        hero.addView(sub);
+
+        Button newBtn = styledButton("+ New visit", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        newBtn.setOnClickListener(v -> {
+            candidates.clear();
+            addressResults.clear();
+            go(Page.SETUP);
+        });
+        hero.addView(newBtn);
+        root.addView(hero);
+
+        if (!candidates.isEmpty()) {
+            LinearLayout card = cardView();
+            card.addView(label("At your location", 16, color(R.color.gw_ink), true));
+            card.addView(label("Confirm the parcel for this visit.", 13, color(R.color.gw_muted), false));
+            for (JSONObject c : candidates) card.addView(candidateRow(c));
+            root.addView(card);
+        }
+
+        // My visits header
+        LinearLayout head = row();
+        TextView mv = label("My visits", 18, color(R.color.gw_ink), true);
+        mv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(mv);
+        head.addView(pill(online ? "Connected" : "Working offline"));
+        head.setPadding(dp(2), dp(6), dp(2), dp(8));
+        root.addView(head);
+
+        boolean hasPractice = false;
+        SimpleDateFormat df = new SimpleDateFormat("MMM d, h:mm a", Locale.US);
+        for (int i = data.visits.length() - 1; i >= 0; i--) {
+            JSONObject v = data.visits.optJSONObject(i);
+            if (v == null) continue;
+            if (v.optBoolean("practice")) hasPractice = true;
+            LinearLayout item = cardView();
+            item.setOnClickListener(view -> openVisit(v));
+            item.addView(label(v.optString("title", "Visit"), 16, color(R.color.gw_ink), true));
+            String meta = (v.optBoolean("practice") ? "Practice visit" : df.format(new Date(v.optLong("updated"))))
+                    + " · " + syncStatusLabel(v);
+            item.addView(label(meta, 12, color(R.color.gw_muted), false));
+            String counts = items(v, "zones").length() + " zones · " + items(v, "photos").length()
+                    + " photos · " + items(v, "notes").length() + " notes";
+            item.addView(label(counts, 12, color(R.color.gw_muted), false));
+            root.addView(item);
+        }
+
+        if (!hasPractice) {
+            LinearLayout pCard = cardView();
+            pCard.addView(label("Open a practice visit", 16, color(R.color.gw_ink), true));
+            pCard.addView(label("Try the map, zones, photos, and offline field tools on a sample Monroe County site.", 13, color(R.color.gw_muted), false));
+            Button openPractice = styledButton("Start practice visit", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            openPractice.setOnClickListener(v -> {
+                try {
+                    openVisit(data.openOrCreatePractice());
+                } catch (Exception e) {
+                    setBanner(e.getMessage(), true);
+                }
+            });
+            addTopMargin(openPractice, 10);
+            pCard.addView(openPractice);
+            root.addView(pCard);
+        }
+    }
+
+    private void renderSetup(LinearLayout root) {
+        Button back = styledButton("← My visits", Color.TRANSPARENT, color(R.color.gw_ink));
+        back.setOnClickListener(v -> go(Page.VISITS));
+        root.addView(back);
+
+        root.addView(label("New visit", 22, color(R.color.gw_ink), true));
+        root.addView(label("Find the property by GPS, street address, or coordinates.", 13, color(R.color.gw_muted), false));
+
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+
+        Button gpsBtn = styledButton("Use my location (Monroe County parcel)", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        gpsBtn.setOnClickListener(v -> lookupByGps());
+        card.addView(gpsBtn);
+
+        EditText searchInput = input("Street address, Rochester, NY or lat, lon", searchQuery, InputType.TYPE_CLASS_TEXT);
+        addTopMargin(searchInput, 12);
+        card.addView(searchInput);
+
+        Button searchBtn = styledButton("Search address or coordinates", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        addTopMargin(searchBtn, 8);
+        searchBtn.setOnClickListener(v -> {
+            searchQuery = searchInput.getText().toString().trim();
+            lookupByAddress(searchQuery);
+        });
+        card.addView(searchBtn);
+
+        for (JSONObject r : addressResults) {
+            LinearLayout rowCard = innerBox();
+            rowCard.addView(label(r.optString("label"), 14, color(R.color.gw_ink), true));
+            rowCard.setOnClickListener(v -> {
+                JSONArray pt = r.optJSONArray("point");
+                lookupParcel(lon(pt), lat(pt), r.optString("label"), null);
+            });
+            card.addView(rowCard);
+        }
+
+        for (JSONObject c : candidates) {
+            card.addView(candidateRow(c));
+        }
+
+        root.addView(card);
+    }
+
+    private View candidateRow(JSONObject candidate) {
+        LinearLayout box = innerBox();
+        box.addView(label(candidate.optString("label"), 15, color(R.color.gw_ink), true));
+        JSONObject parcel = candidate.optJSONObject("parcel");
+        String detail = parcel != null
+                ? "Monroe County parcel " + parcel.optJSONObject("record").optString("parcelID", parcel.optString("id"))
+                : "Parcel unavailable";
+        if (!candidate.isNull("gps")) detail += " · GPS ±" + Math.round(candidate.optDouble("gps")) + " m";
+        box.addView(label(detail, 12, color(R.color.gw_muted), false));
+        Button start = styledButton(parcel != null ? "Start visit" : "Continue", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addTopMargin(start, 8);
+        start.setOnClickListener(v -> startVisitFromCandidate(candidate));
+        box.addView(start);
+        return box;
+    }
+
+    private void renderWorkspace(LinearLayout root) {
+        JSONObject visit = data.current();
+        if (visit == null) { go(Page.VISITS); return; }
+
+        // Top nav + title + sync/gps pills
+        LinearLayout topRow = row();
+        Button back = styledButton("← My visits", Color.TRANSPARENT, color(R.color.gw_ink));
+        back.setEnabled(!recording);
+        back.setOnClickListener(v -> go(Page.VISITS));
+        topRow.addView(back);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        topRow.addView(spacer);
+        topRow.addView(pill(syncStatusLabel(visit)));
+        root.addView(topRow);
+
+        root.addView(label(visit.optString("title", "Field visit"), 22, color(R.color.gw_ink), true));
+        JSONObject parcel = visit.optJSONObject("parcel");
+        String subtitle = visit.optBoolean("practice")
+                ? "Practice visit · Fictional site"
+                : (parcel != null ? "Monroe County parcel " + parcel.optJSONObject("record").optString("parcelID", parcel.optString("id")) : "Parcel unavailable");
+        String gpsText = visit.optBoolean("practice")
+                ? "Practice GPS off"
+                : (latestLocation != null ? "GPS ±" + Math.round(latestLocation.getAccuracy()) + " m" : (gpsError.isEmpty() ? "Locating…" : gpsError));
+        root.addView(label(subtitle + " · " + gpsText, 12, color(R.color.gw_muted), false));
+
+        // Tab bar
+        LinearLayout tabBar = row();
+        tabBar.setBackground(rounded(color(R.color.gw_well), 12));
+        tabBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        addTopMargin(tabBar, 10);
+        String[] labels = {
+                "Site map",
+                "Photos (" + items(visit, "photos").length() + ")",
+                "Notes (" + items(visit, "notes").length() + ")",
+                "Job pack"
+        };
+        Tab[] tabValues = Tab.values();
+        for (int i = 0; i < tabValues.length; i++) {
+            Tab t = tabValues[i];
+            boolean active = tab == t;
+            Button tb = styledButton(labels[i], active ? color(R.color.gw_paper) : Color.TRANSPARENT,
+                    active ? color(R.color.gw_ink) : color(R.color.gw_muted));
+            tb.setTextSize(12);
+            tb.setPadding(dp(4), dp(8), dp(4), dp(8));
+            tb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tb.setOnClickListener(v -> { tab = t; render(); });
+            tabBar.addView(tb);
+        }
+        root.addView(tabBar);
+
+        switch (tab) {
+            case MAP: renderMapTab(root, visit); break;
+            case PHOTOS: renderPhotosTab(root, visit); break;
+            case NOTES: renderNotesTab(root, visit); break;
+            case PACK: renderPackTab(root, visit); break;
+        }
+    }
+
+    private void renderMapTab(LinearLayout root, JSONObject visit) {
+        LinearLayout mapCard = cardView();
+        addTopMargin(mapCard, 10);
+
+        // Layer & view controls
+        LinearLayout controls = row();
+        if (!visit.optBoolean("practice")) {
+            Button layerBtn = styledButton(useEsriLayer ? "Layer: Esri (online)" : "Layer: NYS (offline)",
+                    color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            layerBtn.setTextSize(12);
+            layerBtn.setOnClickListener(v -> { useEsriLayer = !useEsriLayer; render(); });
+            controls.addView(layerBtn);
+        }
+        View sp = new View(this);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        controls.addView(sp);
+        Button fitBtn = styledButton("Fit lot", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        fitBtn.setTextSize(12);
+        fitBtn.setOnClickListener(v -> { if (mapView != null) mapView.fitToVisit(); });
+        controls.addView(fitBtn);
+        if (latestLocation != null && !visit.optBoolean("practice")) {
+            View sp2 = new View(this);
+            sp2.setLayoutParams(new LinearLayout.LayoutParams(dp(6), 1));
+            controls.addView(sp2);
+            Button meBtn = styledButton("My GPS", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            meBtn.setTextSize(12);
+            meBtn.setOnClickListener(v -> { if (mapView != null) mapView.centerOnFix(); });
+            controls.addView(meBtn);
+        }
+        mapCard.addView(controls);
+
+        if (mapView == null) {
+            mapView = new FieldMapView(this);
+        }
+        if (mapView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) mapView.getParent()).removeView(mapView);
+        }
+        mapView.setTapListener(this::onMapTap);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320));
+        mlp.topMargin = dp(8);
+        mapView.setLayoutParams(mlp);
+        mapCard.addView(mapView);
+        updateMapView();
+
+        // Guided perimeter walk strip
+        List<JSONObject> stops = perimeterStops(visit.optJSONObject("parcel"));
+        JSONObject nextStop = nextPerimeterStop(visit, stops);
+        if (walkPerimeter) {
+            LinearLayout walkBox = innerBox();
+            walkBox.addView(label(nextStop != null
+                    ? nextStop.optString("title") + " · " + (completedCheckpoints(visit).size() + 1) + " of " + stops.size()
+                    : "Perimeter complete (" + completedCheckpoints(visit).size() + " checkpoints)",
+                    14, color(R.color.gw_ink), true));
+            if (nextStop != null && latestLocation != null) {
+                double ft = distance(point(latestLocation.getLongitude(), latestLocation.getLatitude()), nextStop.optJSONArray("point")) * FEET;
+                walkBox.addView(label(Math.round(ft) + " ft to checkpoint", 12, color(R.color.gw_muted), false));
+            }
+            LinearLayout wRow = row();
+            addTopMargin(wRow, 6);
+            if (nextStop != null) {
+                Button cap = styledButton("Capture checkpoint", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+                cap.setOnClickListener(v -> openCameraForCurrentVisit(nextStop));
+                wRow.addView(cap);
+            }
+            Button done = styledButton(nextStop != null ? "Pause" : "Done", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            done.setOnClickListener(v -> { walkPerimeter = false; render(); });
+            addLeftMargin(done, 8);
+            wRow.addView(done);
+            walkBox.addView(wRow);
+            mapCard.addView(walkBox);
+        }
+        root.addView(mapCard);
+
+        // Draft editor OR Zones & Pins panel
+        if (drafting) {
+            renderDraftCard(root);
+        } else {
+            LinearLayout zCard = cardView();
+            zCard.addView(label("Zones & pins", 16, color(R.color.gw_ink), true));
+
+            LinearLayout tools1 = row();
+            addTopMargin(tools1, 8);
+            Button drawBtn = styledButton("Draw zone", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            drawBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            drawBtn.setOnClickListener(v -> startDraft("bed", false));
+            tools1.addView(drawBtn);
+            addRightMargin(drawBtn, 6);
+
+            Button traceBtn = styledButton("Trace GPS", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            traceBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            traceBtn.setOnClickListener(v -> startDraft("edge", true));
+            tools1.addView(traceBtn);
+            zCard.addView(tools1);
+
+            LinearLayout tools2 = row();
+            addTopMargin(tools2, 6);
+            Button pinBtn = styledButton("Drop pin", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            pinBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            pinBtn.setOnClickListener(v -> startDraft("utility", false));
+            tools2.addView(pinBtn);
+            if (!stops.isEmpty() && !walkPerimeter) {
+                addRightMargin(pinBtn, 6);
+                Button walkBtn = styledButton("Walk perimeter", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+                walkBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                walkBtn.setOnClickListener(v -> { walkPerimeter = true; render(); });
+                tools2.addView(walkBtn);
+            }
+            zCard.addView(tools2);
+
+            JSONArray zones = items(visit, "zones");
+            for (int i = 0; i < zones.length(); i++) {
+                JSONObject z = zones.optJSONObject(i);
+                String zid = z.optString("id");
+                String kind = z.optString("kind", "bed");
+                int sh = shape(kind);
+                double[] m = measure(items(z, "points"), sh == 2);
+                LinearLayout zRow = innerBox();
+                if (zid.equals(selectedZoneId)) {
+                    zRow.setBackground(rounded(color(R.color.gw_raised), 10));
+                }
+                zRow.setOnClickListener(v -> {
+                    selectedZoneId = zid.equals(selectedZoneId) ? null : zid;
+                    render();
+                });
+                String dim = sh == 2 ? Math.round(m[1]) + " sq ft" : (sh == 1 ? Math.round(m[0]) + " ft" : "Pin");
+                zRow.addView(label(z.optString("name", name(kind)) + " · " + name(kind) + " (" + dim + ")",
+                        14, color(R.color.gw_ink), zid.equals(selectedZoneId)));
+                zCard.addView(zRow);
+            }
+            root.addView(zCard);
+
+            // Selected zone inspector (tape measurements + remove + jump to notes)
+            JSONObject sel = find(zones, selectedZoneId);
+            if (sel != null) {
+                renderSelectedZoneCard(root, visit, sel);
+            }
+        }
+    }
+
+    private void renderDraftCard(LinearLayout root) {
+        LinearLayout card = cardView();
+        card.addView(label(draftGps ? "GPS trace" : "New map feature", 16, color(R.color.gw_ink), true));
+        card.addView(label(draftGps ? "Walk the edge with the screen open." : "Tap the map to add points.", 12, color(R.color.gw_muted), false));
+
+        // Kind selector
+        Spinner kindSpinner = new Spinner(this);
+        List<String> availableKinds = new ArrayList<>();
+        List<String> availableNames = new ArrayList<>();
+        for (int i = 0; i < KINDS.length; i++) {
+            if (!draftGps || shape(KINDS[i]) != 0) {
+                availableKinds.add(KINDS[i]);
+                availableNames.add(NAMES[i]);
+            }
+        }
+        kindSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, availableNames));
+        kindSpinner.setSelection(Math.max(0, availableKinds.indexOf(draftKind)));
+        kindSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                String chosen = availableKinds.get(pos);
+                if (!chosen.equals(draftKind)) {
+                    draftKind = chosen;
+                    draftPoints = arr();
+                    render();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        addTopMargin(kindSpinner, 8);
+        card.addView(kindSpinner);
+
+        EditText nameInput = input(name(draftKind), draftName, InputType.TYPE_CLASS_TEXT);
+        addTopMargin(nameInput, 8);
+        card.addView(nameInput);
+
+        int sh = shape(draftKind);
+        double[] m = measure(draftPoints, sh == 2 && draftPoints.length() > 2);
+        String stats = draftPoints.length() + " points"
+                + (sh != 0 ? " · " + Math.round(m[0]) + " ft" : "")
+                + (sh == 2 ? " · " + Math.round(m[1]) + " sq ft" : "");
+        TextView statsView = label(stats, 14, color(R.color.gw_ink), true);
+        addTopMargin(statsView, 8);
+        card.addView(statsView);
+
+        if (sh == 0) {
+            Button gpsPin = styledButton("Place at my GPS", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            addTopMargin(gpsPin, 8);
+            gpsPin.setOnClickListener(v -> {
+                if (latestLocation == null) { setBanner("GPS fix unavailable. Tap the map to place the pin.", true); return; }
+                JSONArray pt = point(latestLocation.getLongitude(), latestLocation.getLatitude());
+                if (distance(items(data.current(), "target"), pt) > 500) {
+                    setBanner("Your GPS position is outside this job. Tap the map to place the pin.", true);
+                    return;
+                }
+                draftPoints = arr(pt);
+                draftAccuracy = (double) latestLocation.getAccuracy();
+                setBanner("Pin placed with GPS (±" + Math.round(latestLocation.getAccuracy()) + " m).", false);
+            });
+            card.addView(gpsPin);
+        }
+
+        LinearLayout acts = row();
+        addTopMargin(acts, 10);
+        Button cancel = styledButton("Cancel", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        cancel.setOnClickListener(v -> { drafting = false; draftPoints = arr(); render(); });
+        acts.addView(cancel);
+
+        Button undo = styledButton("Undo", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        undo.setEnabled(draftPoints.length() > 0);
+        addLeftMargin(undo, 6);
+        undo.setOnClickListener(v -> {
+            if (draftPoints.length() > 0) {
+                JSONArray next = arr();
+                for (int i = 0; i < draftPoints.length() - 1; i++) next.put(draftPoints.opt(i));
+                draftPoints = next;
+                render();
+            }
+        });
+        acts.addView(undo);
+
+        Button save = styledButton("Save feature", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        save.setEnabled(draftPoints.length() > 0);
+        addLeftMargin(save, 6);
+        save.setOnClickListener(v -> {
+            draftName = nameInput.getText().toString().trim();
+            finishDraftZone();
+        });
+        acts.addView(save);
+        card.addView(acts);
+        root.addView(card);
+    }
+
+    private void renderSelectedZoneCard(LinearLayout root, JSONObject visit, JSONObject sel) {
+        LinearLayout card = cardView();
+        card.addView(label("SELECTED ZONE", 11, color(R.color.gw_muted), true));
+        card.addView(label(sel.optString("name"), 17, color(R.color.gw_ink), true));
+        String kind = sel.optString("kind", "bed");
+        int sh = shape(kind);
+        if (sh != 0) {
+            double[] m = measure(items(sel, "points"), sh == 2);
+            String mapDim = Math.round(m[0]) + " map ft" + (sh == 2 ? " · " + Math.round(m[1]) + " map sq ft" : "");
+            card.addView(label(mapDim, 13, color(R.color.gw_muted), false));
+
+            EditText tapeFt = input("Tape length (ft)", sel.isNull("tapeFeet") ? "" : String.valueOf(sel.optDouble("tapeFeet")),
+                    InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            addTopMargin(tapeFt, 8);
+            card.addView(tapeFt);
+
+            EditText tapeSq = null;
+            if (sh == 2) {
+                tapeSq = input("Tape area (sq ft)", sel.isNull("tapeSqFt") ? "" : String.valueOf(sel.optDouble("tapeSqFt")),
+                        InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                addTopMargin(tapeSq, 6);
+                card.addView(tapeSq);
+            }
+            EditText finalTapeSq = tapeSq;
+            Button saveTape = styledButton("Save tape measurements", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            addTopMargin(saveTape, 8);
+            saveTape.setOnClickListener(v -> {
+                try {
+                    String fStr = tapeFt.getText().toString().trim();
+                    String sStr = finalTapeSq == null ? "" : finalTapeSq.getText().toString().trim();
+                    Double fVal = fStr.isEmpty() ? null : Double.parseDouble(fStr);
+                    Double sVal = sStr.isEmpty() ? null : Double.parseDouble(sStr);
+                    if ((fVal != null && fVal <= 0) || (sVal != null && sVal <= 0)) {
+                        setBanner("Enter positive tape measurements.", true);
+                        return;
+                    }
+                    set(sel, "tapeFeet", fVal);
+                    set(sel, "tapeSqFt", sVal);
+                    data.edit(visit);
+                    setBanner("Tape measurements saved.", false);
+                } catch (Exception e) {
+                    setBanner("Enter valid numbers for tape measurements.", true);
+                }
+            });
+            card.addView(saveTape);
+        }
+
+        LinearLayout acts = row();
+        addTopMargin(acts, 8);
+        Button notesBtn = styledButton("Zone notes", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        notesBtn.setOnClickListener(v -> { tab = Tab.NOTES; render(); });
+        acts.addView(notesBtn);
+
+        Button removeBtn = styledButton("Remove zone", color(R.color.gw_danger_bg), color(R.color.gw_danger_ink));
+        addLeftMargin(removeBtn, 8);
+        removeBtn.setOnClickListener(v -> removeSelectedZone(visit, sel.optString("id")));
+        acts.addView(removeBtn);
+        card.addView(acts);
+        root.addView(card);
+    }
+
+    private void renderPhotosTab(LinearLayout root, JSONObject visit) {
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+        LinearLayout head = row();
+        TextView h = label("Field photos", 17, color(R.color.gw_ink), true);
+        h.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(h);
+        Button addBtn = styledButton("+ Add photo", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addBtn.setOnClickListener(v -> openCameraForCurrentVisit(null));
+        head.addView(addBtn);
+        card.addView(head);
+
+        List<JSONObject> stops = perimeterStops(visit.optJSONObject("parcel"));
+        if (!stops.isEmpty()) {
+            LinearLayout strip = innerBox();
+            strip.addView(label(completedCheckpoints(visit).size() + " of " + stops.size() + " perimeter checkpoints photographed",
+                    13, color(R.color.gw_ink), false));
+            Button walkBtn = styledButton("Walk perimeter", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            addTopMargin(walkBtn, 6);
+            walkBtn.setOnClickListener(v -> { walkPerimeter = true; tab = Tab.MAP; render(); });
+            strip.addView(walkBtn);
+            card.addView(strip);
+        }
+
+        JSONArray photos = items(visit, "photos");
+        if (photos.length() == 0) {
+            card.addView(label("No photos captured yet.", 13, color(R.color.gw_muted), false));
+        } else {
+            for (int i = photos.length() - 1; i >= 0; i--) {
+                JSONObject ph = photos.optJSONObject(i);
+                LinearLayout item = innerBox();
+                String rel = ph.optString("file", "");
+                try {
+                    File imgFile = data.media(visit.optString("id"), rel);
+                    if (imgFile.isFile()) {
+                        Bitmap bmp = BitmapFactory.decodeFile(imgFile.getAbsolutePath());
+                        if (bmp != null) {
+                            ImageView iv = new ImageView(this);
+                            iv.setImageBitmap(bmp);
+                            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            iv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180)));
+                            item.addView(iv);
+                        }
+                    }
+                } catch (Exception ignored) {}
+                JSONObject z = find(items(visit, "zones"), ph.optString("zoneId", ""));
+                item.addView(label(z != null ? z.optString("name") : "Whole property", 14, color(R.color.gw_ink), true));
+                JSONObject fix = ph.optJSONObject("fix");
+                String line1 = (fix != null ? "GPS ±" + Math.round(fix.optDouble("accuracy")) + " m" : "GPS unavailable")
+                        + (ph.isNull("heading") ? "" : " · " + Math.round(ph.optDouble("heading")) + "° " + ph.optString("reference", ""))
+                        + (ph.isNull("lookDown") ? "" : " · " + Math.round(ph.optDouble("lookDown")) + "° tilt");
+                item.addView(label(line1, 12, color(R.color.gw_muted), false));
+                String match = "gps".equals(ph.optString("parcelMatch")) ? "GPS matched parcel"
+                        : "visit".equals(ph.optString("parcelMatch")) ? "Tagged to visit parcel" : "Parcel unavailable";
+                String cp = ph.optString("checkpointId", "");
+                if (!cp.isEmpty()) match += " · Perimeter " + cp;
+                item.addView(label(match, 12, color(R.color.gw_muted), false));
+                card.addView(item);
+            }
+        }
+        root.addView(card);
+    }
+
+    private void renderNotesTab(LinearLayout root, JSONObject visit) {
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+        card.addView(label("Visit notes & offline voice memos", 17, color(R.color.gw_ink), true));
+
+        // Scope picker
+        JSONArray zones = items(visit, "zones");
+        List<String> scopeIds = new ArrayList<>();
+        List<String> scopeNames = new ArrayList<>();
+        scopeIds.add("");
+        scopeNames.add("Whole property");
+        for (int i = 0; i < zones.length(); i++) {
+            JSONObject z = zones.optJSONObject(i);
+            scopeIds.add(z.optString("id"));
+            scopeNames.add(z.optString("name"));
+        }
+        Spinner scopeSpinner = new Spinner(this);
+        scopeSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, scopeNames));
+        scopeSpinner.setSelection(Math.max(0, scopeIds.indexOf(selectedZoneId == null ? "" : selectedZoneId)));
+        scopeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                String chosen = scopeIds.get(pos);
+                String normalized = chosen.isEmpty() ? null : chosen;
+                if (!Objects.equals(normalized, selectedZoneId)) {
+                    selectedZoneId = normalized;
+                    render();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        addTopMargin(scopeSpinner, 6);
+        card.addView(scopeSpinner);
+
+        EditText noteInput = input("What should the proposal account for?", noteDraftText,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        noteInput.setMinLines(3);
+        addTopMargin(noteInput, 8);
+        card.addView(noteInput);
+
+        LinearLayout acts = row();
+        addTopMargin(acts, 8);
+        Button recBtn = styledButton(recording ? "Stop recording" : "Record memo",
+                recording ? color(R.color.gw_danger_bg) : color(R.color.gw_secondary_bg),
+                recording ? color(R.color.gw_danger_ink) : color(R.color.gw_secondary_ink));
+        recBtn.setOnClickListener(v -> toggleMemoRecording(visit));
+        acts.addView(recBtn);
+
+        Button saveBtn = styledButton(editingNoteId != null ? "Update note" : "Save note",
+                color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addLeftMargin(saveBtn, 8);
+        saveBtn.setOnClickListener(v -> {
+            String text = noteInput.getText().toString().trim();
+            if (text.isEmpty()) return;
+            saveTextNote(visit, text);
+        });
+        acts.addView(saveBtn);
+        card.addView(acts);
+
+        JSONArray notes = items(visit, "notes");
+        SimpleDateFormat df = new SimpleDateFormat("MMM d, h:mm a", Locale.US);
+        for (int i = notes.length() - 1; i >= 0; i--) {
+            JSONObject n = notes.optJSONObject(i);
+            String nZone = n.isNull("zoneId") ? null : n.optString("zoneId", null);
+            if (!Objects.equals(nZone, selectedZoneId)) continue;
+            LinearLayout box = innerBox();
+            String file = n.optString("file", "");
+            box.addView(label((file.isEmpty() ? "Observation" : "Voice memo") + " · " + df.format(new Date(n.optLong("created"))),
+                    12, color(R.color.gw_muted), true));
+            if (!n.optString("text", "").isEmpty()) {
+                box.addView(label(n.optString("text"), 14, color(R.color.gw_ink), false));
+            }
+            LinearLayout nRow = row();
+            addTopMargin(nRow, 6);
+            Button editBtn = styledButton(n.optString("text", "").isEmpty() ? "Add transcript" : "Edit text",
+                    color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            editBtn.setOnClickListener(v -> {
+                editingNoteId = n.optString("id");
+                noteDraftText = n.optString("text", "");
+                render();
+            });
+            nRow.addView(editBtn);
+
+            if (!file.isEmpty()) {
+                Button playBtn = styledButton("Play", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+                addLeftMargin(playBtn, 6);
+                playBtn.setOnClickListener(v -> playMemo(visit.optString("id"), file));
+                nRow.addView(playBtn);
+
+                if (n.optString("text", "").isEmpty()) {
+                    Button trBtn = styledButton("Transcribe offline", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+                    addLeftMargin(trBtn, 6);
+                    trBtn.setOnClickListener(v -> transcribeNote(visit, n.optString("id"), file));
+                    nRow.addView(trBtn);
+                }
+            }
+            box.addView(nRow);
+            card.addView(box);
+        }
+        root.addView(card);
+
+        // Proposal checklist card
+        LinearLayout checkCard = cardView();
+        checkCard.addView(label("Proposal checklist", 16, color(R.color.gw_ink), true));
+        for (String tag : TAGS) {
+            boolean active = hasTask(visit, selectedZoneId, tag);
+            Button tagBtn = styledButton((active ? "✓ " : "+ ") + tag,
+                    active ? color(R.color.gw_primary_bg) : color(R.color.gw_secondary_bg),
+                    active ? color(R.color.gw_primary_ink) : color(R.color.gw_secondary_ink));
+            addTopMargin(tagBtn, 6);
+            tagBtn.setOnClickListener(v -> toggleTask(visit, selectedZoneId, tag));
+            checkCard.addView(tagBtn);
+        }
+        JSONArray tasks = items(visit, "tasks");
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            CheckBox cb = new CheckBox(this);
+            JSONObject tz = find(zones, t.optString("zoneId", ""));
+            cb.setText(t.optString("tag") + " · " + (tz != null ? tz.optString("name") : "Whole property"));
+            cb.setTextColor(color(R.color.gw_ink));
+            cb.setChecked(t.optBoolean("done"));
+            cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                set(t, "done", isChecked);
+                try { data.edit(visit); } catch (Exception ignored) {}
+            });
+            checkCard.addView(cb);
+        }
+        root.addView(checkCard);
+    }
+
+    private void renderPackTab(LinearLayout root, JSONObject visit) {
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+        card.addView(label("Offline job pack", 17, color(R.color.gw_ink), true));
+        boolean ready = activePack != null && activePack.optLong("savedAt", 0) > 0;
+        card.addView(label(ready ? "Map resources are saved on this device." : "Download map resources before going to the site.",
+                13, color(R.color.gw_muted), false));
+
+        card.addView(packRow("Monroe County parcel", visit.optJSONObject("parcel") != null
+                ? (visit.optBoolean("practice") ? "Practice parcel" : "Ready") : "Missing"));
+        int tileCount = activePack == null ? 0 : items(activePack, "tiles").length();
+        card.addView(packRow("NYS 2023 aerial tiles", tileCount > 0 ? tileCount + " downloaded" : "Waiting"));
+        JSONObject terrain = activePack == null ? null : activePack.optJSONObject("terrain");
+        card.addView(packRow("USGS 3DEP elevation patch", terrain != null
+                ? terrain.optInt("size") + " × " + terrain.optInt("size") + " samples" : "Waiting"));
+        JSONArray bldgs = activePack == null ? null : activePack.optJSONArray("buildings");
+        card.addView(packRow("Building footprints", bldgs == null ? "Waiting" : bldgs.length() + " outlines"));
+        card.addView(packRow("Offline English transcription", "Bundled on device"));
+
+        Button dlBtn = styledButton(ready ? "Job pack downloaded" : "Download job pack",
+                color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        dlBtn.setEnabled(online && !visit.optBoolean("practice") && busyText.isEmpty() && !ready);
+        addTopMargin(dlBtn, 10);
+        dlBtn.setOnClickListener(v -> downloadCurrentPack(visit));
+        card.addView(dlBtn);
+        root.addView(card);
+
+        LinearLayout handoff = cardView();
+        handoff.addView(label("Handoff", 17, color(R.color.gw_ink), true));
+        handoff.addView(label("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.",
+                13, color(R.color.gw_muted), false));
+        LinearLayout hRow = row();
+        addTopMargin(hRow, 10);
+        Button expBtn = styledButton("Export visit ZIP", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        expBtn.setOnClickListener(v -> exportAndShareZip(visit));
+        hRow.addView(expBtn);
+
+        Button finishBtn = styledButton("Finish visit", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addLeftMargin(finishBtn, 8);
+        finishBtn.setOnClickListener(v -> {
+            triggerAutoSync();
+            go(Page.VISITS);
+            setBanner("Visit saved to My visits.", false);
+        });
+        hRow.addView(finishBtn);
+        handoff.addView(hRow);
+        root.addView(handoff);
+    }
+
+    private void renderSettings(LinearLayout root) {
+        Button back = styledButton("← Back", Color.TRANSPARENT, color(R.color.gw_ink));
+        back.setOnClickListener(v -> go(data.current() != null ? Page.WORKSPACE : Page.VISITS));
+        root.addView(back);
+        root.addView(label("Field settings", 22, color(R.color.gw_ink), true));
+
+        // Appearance card
+        LinearLayout appCard = cardView();
+        addTopMargin(appCard, 10);
+        appCard.addView(label("Appearance", 16, color(R.color.gw_ink), true));
+        LinearLayout themeRow = row();
+        addTopMargin(themeRow, 8);
+        String[][] themes = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
+        for (String[] t : themes) {
+            boolean active = t[0].equals(data.appearance);
+            Button b = styledButton(t[1], active ? color(R.color.gw_primary_bg) : color(R.color.gw_secondary_bg),
+                    active ? color(R.color.gw_primary_ink) : color(R.color.gw_secondary_ink));
+            b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            b.setOnClickListener(v -> {
+                data.appearance = t[0];
+                try { data.save(); } catch (Exception ignored) {}
+                applyAppearance(t[0]);
+                render();
+            });
+            themeRow.addView(b);
+        }
+        appCard.addView(themeRow);
+        root.addView(appCard);
+
+        // Team sync card
+        LinearLayout syncCard = cardView();
+        syncCard.addView(label("Connect to Groundwork Studio", 16, color(R.color.gw_ink), true));
+        syncCard.addView(label("Use the same HTTPS server URL and team key on the phone and computer.", 12, color(R.color.gw_muted), false));
+        EditText urlInput = input("https://groundwork.example.com", data.serverUrl, InputType.TYPE_TEXT_VARIATION_URI);
+        addTopMargin(urlInput, 8);
+        syncCard.addView(urlInput);
+        EditText keyInput = input("Team key (24+ chars)", data.teamKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        addTopMargin(keyInput, 6);
+        syncCard.addView(keyInput);
+
+        LinearLayout sActs = row();
+        addTopMargin(sActs, 10);
+        Button syncNow = styledButton("Sync now", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        syncNow.setEnabled(online && !data.teamKey.isEmpty() && !data.serverUrl.isEmpty());
+        syncNow.setOnClickListener(v -> triggerAutoSync());
+        sActs.addView(syncNow);
+
+        Button saveCfg = styledButton("Connect / Save", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addLeftMargin(saveCfg, 8);
+        saveCfg.setOnClickListener(v -> saveTeamSettings(urlInput.getText().toString(), keyInput.getText().toString()));
+        sActs.addView(saveCfg);
+        syncCard.addView(sActs);
+        syncCard.addView(label(pendingSyncCount() + " pending visits · " + (online ? "Online" : "Offline"), 12, color(R.color.gw_muted), false));
+        root.addView(syncCard);
+
+        LinearLayout privCard = cardView();
+        Button privBtn = styledButton("Privacy and data", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        privBtn.setOnClickListener(v -> go(Page.PRIVACY));
+        privCard.addView(privBtn);
+        root.addView(privCard);
+    }
+
+    private void renderPrivacy(LinearLayout root) {
+        Button back = styledButton("← Field settings", Color.TRANSPARENT, color(R.color.gw_ink));
+        back.setOnClickListener(v -> go(Page.SETTINGS));
+        root.addView(back);
+        root.addView(label("Privacy and data", 22, color(R.color.gw_ink), true));
+
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+        card.addView(label("Field records", 15, color(R.color.gw_ink), true));
+        card.addView(label("Groundwork uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.", 13, color(R.color.gw_muted), false));
+        addTopMargin(card.getChildAt(card.getChildCount() - 1), 4);
+        TextView h2 = label("Map and sync services", 15, color(R.color.gw_ink), true);
+        addTopMargin(h2, 10);
+        card.addView(h2);
+        card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When paired with a team server, visit ZIPs are sent over HTTPS with your team key.", 13, color(R.color.gw_muted), false));
+        root.addView(card);
+    }
+
+    private void renderInbox(LinearLayout root) {
+        Button back = styledButton("← Back", Color.TRANSPARENT, color(R.color.gw_ink));
+        back.setOnClickListener(v -> go(data.current() != null ? Page.WORKSPACE : Page.VISITS));
+        root.addView(back);
+        root.addView(label("Sync inbox", 22, color(R.color.gw_ink), true));
+
+        LinearLayout card = cardView();
+        addTopMargin(card, 10);
+        if (data.teamKey.isEmpty() || data.serverUrl.isEmpty()) {
+            card.addView(label("Connect a team server and key in Field settings to sync visits automatically.", 13, color(R.color.gw_muted), false));
+            Button cfg = styledButton("Open Field settings", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+            addTopMargin(cfg, 8);
+            cfg.setOnClickListener(v -> go(Page.SETTINGS));
+            card.addView(cfg);
+        } else {
+            Button refresh = styledButton("Refresh inbox", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            refresh.setEnabled(online);
+            refresh.setOnClickListener(v -> refreshInbox());
+            card.addView(refresh);
+            if (!online) card.addView(label("Offline. Queued visits will sync when connected.", 13, color(R.color.gw_muted), false));
+            SimpleDateFormat df = new SimpleDateFormat("MMM d, h:mm a", Locale.US);
+            for (JSONObject entry : inboxEntries) {
+                LinearLayout rowBox = innerBox();
+                rowBox.addView(label(df.format(new Date(entry.optLong("updated"))) + " · Rev " + entry.optInt("revision")
+                        + " · " + Math.max(1, entry.optLong("bytes") / 1024) + " KB", 13, color(R.color.gw_ink), true));
+                rowBox.setOnClickListener(v -> downloadAndShareInboxEntry(entry));
+                card.addView(rowBox);
+            }
+        }
+        root.addView(card);
+    }
+
+    // ---- Actions ----
+
+    private void go(Page next) {
+        page = next;
+        if (next == Page.VISITS) {
+            data.selected = "";
+            try { data.save(); } catch (Exception ignored) {}
+        }
+        bannerText = "";
+        render();
+    }
+
+    private void openVisit(JSONObject visit) {
+        data.selected = visit.optString("id");
+        try { data.save(); } catch (Exception ignored) {}
+        activePack = data.loadPack(data.selected);
+        selectedZoneId = null;
+        drafting = false;
+        walkPerimeter = false;
+        page = Page.WORKSPACE;
+        tab = Tab.MAP;
+        render();
+    }
+
+    private void setBanner(String msg, boolean warning) {
+        bannerText = msg == null ? "" : msg;
+        bannerWarning = warning;
+        render();
+    }
+
+    private void updateMapView() {
+        JSONObject visit = data.current();
+        if (mapView == null || visit == null) return;
+        List<JSONObject> stops = perimeterStops(visit.optJSONObject("parcel"));
+        JSONObject nextStop = walkPerimeter ? nextPerimeterStop(visit, stops) : null;
+        mapView.setState(data, visit, activePack,
+                visit.optBoolean("practice") ? null : currentFixJson(),
+                selectedZoneId,
+                drafting ? draftPoints : null,
+                drafting && shape(draftKind) == 2,
+                nextStop == null ? null : nextStop.optJSONArray("point"),
+                online && !visit.optBoolean("practice"),
+                useEsriLayer,
+                isDark());
+    }
+
+    private void onMapTap(double lon, double lat) {
+        JSONObject visit = data.current();
+        if (visit == null) return;
+        JSONArray pt = point(lon, lat);
+        if (drafting) {
+            if (draftGps) return;
+            if (shape(draftKind) == 0) {
+                draftPoints = arr(pt);
+            } else {
+                if (draftPoints.length() > 0 && distance(draftPoints.optJSONArray(draftPoints.length() - 1), pt) < 0.15) return;
+                if (draftPoints.length() < 400) draftPoints.put(pt);
+            }
+            render();
+            return;
+        }
+        JSONObject hit = zoneAt(visit, pt, 2.2);
+        selectedZoneId = hit == null ? null : hit.optString("id");
+        render();
+    }
+
+    private void startDraft(String kind, boolean gps) {
+        drafting = true;
+        draftGps = gps;
+        draftKind = kind;
+        draftName = "";
+        draftPoints = arr();
+        draftAccuracy = null;
+        render();
+    }
+
+    private void finishDraftZone() {
+        JSONObject visit = data.current();
+        if (visit == null) return;
+        int sh = shape(draftKind);
+        JSONArray pts = open(draftPoints);
+        if (sh == 2 && (pts.length() < 3 || selfIntersects(pts) || measure(pts, true)[1] < 0.5)) {
+            setBanner("Draw a closed area with at least three corners and no crossing sides.", true);
+            return;
+        }
+        if (sh == 1 && pts.length() < 2) {
+            setBanner("Add at least two points to the edge.", true);
+            return;
+        }
+        if (pts.length() == 0) {
+            setBanner("Tap the map to place this pin.", true);
+            return;
+        }
+        JSONObject zone = obj(
+                "id", uuid(),
+                "kind", draftKind,
+                "name", draftName.isEmpty() ? name(draftKind) : draftName,
+                "points", pts,
+                "method", draftGps ? "gps" : "map"
+        );
+        if (draftAccuracy != null) set(zone, "traceAccuracyM", draftAccuracy);
+        items(visit, "zones").put(zone);
+        try {
+            data.edit(visit);
+            selectedZoneId = zone.optString("id");
+            drafting = false;
+            draftPoints = arr();
+            setBanner(zone.optString("name") + " saved on this device.", false);
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void removeSelectedZone(JSONObject visit, String zoneId) {
+        JSONArray oldZones = items(visit, "zones");
+        JSONArray newZones = arr();
+        for (int i = 0; i < oldZones.length(); i++) {
+            JSONObject z = oldZones.optJSONObject(i);
+            if (!zoneId.equals(z.optString("id"))) newZones.put(z);
+        }
+        set(visit, "zones", newZones);
+        for (int i = 0; i < items(visit, "notes").length(); i++) {
+            JSONObject n = items(visit, "notes").optJSONObject(i);
+            if (zoneId.equals(n.optString("zoneId"))) set(n, "zoneId", NULL);
+        }
+        for (int i = 0; i < items(visit, "photos").length(); i++) {
+            JSONObject p = items(visit, "photos").optJSONObject(i);
+            if (zoneId.equals(p.optString("zoneId"))) set(p, "zoneId", NULL);
+        }
+        selectedZoneId = null;
+        try {
+            data.edit(visit);
+            setBanner("Zone removed. Its photos and notes are under Whole property.", false);
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void lookupByGps() {
+        if (latestLocation == null) {
+            requestInitialPermissions();
+            setBanner("Waiting for GPS signal. Try again or enter an address.", true);
+            return;
+        }
+        lookupParcel(latestLocation.getLongitude(), latestLocation.getLatitude(), "Current location", (double) latestLocation.getAccuracy());
+    }
+
+    private void lookupByAddress(String q) {
+        if (q.isEmpty()) return;
+        busyText = "Searching addresses…";
+        candidates.clear();
+        addressResults.clear();
+        render();
+        bg.execute(() -> {
+            try {
+                List<JSONObject> res = FieldGis.addressSearch(q);
+                ui.post(() -> {
+                    busyText = "";
+                    if (res.isEmpty()) {
+                        setBanner("No matching addresses. Include city and state, or enter lat, lon.", true);
+                    } else if (res.size() == 1) {
+                        JSONArray pt = res.get(0).optJSONArray("point");
+                        lookupParcel(lon(pt), lat(pt), res.get(0).optString("label"), null);
+                    } else {
+                        addressResults.addAll(res);
+                        render();
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner(e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void lookupParcel(double lon, double lat, String labelText, Double accuracy) {
+        busyText = "Loading Monroe County parcels…";
+        candidates.clear();
+        addressResults.clear();
+        render();
+        bg.execute(() -> {
+            try {
+                List<JSONObject> matches = online ? FieldGis.parcelsAt(lon, lat) : Collections.emptyList();
+                ui.post(() -> {
+                    busyText = "";
+                    if (matches.isEmpty()) {
+                        candidates.add(obj("label", labelText, "point", point(lon, lat), "gps", accuracy));
+                    } else {
+                        for (JSONObject p : matches) {
+                            String addr = p.optJSONObject("record").optString("address", labelText);
+                            candidates.add(obj("label", addr, "point", point(lon, lat), "parcel", p, "gps", accuracy));
+                        }
+                    }
+                    render();
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    busyText = "";
+                    candidates.add(obj("label", labelText, "point", point(lon, lat), "gps", accuracy));
+                    setBanner("Parcel lookup failed: " + e.getMessage(), true);
+                });
+            }
+        });
+    }
+
+    private void startVisitFromCandidate(JSONObject candidate) {
+        try {
+            JSONObject visit = visit(candidate.optString("label"), candidate.optJSONArray("point"), candidate.optJSONObject("parcel"));
+            data.visits.put(visit);
+            openVisit(visit);
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void openCameraForCurrentVisit(JSONObject checkpointStop) {
+        JSONObject visit = data.current();
+        if (visit == null) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            permissionLauncher.launch(new String[]{Manifest.permission.CAMERA});
+            setBanner("Grant camera permission to capture field photos.", true);
+            return;
+        }
+        try {
+            String photoId = uuid();
+            String rel = "photos/" + photoId + ".jpg";
+            File outFile = data.media(visit.optString("id"), rel);
+            String title = checkpointStop != null ? checkpointStop.optString("title") : visit.optString("title");
+            CameraCaptureDialog dialog = new CameraCaptureDialog(this, this, title, latestLocation, outFile,
+                    new CameraCaptureDialog.Listener() {
+                        @Override
+                        public void onCaptured(File photoFile, JSONObject pose) {
+                            recordSavedPhoto(visit, photoId, rel, currentFixJson(), pose,
+                                    checkpointStop == null ? null : checkpointStop.optString("id"));
+                        }
+                        @Override
+                        public void onAttachRequested() {
+                            imagePicker.launch("image/*");
+                        }
+                    });
+            dialog.show();
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void attachPickedImage(Uri uri) {
+        JSONObject visit = data.current();
+        if (visit == null) return;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return;
+            String photoId = uuid();
+            String rel = "photos/" + photoId + ".jpg";
+            File out = data.media(visit.optString("id"), rel);
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                copy(in, fos);
+            }
+            recordSavedPhoto(visit, photoId, rel, null, obj("heading", NULL, "lookDown", NULL, "reference", NULL), null);
+        } catch (Exception e) {
+            setBanner("Could not attach image: " + e.getMessage(), true);
+        }
+    }
+
+    private void recordSavedPhoto(JSONObject visit, String photoId, String rel,
+                                  JSONObject fix, JSONObject pose, String checkpointId) {
+        boolean gpsReliable = fix != null && fix.optDouble("accuracy", 999) <= 25.0;
+        JSONObject parcel = visit.optJSONObject("parcel");
+        boolean gpsInParcel = gpsReliable && parcel != null && inParcel(parcel, fix.optJSONArray("point"));
+        JSONObject hitZone = gpsReliable ? zoneAt(visit, fix.optJSONArray("point"), 0) : null;
+        String zoneId = hitZone != null ? hitZone.optString("id") : selectedZoneId;
+
+        JSONObject photo = obj(
+                "id", photoId,
+                "file", rel,
+                "created", System.currentTimeMillis(),
+                "fix", fix,
+                "zoneId", zoneId,
+                "parcelId", parcel == null ? NULL : parcel.optString("id"),
+                "parcelMatch", gpsInParcel ? "gps" : (parcel != null ? "visit" : NULL),
+                "checkpointId", checkpointId,
+                "heading", pose == null ? NULL : pose.opt("heading"),
+                "lookDown", pose == null ? NULL : pose.opt("lookDown"),
+                "reference", pose == null ? NULL : pose.opt("reference")
+        );
+        items(visit, "photos").put(photo);
+        try {
+            data.edit(visit);
+            setBanner("Photo saved to visit.", false);
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void saveTextNote(JSONObject visit, String text) {
+        JSONArray notes = items(visit, "notes");
+        if (editingNoteId != null) {
+            JSONObject existing = find(notes, editingNoteId);
+            if (existing != null) set(existing, "text", text);
+        } else {
+            notes.put(obj("id", uuid(), "zoneId", selectedZoneId, "created", System.currentTimeMillis(), "text", text));
+        }
+        editingNoteId = null;
+        noteDraftText = "";
+        try {
+            data.edit(visit);
+            setBanner("Note saved.", false);
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void toggleMemoRecording(JSONObject visit) {
+        if (recording) {
+            stopMemoRecording(visit);
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionLauncher.launch(new String[]{Manifest.permission.RECORD_AUDIO});
+            setBanner("Grant microphone permission to record voice memos.", true);
+            return;
+        }
+        try {
+            activeMemoId = uuid();
+            activeMemoZoneId = selectedZoneId;
+            activeMemoFile = data.media(visit.optString("id"), "memos/" + activeMemoId + ".m4a");
+            recorder = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioSamplingRate(16000);
+            recorder.setAudioChannels(1);
+            recorder.setOutputFile(activeMemoFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            recording = true;
+            render();
+        } catch (Exception e) {
+            recording = false;
+            setBanner("Microphone error: " + e.getMessage(), true);
+        }
+    }
+
+    private void stopMemoRecording(JSONObject visit) {
+        recording = false;
+        try {
+            if (recorder != null) {
+                recorder.stop();
+                recorder.release();
+                recorder = null;
+            }
+            String rel = "memos/" + activeMemoId + ".m4a";
+            JSONObject note = obj(
+                    "id", activeMemoId,
+                    "zoneId", activeMemoZoneId,
+                    "created", System.currentTimeMillis(),
+                    "text", "",
+                    "file", rel,
+                    "transcription", "recorded"
+            );
+            items(visit, "notes").put(note);
+            data.edit(visit);
+            render();
+            transcribeNote(visit, activeMemoId, rel);
+        } catch (Exception e) {
+            setBanner("Could not save voice memo: " + e.getMessage(), true);
+        }
+    }
+
+    private void transcribeNote(JSONObject visit, String noteId, String rel) {
+        busyText = "Transcribing offline with bundled English model…";
+        render();
+        bg.execute(() -> {
+            try {
+                File f = data.media(visit.optString("id"), rel);
+                String text = FieldSpeech.transcribeFile(this, f);
+                ui.post(() -> {
+                    busyText = "";
+                    if (text.isEmpty()) {
+                        setBanner("No speech detected. The recording is saved and you can edit the transcript.", false);
+                        return;
+                    }
+                    JSONObject n = find(items(visit, "notes"), noteId);
+                    if (n != null && n.optString("text", "").isEmpty()) {
+                        set(n, "text", text);
+                        set(n, "transcription", "transcribed");
+                        try { data.edit(visit); } catch (Exception ignored) {}
+                    }
+                    setBanner("English transcript saved.", false);
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner("Transcription failed: " + e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void playMemo(String visitId, String rel) {
+        stopAudioPlayer();
+        try {
+            File f = data.media(visitId, rel);
+            audioPlayer = new MediaPlayer();
+            audioPlayer.setDataSource(f.getAbsolutePath());
+            audioPlayer.prepare();
+            audioPlayer.start();
+        } catch (Exception e) {
+            setBanner("Could not play memo: " + e.getMessage(), true);
+        }
+    }
+
+    private void stopAudioPlayer() {
+        if (audioPlayer != null) {
+            try { audioPlayer.stop(); } catch (Exception ignored) {}
+            try { audioPlayer.release(); } catch (Exception ignored) {}
+            audioPlayer = null;
+        }
+    }
+
+    private boolean hasTask(JSONObject visit, String zoneId, String tag) {
+        JSONArray tasks = items(visit, "tasks");
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            String tz = t.isNull("zoneId") ? null : t.optString("zoneId", null);
+            if (Objects.equals(tz, zoneId) && tag.equals(t.optString("tag"))) return true;
+        }
+        return false;
+    }
+
+    private void toggleTask(JSONObject visit, String zoneId, String tag) {
+        JSONArray tasks = items(visit, "tasks");
+        JSONArray next = arr();
+        boolean removed = false;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            String tz = t.isNull("zoneId") ? null : t.optString("zoneId", null);
+            if (Objects.equals(tz, zoneId) && tag.equals(t.optString("tag"))) {
+                removed = true;
+            } else {
+                next.put(t);
+            }
+        }
+        if (!removed) next.put(obj("zoneId", zoneId, "tag", tag, "done", false));
+        set(visit, "tasks", next);
+        try {
+            data.edit(visit);
+            render();
+        } catch (Exception e) {
+            setBanner(e.getMessage(), true);
+        }
+    }
+
+    private void downloadCurrentPack(JSONObject visit) {
+        busyText = "Preparing offline job pack…";
+        render();
+        bg.execute(() -> {
+            try {
+                if (visit.optJSONObject("parcel") == null) {
+                    JSONArray target = items(visit, "target");
+                    List<JSONObject> matches = FieldGis.parcelsAt(lon(target), lat(target));
+                    if (matches.size() == 1) {
+                        set(visit, "parcel", matches.get(0));
+                        String addr = matches.get(0).optJSONObject("record").optString("address", "");
+                        if (!addr.isEmpty()) set(visit, "title", addr);
+                        data.edit(visit);
+                    }
+                }
+                JSONObject saved = FieldGis.downloadPack(data, visit, activePack, msg -> ui.post(() -> {
+                    busyText = msg;
+                    render();
+                }));
+                data.savePack(visit.optString("id"), saved);
+                data.edit(visit);
+                ui.post(() -> {
+                    busyText = "";
+                    activePack = saved;
+                    setBanner(saved.optLong("savedAt", 0) > 0
+                            ? "The job pack is ready for offline use."
+                            : "Part of the pack was saved. Retry when connected for missing layers.", false);
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner("Job pack failed: " + e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void exportAndShareZip(JSONObject visit) {
+        busyText = "Building Groundwork visit ZIP…";
+        render();
+        bg.execute(() -> {
+            try {
+                File exportsDir = new File(getCacheDir(), "exports");
+                File zipFile = new File(exportsDir, FieldExport.captureFolderName(visit.optString("title")) + ".groundwork.zip");
+                FieldExport.exportVisitZip(data, visit, activePack, zipFile);
+                ui.post(() -> {
+                    busyText = "";
+                    render();
+                    Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", zipFile);
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("application/zip");
+                    share.putExtra(Intent.EXTRA_STREAM, uri);
+                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(share, "Share Groundwork visit ZIP"));
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner("Export failed: " + e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void saveTeamSettings(String rawUrl, String rawKey) {
+        String key = rawKey.trim();
+        if (!key.isEmpty() && key.length() < 24) {
+            setBanner("Enter the team key (at least 24 characters).", true);
+            return;
+        }
+        busyText = "Connecting to Groundwork…";
+        render();
+        bg.execute(() -> {
+            try {
+                String server = key.isEmpty() ? "" : FieldExport.validateServer(rawUrl);
+                if (!key.isEmpty()) {
+                    if (!online) throw new IOException("Connect to the internet before pairing.");
+                    FieldExport.readInbox(server, key);
+                }
+                data.serverUrl = server;
+                data.teamKey = key;
+                data.save();
+                ui.post(() -> {
+                    busyText = "";
+                    setBanner(key.isEmpty() ? "Sync disconnected." : "Groundwork connected. Visits will sync automatically.", false);
+                    if (!key.isEmpty()) triggerAutoSync();
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner(e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void triggerAutoSync() {
+        if (!online || data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return;
+        bg.execute(() -> {
+            File tmpDir = new File(getCacheDir(), "sync-tmp");
+            for (int i = 0; i < data.visits.length(); i++) {
+                JSONObject v = data.visits.optJSONObject(i);
+                if (v == null || v.optBoolean("practice")) continue;
+                int rev = v.optInt("revision", 1);
+                if (v.optInt("syncedRevision", 0) >= rev) continue;
+                String id = v.optString("id");
+                File tmp = new File(tmpDir, id + "-" + rev + ".zip");
+                try {
+                    FieldExport.exportVisitZip(data, v, data.loadPack(id), tmp);
+                    int ack = FieldExport.uploadVisitZip(data.serverUrl, data.teamKey, id, rev, tmp);
+                    if (ack >= rev) data.acknowledgeSync(id, ack);
+                } catch (Exception ignored) {
+                } finally {
+                    tmp.delete();
+                }
+            }
+            ui.post(this::render);
+        });
+    }
+
+    private void refreshInbox() {
+        if (!online || data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return;
+        busyText = "Loading sync inbox…";
+        render();
+        bg.execute(() -> {
+            try {
+                JSONArray arr = FieldExport.readInbox(data.serverUrl, data.teamKey);
+                List<JSONObject> list = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) list.add(arr.optJSONObject(i));
+                ui.post(() -> {
+                    busyText = "";
+                    inboxEntries.clear();
+                    inboxEntries.addAll(list);
+                    render();
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner(e.getMessage(), true); });
+            }
+        });
+    }
+
+    private void downloadAndShareInboxEntry(JSONObject entry) {
+        busyText = "Downloading visit package…";
+        render();
+        bg.execute(() -> {
+            try {
+                String id = entry.optString("id");
+                int rev = entry.optInt("revision");
+                File zip = new File(new File(getCacheDir(), "exports"), "visit-" + id + "-r" + rev + ".groundwork.zip");
+                FieldExport.downloadInboxZip(data.serverUrl, data.teamKey, id, rev, zip);
+                ui.post(() -> {
+                    busyText = "";
+                    render();
+                    Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", zip);
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("application/zip");
+                    share.putExtra(Intent.EXTRA_STREAM, uri);
+                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(share, "Share synced visit ZIP"));
+                });
+            } catch (Exception e) {
+                ui.post(() -> { busyText = ""; setBanner(e.getMessage(), true); });
+            }
+        });
+    }
+
+    private Set<String> completedCheckpoints(JSONObject visit) {
+        Set<String> set = new HashSet<>();
+        JSONArray photos = items(visit, "photos");
+        for (int i = 0; i < photos.length(); i++) {
+            String cp = photos.optJSONObject(i).optString("checkpointId", "");
+            if (!cp.isEmpty()) set.add(cp);
+        }
+        return set;
+    }
+
+    private JSONObject nextPerimeterStop(JSONObject visit, List<JSONObject> stops) {
+        Set<String> done = completedCheckpoints(visit);
+        for (JSONObject s : stops) {
+            if (!done.contains(s.optString("id"))) return s;
+        }
+        return null;
+    }
+
+    // ---- UI Helpers ----
+
+    private LinearLayout cardView() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedWithStroke(color(R.color.gw_paper), color(R.color.gw_line), 14));
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private LinearLayout innerBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(roundedWithStroke(color(R.color.gw_well), color(R.color.gw_line), 10));
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        return r;
+    }
+
+    private View packRow(String title, String value) {
+        LinearLayout r = row();
+        r.setPadding(0, dp(6), 0, dp(6));
+        TextView t = label(title, 13, color(R.color.gw_muted), false);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(t);
+        r.addView(label(value, 13, color(R.color.gw_ink), true));
+        return r;
+    }
+
+    private TextView label(String text, float sizeSp, int colorInt, boolean bold) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(sizeSp);
+        tv.setTextColor(colorInt);
+        if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
+        return tv;
+    }
+
+    private TextView pill(String text) {
+        TextView tv = label(text, 12, color(R.color.gw_pill_ink), true);
+        tv.setBackground(rounded(color(R.color.gw_pill_bg), 20));
+        tv.setPadding(dp(10), dp(4), dp(10), dp(4));
+        return tv;
+    }
+
+    private Button styledButton(String text, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setTextSize(13);
+        b.setMinHeight(dp(40));
+        b.setMinimumHeight(dp(40));
+        b.setPadding(dp(12), dp(8), dp(12), dp(8));
+        b.setBackground(bg == Color.TRANSPARENT ? null : rounded(bg, 10));
+        return b;
+    }
+
+    private EditText input(String hint, String value, int inputType) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setText(value);
+        et.setInputType(inputType);
+        et.setTextColor(color(R.color.gw_ink));
+        et.setHintTextColor(color(R.color.gw_muted));
+        et.setBackground(roundedWithStroke(color(R.color.gw_well), color(R.color.gw_line), 10));
+        et.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return et;
+    }
+
+    private GradientDrawable rounded(int bg, int radiusDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(bg);
+        gd.setCornerRadius(dp(radiusDp));
+        return gd;
+    }
+
+    private GradientDrawable roundedWithStroke(int bg, int stroke, int radiusDp) {
+        GradientDrawable gd = rounded(bg, radiusDp);
+        gd.setStroke(dp(1), stroke);
+        return gd;
+    }
+
+    private void addTopMargin(View v, int marginDp) {
+        LinearLayout.LayoutParams lp = v.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? (LinearLayout.LayoutParams) v.getLayoutParams()
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(marginDp);
+        v.setLayoutParams(lp);
+    }
+
+    private void addLeftMargin(View v, int marginDp) {
+        LinearLayout.LayoutParams lp = v.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? (LinearLayout.LayoutParams) v.getLayoutParams()
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(marginDp);
+        v.setLayoutParams(lp);
+    }
+
+    private void addRightMargin(View v, int marginDp) {
+        LinearLayout.LayoutParams lp = v.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? (LinearLayout.LayoutParams) v.getLayoutParams()
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(marginDp);
+        v.setLayoutParams(lp);
     }
 }
