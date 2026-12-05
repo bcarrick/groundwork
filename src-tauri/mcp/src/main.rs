@@ -27,6 +27,7 @@ const CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilitie
 enum ClientKind {
     Claude,
     ChatGpt,
+    Gemini,
 }
 
 impl ClientKind {
@@ -34,6 +35,7 @@ impl ClientKind {
         match self {
             ClientKind::Claude => "Claude",
             ClientKind::ChatGpt => "ChatGPT",
+            ClientKind::Gemini => "Gemini (Antigravity)",
         }
     }
 
@@ -41,6 +43,7 @@ impl ClientKind {
         match self {
             ClientKind::Claude => 0,
             ClientKind::ChatGpt => PORTS_PER_CLIENT,
+            ClientKind::Gemini => 2 * PORTS_PER_CLIENT,
         }
     }
 
@@ -50,6 +53,7 @@ impl ClientKind {
             ClientKind::ChatGpt => {
                 "Open the project you want to share, then choose Assistants > ChatGPT… > Share This Project in Groundwork Windows."
             }
+            ClientKind::Gemini => "In Groundwork Windows, choose Assistants > Connect Gemini (Antigravity).",
         }
     }
 }
@@ -67,20 +71,21 @@ fn parse_client() -> ClientKind {
         match args[1].as_str() {
             "claude" => return ClientKind::Claude,
             "chatgpt" => return ClientKind::ChatGpt,
+            "gemini" => return ClientKind::Gemini,
             _ => {}
         }
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        log("Usage: groundwork-mcp [--client claude|chatgpt]");
+        log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]");
         std::process::exit(0);
     }
-    log("Usage: groundwork-mcp [--client claude|chatgpt]");
+    log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]");
     std::process::exit(64);
 }
 
 fn configured_base_port() -> u16 {
     let default_port = 7521u16;
-    let highest = u16::MAX - (2 * PORTS_PER_CLIENT - 1);
+    let highest = u16::MAX - (3 * PORTS_PER_CLIENT - 1);
     match env::var("GROUNDWORK_NATIVE_PORT") {
         Ok(v) => match v.parse::<u16>() {
             Ok(p) if p >= 1 && p <= highest => p,

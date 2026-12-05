@@ -4,6 +4,7 @@ import { MessageSquare, Sparkles, Check, Copy, ExternalLink, Share2, Square, X }
 import {
   useAssistants,
   setBridgeEnabled,
+  setGeminiEnabled,
   shareProjectWithChatGPT,
   stopSharingWithChatGPT,
 } from './bridge';
@@ -12,7 +13,7 @@ import { getMcpHelperPathNative } from '../app/desktop';
 import { Button } from '../ui/kit';
 
 export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; dropUp?: boolean }) {
-  const { claude, chatgpt } = useAssistants();
+  const { claude, chatgpt, gemini } = useAssistants();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -25,18 +26,22 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
     return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  const anyConnected = claude.status === 'connected' || chatgpt.status === 'connected';
-  const anyEnabled = claude.enabled || chatgpt.enabled;
+  const anyConnected = claude.status === 'connected' || chatgpt.status === 'connected' || gemini.status === 'connected';
+  const anyEnabled = claude.enabled || chatgpt.enabled || gemini.enabled;
   const dotColor = anyConnected ? '#51cf66' : anyEnabled ? '#fab005' : '#868e96';
-  const label = chatgpt.enabled
-    ? chatgpt.status === 'connected'
-      ? 'ChatGPT live'
-      : 'ChatGPT waiting…'
-    : claude.enabled
-      ? claude.status === 'connected'
-        ? 'Claude connected'
-        : 'Claude waiting…'
-      : 'Assistants';
+  const label = gemini.enabled
+    ? gemini.status === 'connected'
+      ? 'Gemini live'
+      : 'Gemini waiting…'
+    : chatgpt.enabled
+      ? chatgpt.status === 'connected'
+        ? 'ChatGPT live'
+        : 'ChatGPT waiting…'
+      : claude.enabled
+        ? claude.status === 'connected'
+          ? 'Claude connected'
+          : 'Claude waiting…'
+        : 'Assistants';
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
@@ -82,12 +87,27 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             className="btn btn-sm btn-ghost"
             style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
             onClick={() => {
+              setGeminiEnabled(!gemini.enabled);
+              setOpen(false);
+            }}
+          >
+            <Sparkles size={14} />
+            {gemini.enabled ? 'Disconnect Gemini (Antigravity)' : 'Connect Gemini (Antigravity)'}
+            {gemini.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Live</span>}
+          </button>
+
+          <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 4px' }} />
+
+          <button
+            className="btn btn-sm btn-ghost"
+            style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+            onClick={() => {
               setOpen(false);
               store.set({ dialog: { kind: 'chatgpt' } });
             }}
           >
             <MessageSquare size={14} />
-            ChatGPT…
+            Setup ChatGPT / Gemini MCP…
             {chatgpt.enabled && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Active</span>}
           </button>
 
@@ -127,9 +147,9 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
 
 export function ChatGPTDialog({ onClose }: { onClose: () => void }) {
   const projectName = useStore((s) => s.project.name);
-  const { chatgpt } = useAssistants();
+  const { chatgpt, gemini } = useAssistants();
   const [helperPath, setHelperPath] = useState('%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe');
-  const [copied, setCopied] = useState<'tunnel' | 'path' | 'claude' | null>(null);
+  const [copied, setCopied] = useState<'tunnel' | 'path' | 'claude' | 'gemini' | null>(null);
 
   useEffect(() => {
     void getMcpHelperPathNative().then(setHelperPath).catch(() => undefined);
@@ -147,8 +167,20 @@ export function ChatGPTDialog({ onClose }: { onClose: () => void }) {
   ].join('\n');
 
   const claudeCodeCommand = `claude mcp add groundwork-windows -- "${helperPath}"`;
+  const antigravityConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'groundwork-windows': {
+          command: helperPath,
+          args: ['--client', 'gemini'],
+        },
+      },
+    },
+    null,
+    2,
+  );
 
-  const copyText = async (text: string, which: 'tunnel' | 'path' | 'claude') => {
+  const copyText = async (text: string, which: 'tunnel' | 'path' | 'claude' | 'gemini') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(which);
@@ -243,6 +275,26 @@ export function ChatGPTDialog({ onClose }: { onClose: () => void }) {
               </Button>
               <Button small icon={copied === 'claude' ? <Check size={13} /> : <Copy size={13} />} onClick={() => void copyText(claudeCodeCommand, 'claude')}>
                 {copied === 'claude' ? 'Copied Claude Code Cmd' : 'Copy Claude Code Setup'}
+              </Button>
+            </div>
+          </div>
+
+          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 13 }}>3. Antigravity (Gemini 4 Neon)</strong>
+              <Button small variant={gemini.enabled ? 'default' : 'primary'} onClick={() => setGeminiEnabled(!gemini.enabled)}>
+                {gemini.enabled ? 'Disconnect Gemini' : 'Connect Gemini'}
+              </Button>
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>
+              Add this to <code>%USERPROFILE%\.gemini\config\mcp_config.json</code> and enable <b>Connect Gemini (Antigravity)</b> above:
+            </div>
+            <pre style={{ margin: 0, padding: 8, borderRadius: 6, background: '#14171c', color: '#dbe4ee', fontSize: 11, overflowX: 'auto' }}>
+              {antigravityConfig}
+            </pre>
+            <div className="btn-row">
+              <Button small icon={copied === 'gemini' ? <Check size={13} /> : <Copy size={13} />} onClick={() => void copyText(antigravityConfig, 'gemini')}>
+                {copied === 'gemini' ? 'Copied Antigravity Config' : 'Copy Antigravity mcp_config.json'}
               </Button>
             </div>
           </div>

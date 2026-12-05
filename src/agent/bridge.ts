@@ -8,7 +8,9 @@ import { store } from '../app/store';
 export const DEFAULT_PORT = 7521;
 const CLAUDE_PORTS = [7521, 7520, 7522, 7523, 7524, 7525];
 const CHATGPT_PORTS = [7531, 7532, 7533, 7534, 7535];
+const GEMINI_PORTS = [7541, 7542, 7543, 7544, 7545];
 const KEY = 'groundwork.claudeBridge.v1';
+const GEMINI_KEY = 'groundwork.geminiBridge.v1';
 
 export interface BridgeState {
   enabled: boolean;
@@ -24,6 +26,7 @@ export interface BridgeState {
 export interface AssistantsState {
   claude: BridgeState;
   chatgpt: BridgeState;
+  gemini: BridgeState;
 }
 
 class AssistantChannel {
@@ -180,13 +183,14 @@ const listeners = new Set<() => void>();
 let snapshot: AssistantsState;
 
 function notify() {
-  snapshot = { claude: claudeChannel.state, chatgpt: chatgptChannel.state };
+  snapshot = { claude: claudeChannel.state, chatgpt: chatgptChannel.state, gemini: geminiChannel.state };
   listeners.forEach((l) => l());
 }
 
 const claudeChannel = new AssistantChannel(CLAUDE_PORTS, KEY, notify);
 const chatgptChannel = new AssistantChannel(CHATGPT_PORTS, null, notify);
-snapshot = { claude: claudeChannel.state, chatgpt: chatgptChannel.state };
+const geminiChannel = new AssistantChannel(GEMINI_PORTS, GEMINI_KEY, notify);
+snapshot = { claude: claudeChannel.state, chatgpt: chatgptChannel.state, gemini: geminiChannel.state };
 
 export function useAssistants(): AssistantsState {
   return useSyncExternalStore(
@@ -219,8 +223,15 @@ export function stopSharingWithChatGPT() {
   chatgptChannel.setEnabled(false);
 }
 
+export function setGeminiEnabled(on: boolean) {
+  geminiChannel.setEnabled(on);
+}
+
 export function startBridgeIfEnabled() {
   if (claudeChannel.state.enabled) {
     claudeChannel.setEnabled(true);
+  }
+  if (geminiChannel.state.enabled) {
+    geminiChannel.setEnabled(true);
   }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "groundwork-windows"
-version = "0.1.0"
+version = "0.2.0"
 description = "Groundwork 3D landscape design app for Windows"
 authors = ["Brett Carrick"]
 edition = "2021"
