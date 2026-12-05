@@ -1,8 +1,9 @@
-// Property Capture modal: search an address, collect public aerial/map/street imagery + OSM footprint
-// + Terrarium elevation into a folder with context.md and metadata.json for 3D modeling or AI assistants.
+// Property Capture modal: search an address, collect public aerial/map/street imagery + USA Structures / OSM
+// building outlines + county parcels + USGS 3DEP 1 m elevation & LiDAR into a folder with context.md,
+// metadata.json, and <address>.gwnative for 3D modeling or AI assistants.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, FolderOpen, FileText, MapPin, Search, X, CheckCircle2, Layers } from 'lucide-react';
+import { Camera, FolderOpen, FileText, MapPin, Search, X, CheckCircle2, Layers, Radio, AlertTriangle } from 'lucide-react';
 import { store, addObjects } from '../app/store';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
 import {
@@ -22,6 +23,7 @@ import {
 } from './propertyCapture';
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
+import { CaptureTargetPicker } from './CaptureTargetPicker';
 
 const FOLDER_KEY = 'groundwork.captureFolder.v1';
 const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
@@ -37,6 +39,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [address, setAddress] = useState(projectAddress || '');
   const [matches, setMatches] = useState<AddressMatch[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [targetPick, setTargetPick] = useState<{ lat: number; lon: number } | undefined>(undefined);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
 
@@ -56,6 +59,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   });
   const [options, setOptions] = useState<CaptureOptions>(() => ({
     siteInfo: true,
+    lidar: false,
     aerial: true,
     usgsAerial: true,
     osmMap: true,
@@ -70,6 +74,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [design, setDesign] = useState<Project | null>(null);
   const [total, setTotal] = useState(1);
   const [statusMsg, setStatusMsg] = useState('');
+  const [lidarStatus, setLidarStatus] = useState<string | undefined>(undefined);
   const [thumbs, setThumbs] = useState<Thumb[]>([]);
   const [outputFolder, setOutputFolder] = useState<string | null>(null);
   const [lastReport, setLastReport] = useState<PropertyReport | null>(null);
@@ -93,6 +98,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
       const found = await searchAddresses(q);
       setMatches(found);
       setSelectedId(found[0]?.id ?? null);
+      setTargetPick(undefined);
       if (!found.length) setSearchError('No matches. Try adding city, state, or ZIP code.');
     } catch (e) {
       setSearchError(e instanceof Error ? e.message : String(e));
@@ -126,6 +132,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
     setDone(0);
     setTotal(1);
     setStatusMsg('Starting…');
+    setLidarStatus(undefined);
     setThumbs([]);
     setOutputFolder(null);
     setLastReport(null);
@@ -137,7 +144,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
       const res = await runPropertyCapture({
         match: selectedMatch,
         address: address.trim() || selectedMatch.label,
-        options,
+        options: { ...options, targetLat: targetPick?.lat, targetLon: targetPick?.lon },
         googleKey: key,
         baseFolder: targetBase,
         signal: ctrl.signal,
@@ -145,6 +152,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
           setDone(ev.done);
           setTotal(Math.max(1, ev.total));
           setStatusMsg(ev.message);
+          setLidarStatus(ev.background);
           if (ev.previewDataUrl) {
             setThumbs((prev) => [{ id: `${ev.file ?? prev.length}-${Date.now()}`, src: ev.previewDataUrl!, label: ev.file ?? '' }, ...prev].slice(0, 48));
           }
@@ -199,6 +207,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   };
 
   const progressPct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+  const check = lastReport?.addressCheck;
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && phase !== 'running' && onClose()}>
@@ -215,7 +224,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
           {phase === 'setup' ? (
             <>
               <div className="tip" style={{ marginTop: 0 }}>
-                Collects top-down aerials (Esri & USGS), building outline &amp; site tags (OpenStreetMap), terrain elevation (Terrarium), street map, optional Google Street View photos, contact sheets, and a Blender/AI-ready <code>context.md</code> into a folder named <code>&lt;address&gt;.groundwork</code>, plus a Groundwork design (<code>&lt;address&gt;.gwnative</code>) you can open and design in.
+                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain &amp; LiDAR (with Terrarium fallback), street map, optional Google Street View photos, contact sheets, and a Blender/AI-ready <code>context.md</code> into <code>&lt;address&gt;.groundwork</code>, plus a Groundwork design (<code>&lt;address&gt;.gwnative</code>).
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -238,7 +247,10 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                   {matches.map((m) => (
                     <div
                       key={m.id}
-                      onClick={() => setSelectedId(m.id)}
+                      onClick={() => {
+                        if (m.id !== selectedId) setTargetPick(undefined);
+                        setSelectedId(m.id);
+                      }}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -258,6 +270,16 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 </div>
               )}
 
+              {selectedMatch && (
+                <CaptureTargetPicker
+                  key={selectedMatch.id}
+                  lat={selectedMatch.lat}
+                  lon={selectedMatch.lon}
+                  pick={targetPick}
+                  onPick={setTargetPick}
+                />
+              )}
+
               <Row label="Coverage">
                 <Segmented<CoverageLevel>
                   value={options.coverage}
@@ -270,11 +292,22 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 />
               </Row>
 
-              <Row label="Site & elevation">
-                <Toggle value={options.siteInfo} onChange={(v) => setOptions({ ...options, siteInfo: v })} label="OpenStreetMap footprint + Terrarium slope" />
+              <Row label="Site & records">
+                <Toggle
+                  value={options.siteInfo}
+                  onChange={(v) => setOptions({ ...options, siteInfo: v })}
+                  label="USA Structures & OSM outline, county parcel & 3DEP 1 m slope"
+                />
+              </Row>
+              <Row label="USGS LiDAR (US)">
+                <Toggle
+                  value={Boolean(options.lidar)}
+                  onChange={(v) => setOptions({ ...options, lidar: v })}
+                  label="Roof heights/planes, trees, .ply point cloud & 1 m .obj mesh (sets up Python once)"
+                />
               </Row>
               <Row label="Esri aerials">
-                <Toggle value={options.aerial} onChange={(v) => setOptions({ ...options, aerial: v })} label="Top-down, annotated (outline/scale), close-up" />
+                <Toggle value={options.aerial} onChange={(v) => setOptions({ ...options, aerial: v })} label="Top-down, annotated (outlines/lot/scale), close-up" />
               </Row>
               <Row label="USGS aerial">
                 <Toggle value={options.usgsAerial} onChange={(v) => setOptions({ ...options, usgsAerial: v })} label="Public-domain US orthoimagery" />
@@ -324,6 +357,58 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
               <div className="progress">
                 <div style={{ width: `${phase === 'finished' ? 100 : progressPct}%` }} />
               </div>
+
+              {lidarStatus && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.85 }}>
+                  <Radio size={13} />
+                  <span>LiDAR: {lidarStatus}</span>
+                </div>
+              )}
+
+              {phase === 'finished' && check && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '8px 10px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    background:
+                      check.verdict === 'confirmed'
+                        ? 'rgba(47, 158, 68, 0.14)'
+                        : check.verdict === 'mismatch'
+                          ? 'rgba(230, 119, 0, 0.16)'
+                          : 'rgba(134, 142, 150, 0.14)',
+                    border:
+                      check.verdict === 'confirmed'
+                        ? '1px solid rgba(47, 158, 68, 0.35)'
+                        : check.verdict === 'mismatch'
+                          ? '1px solid rgba(230, 119, 0, 0.45)'
+                          : '1px solid var(--border)',
+                  }}
+                >
+                  {check.verdict === 'confirmed' ? (
+                    <CheckCircle2 size={15} color="#2f9e44" style={{ marginTop: 1, flexShrink: 0 }} />
+                  ) : (
+                    <AlertTriangle
+                      size={15}
+                      color={check.verdict === 'mismatch' ? '#f08c00' : '#868e96'}
+                      style={{ marginTop: 1, flexShrink: 0 }}
+                    />
+                  )}
+                  <div>
+                    <div style={{ fontWeight: 600 }}>
+                      {check.verdict === 'confirmed'
+                        ? 'Address confirmed'
+                        : check.verdict === 'mismatch'
+                          ? 'This may not be the right house'
+                          : 'Address not verified'}
+                    </div>
+                    <div style={{ opacity: 0.85 }}>{check.summary}</div>
+                  </div>
+                </div>
+              )}
 
               {outputFolder && (
                 <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
