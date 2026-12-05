@@ -217,12 +217,13 @@ function DrawPalette() {
           { x: cx0 - 3, y: cy0 },
           { x: cx0 + 3, y: cy0 },
         ],
+        '1"',
         'Zone 1',
       );
       addObjects([pipe]);
       store.toast('Added irrigation pipe — drag vertices in 2D to route it.', 'success');
     } else if (kind === 'sprinkler') {
-      const head = newSprinkler(cx0, cy0, 'Zone 1');
+      const head = newSprinkler(cx0, cy0);
       addObjects([head]);
       store.toast('Added sprinkler head — drag to position and edit radius/sweep on the right.', 'success');
     } else {
