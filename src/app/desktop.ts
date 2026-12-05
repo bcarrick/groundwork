@@ -167,6 +167,15 @@ export interface DirEntryInfo {
   modified_ms: number;
   is_project: boolean;
   is_capture: boolean;
+  /** jpg / png / webp / gif / bmp / avif */
+  is_image?: boolean;
+  /** capture folders: path of an image that previews the property */
+  preview?: string | null;
+}
+
+/** An image file on disk as a data URL (folder browser thumbnails and viewer). */
+export async function readImageDataUrlNative(path: string): Promise<string> {
+  return invoke<string>('read_image_data_url', { path });
 }
 
 export async function listQuickFoldersNative(): Promise<QuickFolder[]> {

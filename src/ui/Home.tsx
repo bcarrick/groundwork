@@ -18,6 +18,7 @@ import {
   ArrowUp,
   ExternalLink,
   RefreshCw,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { store } from '../app/store';
 import {
@@ -41,6 +42,7 @@ import {
 import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
 import { AssistantsButton } from '../agent/AssistantsMenu';
+import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
 
 function fmtBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -94,6 +96,7 @@ export function Home() {
   const [loadingDir, setLoadingDir] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const refreshRecents = () => listProjects().then(setRecents);
 
@@ -109,6 +112,7 @@ export function Home() {
   const loadDir = async (path: string, pushHistory = false) => {
     setLoadingDir(true);
     setSelectedPath(null);
+    setViewerIndex(null);
     if (pushHistory && dirPath) {
       setHistory((h) => [...h, dirPath]);
     }
@@ -180,6 +184,13 @@ export function Home() {
     () => entries.filter((e) => !q || e.name.toLowerCase().includes(q)),
     [entries, q],
   );
+
+  const fileRows = useMemo(() => filteredEntries.filter((e) => !e.is_image), [filteredEntries]);
+  const images = useMemo(() => filteredEntries.filter((e) => e.is_image), [filteredEntries]);
+  const openImage = (path: string) => {
+    const i = images.findIndex((im) => im.path === path);
+    if (i >= 0) setViewerIndex(i);
+  };
 
   const selectedEntry = useMemo(
     () => entries.find((e) => e.path === selectedPath) ?? null,
@@ -390,11 +401,12 @@ export function Home() {
                 <div className="empty">Loading folder…</div>
               ) : filteredEntries.length === 0 ? (
                 <div className="empty">
-                  No subfolders or Groundwork project files (.gwnative, .groundwork.json) found here.
+                  No subfolders, pictures or Groundwork project files (.gwnative, .groundwork.json) found here.
                 </div>
               ) : (
+                <>
                 <div className="file-list">
-                  {filteredEntries.map((entry) => {
+                  {fileRows.map((entry) => {
                     const sel = selectedPath === entry.path;
                     return (
                       <div
@@ -406,7 +418,9 @@ export function Home() {
                           else void openDiskProject(entry.path);
                         }}
                       >
-                        {entry.is_dir ? (
+                        {entry.is_dir && entry.preview ? (
+                          <Thumb path={entry.preview} className="folder-thumb" alt={entry.name} />
+                        ) : entry.is_dir ? (
                           <Folder size={17} color={entry.is_capture ? '#a6cbb0' : '#63a4ff'} />
                         ) : (
                           <div className="brand-logo" style={{ width: 20, height: 20, borderRadius: 5 }}>
@@ -444,10 +458,22 @@ export function Home() {
                     );
                   })}
                 </div>
+                {images.length > 0 && (
+                  <>
+                    <div className="home-section-label" style={{ marginTop: fileRows.length ? 18 : 0 }}>
+                      <ImageIcon size={12} /> Pictures · {images.length}
+                    </div>
+                    <ImageGrid images={images} selectedPath={selectedPath} onSelect={setSelectedPath} onOpen={setViewerIndex} />
+                  </>
+                )}
+                </>
               )}
             </>
           )}
         </div>
+        {viewerIndex !== null && images[viewerIndex] && (
+          <ImageViewer images={images} index={viewerIndex} onIndex={setViewerIndex} onClose={() => setViewerIndex(null)} />
+        )}
 
         {/* Bottom action bar matching Mac Open dialog */}
         <footer className="home-foot">
@@ -461,14 +487,17 @@ export function Home() {
           <button
             className="btn"
             onClick={() => {
-              if (selectedEntry && !selectedEntry.is_dir) void openDiskProject(selectedEntry.path);
+              if (selectedEntry?.is_image) openImage(selectedEntry.path);
+              else if (selectedEntry && !selectedEntry.is_dir) void openDiskProject(selectedEntry.path);
               else if (selectedEntry && selectedEntry.is_dir) void loadDir(selectedEntry.path, true);
               else void importFlow();
             }}
           >
             <FolderOpen size={14} />
             {selectedEntry
-              ? selectedEntry.is_dir
+              ? selectedEntry.is_image
+                ? 'View Picture'
+                : selectedEntry.is_dir
                 ? 'Open Folder'
                 : 'Open Selected'
               : 'Browse Files…'}
