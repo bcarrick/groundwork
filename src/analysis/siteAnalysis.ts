@@ -2,7 +2,7 @@
 // 1) Sun-Hours Shade Map (ray-cast against houses, fences, pergolas & mature trees) + Plant Sunlight Validator
 // 2) Stormwater Drainage Flow Arrows, Ponding Low-Spot Detector & House Foundation Slope Warnings
 import * as SunCalc from 'suncalc';
-import type { Project, Vec2, PlantObj } from '../model/types';
+import type { HouseObj, Project, Vec2, PlantObj } from '../model/types';
 import type { SiteModel } from '../model/site';
 import { prepared } from '../model/site';
 import { boundsOf, pointInPolygon, closestOnSegment, tessellate } from '../geom/path';
@@ -380,7 +380,7 @@ export function computeDrainage(project: Project, site: SiteModel): DrainageAnal
 
   // Precompute house footprints so we don't draw runoff lines through interior roofs
   const houses = project.objects
-    .filter((o) => !o.hidden && o.type === 'house')
+    .filter((o): o is HouseObj => !o.hidden && o.type === 'house')
     .map((o) => ({ id: o.id, outer: prepared(o).outer }));
 
   const insideAnyHouse = (p: Vec2) => houses.some((h) => pointInPolygon(p, h.outer));

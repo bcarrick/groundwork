@@ -66,7 +66,7 @@ export function exportProjectForPlatform(project: Project, site: SiteModel, plat
   const stage = stageMeta(crm.status);
 
   let csv = '';
-  let suffix = platform;
+  let suffix: string = platform;
 
   switch (platform) {
     case 'jobber': {
