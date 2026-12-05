@@ -6,7 +6,6 @@ import {
   FilePlus2,
   Sparkles,
   Upload,
-  Trash2,
   Settings,
   Mountain,
   Camera,
@@ -19,16 +18,21 @@ import {
   ExternalLink,
   RefreshCw,
   Image as ImageIcon,
+  Users,
+  Kanban,
 } from 'lucide-react';
 import { store } from '../app/store';
 import {
   listProjects,
   loadProject,
-  deleteProject,
   latestAutosave,
   parseProjectText,
   type ProjectMeta,
 } from '../app/persistence';
+import { listClients } from '../crm/clients';
+import type { ClientRecord } from '../crm/types';
+import { PipelineView } from '../crm/PipelineView';
+import { ClientDirectory } from '../crm/ClientDirectory';
 import { importFlow, newProjectFlow } from '../app/commands';
 import {
   isTauri,
@@ -88,8 +92,9 @@ function parentDir(p: string) {
 
 export function Home() {
   const [recents, setRecents] = useState<ProjectMeta[]>([]);
+  const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
-  const [activeNav, setActiveNav] = useState<'recents' | string>('recents');
+  const [activeNav, setActiveNav] = useState<'recents' | 'clients' | string>('recents');
   const [dirPath, setDirPath] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [entries, setEntries] = useState<DirEntryInfo[]>([]);
@@ -98,10 +103,13 @@ export function Home() {
   const [query, setQuery] = useState('');
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
-  const refreshRecents = () => listProjects().then(setRecents);
+  const refreshAll = () => {
+    void listProjects().then(setRecents);
+    void listClients().then(setClients);
+  };
 
   useEffect(() => {
-    refreshRecents();
+    refreshAll();
     if (isTauri()) {
       listQuickFoldersNative()
         .then(setQuickFolders)
@@ -172,14 +180,6 @@ export function Home() {
 
   const q = query.trim().toLowerCase();
 
-  const filteredRecents = useMemo(
-    () =>
-      recents.filter(
-        (m) => !q || m.name.toLowerCase().includes(q) || (m.client ?? '').toLowerCase().includes(q),
-      ),
-    [recents, q],
-  );
-
   const filteredEntries = useMemo(
     () => entries.filter((e) => !q || e.name.toLowerCase().includes(q)),
     [entries, q],
@@ -222,8 +222,22 @@ export function Home() {
             setQuery('');
           }}
         >
-          <Clock size={15} />
-          Recents
+          <Kanban size={15} />
+          Projects &amp; Pipeline
+        </button>
+
+        <button
+          className={cx('home-nav-item', activeNav === 'clients' && 'active')}
+          onClick={() => {
+            setActiveNav('clients');
+            setDirPath(null);
+            setSelectedPath(null);
+            setQuery('');
+          }}
+        >
+          <Users size={15} />
+          <span className="grow" style={{ textAlign: 'left' }}>Clients</span>
+          {clients.length > 0 && <span className="nav-count">{clients.length}</span>}
         </button>
 
         {quickFolders.length > 0 && (
@@ -276,9 +290,15 @@ export function Home() {
               </IconButton>
             </>
           )}
-          <div className="home-crumb" title={dirPath ?? 'Recent projects'}>
-            {activeNav === 'recents' ? <Clock size={14} color="#a6cbb0" /> : <FolderOpen size={14} color="#a6cbb0" />}
-            <span>{dirPath ? baseName(dirPath) : 'Recents'}</span>
+          <div className="home-crumb" title={dirPath ?? (activeNav === 'clients' ? 'Client Directory' : 'Projects & Pipeline')}>
+            {activeNav === 'recents' ? (
+              <Kanban size={14} color="#a6cbb0" />
+            ) : activeNav === 'clients' ? (
+              <Users size={14} color="#a6cbb0" />
+            ) : (
+              <FolderOpen size={14} color="#a6cbb0" />
+            )}
+            <span>{dirPath ? baseName(dirPath) : activeNav === 'clients' ? 'Client Directory' : 'Projects & Pipeline'}</span>
           </div>
           {dirPath && (
             <>
@@ -294,7 +314,7 @@ export function Home() {
           <div className="home-search">
             <Search size={14} color="#6e7785" />
             <input
-              placeholder={dirPath ? 'Filter folder…' : 'Search projects…'}
+              placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : 'Search projects, clients, quotes…'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -351,47 +371,24 @@ export function Home() {
               </div>
 
               <div className="home-section-label">
-                <Clock size={12} /> Recent Projects ({filteredRecents.length})
+                <Clock size={12} /> Project Pipeline ({recents.length})
               </div>
-              {filteredRecents.length === 0 ? (
-                <div className="empty">
-                  {recents.length === 0
-                    ? 'No saved projects yet. Create a new document or open a project file to get started.'
-                    : 'No recent projects match your search.'}
-                </div>
-              ) : (
-                <div className="recent-grid">
-                  {filteredRecents.map((m) => (
-                    <div key={m.id} className="recent-card" onClick={() => void openRecent(m.id)}>
-                      <div
-                        className="recent-thumb"
-                        style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}
-                      />
-                      <div className="recent-meta">
-                        <b>{m.name}</b>
-                        <span>
-                          {m.client ? m.client + ' · ' : ''}
-                          {fmtDate(m.modified)} · {m.objects} objects
-                        </span>
-                      </div>
-                      <IconButton
-                        label="Delete project"
-                        className="recent-del"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          if (confirm(`Delete "${m.name}"? This cannot be undone.`)) {
-                            await deleteProject(m.id);
-                            refreshRecents();
-                          }
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </IconButton>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <PipelineView
+                projects={recents}
+                clients={clients}
+                query={query}
+                onOpen={(id) => void openRecent(id)}
+                onRefresh={refreshAll}
+              />
             </>
+          ) : activeNav === 'clients' ? (
+            <ClientDirectory
+              clients={clients}
+              projects={recents}
+              query={query}
+              onOpenProject={(id) => void openRecent(id)}
+              onRefresh={refreshAll}
+            />
           ) : (
             <>
               <div className="home-section-label">

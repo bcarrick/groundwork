@@ -1,5 +1,6 @@
 // Native Windows desktop IPC helpers via Tauri v2 (with clean browser fallbacks for `npm run dev`).
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
 export function isTauri(): boolean {
@@ -190,4 +191,45 @@ export async function listDirectoryEntriesNative(path: string): Promise<DirEntry
 
 export async function readProjectFileNative(path: string): Promise<string> {
   return invoke<string>('read_project_file', { path });
+}
+
+export async function setWindowTitleNative(title: string): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await getCurrentWindow().setTitle(title);
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function destroyWindowNative(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await getCurrentWindow().destroy();
+  } catch {
+    try {
+      await getCurrentWindow().close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export async function onCloseRequestedNative(
+  shouldBlock: () => boolean,
+  onBlocked: () => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  try {
+    const win = getCurrentWindow();
+    const unlisten = await win.onCloseRequested((event) => {
+      if (shouldBlock()) {
+        event.preventDefault();
+        onBlocked();
+      }
+    });
+    return unlisten;
+  } catch {
+    return () => {};
+  }
 }

@@ -1,6 +1,7 @@
 // Factories for new objects and projects. All dimensions in meters.
 import { uid } from '../lib/random';
 import { FT, IN } from '../lib/units';
+import { defaultProjectCrm } from '../crm/types';
 import type {
   CustomObj,
   DeckObj,
@@ -433,10 +434,11 @@ export function newProject(name = 'Untitled Project', widthFt = 80, depthFt = 12
   const w = widthFt * FT,
     d = depthFt * FT;
   const now = Date.now();
+  const id = uid('prj');
   return {
     format: 'groundwork',
     version: 1,
-    id: uid('prj'),
+    id,
     name,
     created: now,
     modified: now,
@@ -463,6 +465,7 @@ export function newProject(name = 'Untitled Project', widthFt = 80, depthFt = 12
     customMaterials: [],
     prices: {},
     plantZoneFilter: false,
+    crm: defaultProjectCrm(id),
   };
 }
 

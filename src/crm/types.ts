@@ -1,0 +1,200 @@
+// Design-to-Close CRM types, pipeline stage definitions, and formatting helpers.
+
+export type ProjectStatus =
+  | 'lead'
+  | 'site-visit'
+  | 'designing'
+  | 'proposal-sent'
+  | 'approved'
+  | 'in-construction'
+  | 'completed'
+  | 'archived';
+
+export type OptionTier = '' | 'good' | 'better' | 'best';
+
+export type ActivityKind = 'note' | 'call' | 'email' | 'visit' | 'proposal' | 'revision' | 'status';
+
+export interface ActivityEntry {
+  id: string;
+  /** epoch ms */
+  date: number;
+  kind: ActivityKind;
+  text: string;
+}
+
+export interface RevisionItem {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: number;
+  /** optional estimated price delta (+/- USD) for change orders */
+  costDelta?: number;
+}
+
+export interface ProposalAddOn {
+  id: string;
+  label: string;
+  description?: string;
+  price: number;
+  selected?: boolean;
+}
+
+export interface ProjectCrm {
+  status: ProjectStatus;
+  clientId?: string;
+  optionTier?: OptionTier;
+  optionLabel?: string;
+  /** ISO YYYY-MM-DD */
+  followUpDate?: string;
+  followUpNote?: string;
+  leadSource?: string;
+  budgetRange?: string;
+  quoteNumber?: string;
+  /** ISO YYYY-MM-DD */
+  validUntil?: string;
+  depositPercent?: number;
+  paymentSchedule?: string;
+  terms?: string;
+  optionalAddOns?: ProposalAddOn[];
+  activities?: ActivityEntry[];
+  revisions?: RevisionItem[];
+}
+
+export interface ClientRecord {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  leadSource: string;
+  budgetRange: string;
+  notes: string;
+  captureFolder?: string;
+  created: number;
+  modified: number;
+}
+
+export interface StageMeta {
+  id: ProjectStatus;
+  label: string;
+  short: string;
+  color: string;
+  bg: string;
+  active: boolean;
+}
+
+export const PIPELINE_STAGES: StageMeta[] = [
+  { id: 'lead', label: 'Lead', short: 'Lead', color: '#74c0fc', bg: 'rgba(116, 192, 252, 0.14)', active: true },
+  { id: 'site-visit', label: 'Site Visit', short: 'Site Visit', color: '#66d9e8', bg: 'rgba(102, 217, 232, 0.14)', active: true },
+  { id: 'designing', label: 'Designing', short: 'Designing', color: '#b197fc', bg: 'rgba(177, 151, 252, 0.14)', active: true },
+  { id: 'proposal-sent', label: 'Proposal Sent', short: 'Proposal', color: '#ffd43b', bg: 'rgba(255, 212, 59, 0.16)', active: true },
+  { id: 'approved', label: 'Approved', short: 'Approved', color: '#63e6be', bg: 'rgba(99, 230, 190, 0.16)', active: true },
+  { id: 'in-construction', label: 'In Construction', short: 'Building', color: '#ffa94d', bg: 'rgba(255, 169, 77, 0.16)', active: true },
+  { id: 'completed', label: 'Completed', short: 'Done', color: '#8ce99a', bg: 'rgba(140, 233, 154, 0.14)', active: false },
+  { id: 'archived', label: 'Archived / Lost', short: 'Archived', color: '#868e96', bg: 'rgba(134, 142, 150, 0.14)', active: false },
+];
+
+export const ACTIVE_BOARD_STAGES: ProjectStatus[] = [
+  'lead',
+  'site-visit',
+  'designing',
+  'proposal-sent',
+  'approved',
+  'in-construction',
+  'completed',
+];
+
+export const LEAD_SOURCES = [
+  'Referral',
+  'Website',
+  'Google Search',
+  'Instagram / Social',
+  'Yard Sign',
+  'Repeat Client',
+  'Builder / Architect',
+  'Houzz / Nextdoor',
+  'Other',
+];
+
+export const BUDGET_RANGES = [
+  'Under $15k',
+  '$15k – $30k',
+  '$30k – $60k',
+  '$60k – $100k',
+  '$100k – $200k',
+  '$200k+',
+];
+
+export const DEFAULT_PAYMENT_SCHEDULE =
+  '50% deposit upon proposal approval; 40% upon mobilization & material delivery; 10% balance upon final walkthrough and completion.';
+
+export const DEFAULT_PROPOSAL_TERMS =
+  '1. Scope: Work includes materials, installation, and site cleanup as detailed in this proposal and accompanying plans.\n' +
+  '2. Pricing & Validity: Pricing is valid for 30 days from issue date. Unforeseen underground utilities, rock excavation, or client-requested changes will be billed via written change order.\n' +
+  '3. Permits & Utilities: Public utility locates will be requested prior to excavation. Client is responsible for HOA architectural approvals unless otherwise specified.\n' +
+  '4. Plant Warranty: Nursery stock is guaranteed healthy at installation; warranty coverage requires proper watering and maintenance per care instructions.';
+
+export function stageMeta(status?: ProjectStatus): StageMeta {
+  return PIPELINE_STAGES.find((s) => s.id === status) ?? PIPELINE_STAGES[2];
+}
+
+export function todayISO(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function generateQuoteNumber(projectId?: string): string {
+  const yr = new Date().getFullYear();
+  let hash = 0;
+  const src = projectId || String(Date.now());
+  for (let i = 0; i < src.length; i++) hash = (hash * 31 + src.charCodeAt(i)) & 0xffff;
+  return `GW-${yr}-${String(1000 + (hash % 9000))}`;
+}
+
+export function defaultProjectCrm(projectId?: string): ProjectCrm {
+  return {
+    status: 'designing',
+    optionTier: '',
+    optionLabel: '',
+    quoteNumber: generateQuoteNumber(projectId),
+    validUntil: todayISO(30),
+    depositPercent: 50,
+    paymentSchedule: DEFAULT_PAYMENT_SCHEDULE,
+    terms: DEFAULT_PROPOSAL_TERMS,
+    optionalAddOns: [],
+    activities: [],
+    revisions: [],
+  };
+}
+
+/** Days until followUpDate (negative = overdue, 0 = due today, positive = upcoming). */
+export function followUpDaysDiff(isoDate?: string): number | null {
+  if (!isoDate) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return null;
+  const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+}
+
+export function formatFollowUpBadge(isoDate?: string): { text: string; tone: 'overdue' | 'today' | 'soon' | 'future' } | null {
+  const diff = followUpDaysDiff(isoDate);
+  if (diff === null) return null;
+  if (diff < 0) return { text: `Overdue ${Math.abs(diff)}d`, tone: 'overdue' };
+  if (diff === 0) return { text: 'Due today', tone: 'today' };
+  if (diff <= 3) return { text: `In ${diff}d`, tone: 'soon' };
+  return { text: isoDate!, tone: 'future' };
+}
+
+export function optionTierLabel(tier?: OptionTier, custom?: string): string {
+  if (custom && custom.trim()) return custom.trim();
+  if (tier === 'good') return 'Good (Option A)';
+  if (tier === 'better') return 'Better (Option B)';
+  if (tier === 'best') return 'Best (Option C)';
+  return '';
+}

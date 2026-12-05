@@ -4,6 +4,7 @@ import type { AnyObject, ItemObj, PlantObj, Project, StageId } from '../model/ty
 import type { SiteModel } from '../model/site';
 import type { TerrainField } from '../terrain/terrain';
 import { TerrainMesh } from './builders/terrainMesh';
+import { GrassField } from './builders/grassField';
 import { buildHardscape, buildPlanter, buildCustom, buildKitchen } from './builders/slabs';
 import { buildWall } from './builders/wall';
 import { buildDeck } from './builders/deck';
@@ -64,6 +65,7 @@ function poolTexture(): THREE.Texture {
 export class SceneSync {
   readonly root = new THREE.Group();
   readonly terrainMesh = new TerrainMesh();
+  readonly grassField = new GrassField();
   readonly nodes = new Map<string, NodeRec>();
   private plantTemplates = new Map<string, THREE.Group>();
   private itemTemplates = new Map<string, THREE.Group>();
@@ -82,13 +84,14 @@ export class SceneSync {
 
   constructor() {
     this.root.name = 'design';
-    this.root.add(this.terrainMesh.mesh);
+    this.root.add(this.terrainMesh.mesh, this.grassField.group);
     this.root.add(this.fireLayer, this.decalLayer);
   }
 
   sync(project: Project, site: SiteModel, opts: { stage: StageId; season: string; presentation: boolean; hiddenTypes: string[]; quality: string }) {
     materials.setCustomMaterials(project.customMaterials);
     this.terrainMesh.update(site.terrain, project);
+    this.grassField.update(project, site, opts.quality);
     if (opts.season !== this.lastSeason || opts.quality !== this.lastQuality) {
       this.lastSeason = opts.season;
       this.lastQuality = opts.quality;
@@ -374,6 +377,22 @@ export class SceneSync {
             const center = bb.getCenter(new THREE.Vector3());
             lights.push({ id: id + ':pl', kind: 'point', pos: center, color: new THREE.Color('#ffd8a8'), intensity: 4, distance: 8, angle: 0, penumbra: 0, flicker: false, pool: 0 });
           }
+        });
+      } else if (o.type === 'hardscape' && rec.node.userData.underwaterLights) {
+        const uw = rec.node.userData.underwaterLights as { pos: THREE.Vector3; color: string }[];
+        uw.slice(0, 4).forEach((l, idx) => {
+          lights.push({
+            id: `${id}:uw${idx}`,
+            kind: 'point',
+            pos: l.pos.clone(),
+            color: new THREE.Color(l.color),
+            intensity: 5.5,
+            distance: 9,
+            angle: 0,
+            penumbra: 0,
+            flicker: false,
+            pool: 0,
+          });
         });
       }
     }

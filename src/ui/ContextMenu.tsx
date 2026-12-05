@@ -15,8 +15,9 @@ import {
   selectMatching,
 } from '../app/commands';
 import { tools } from '../app/tools';
+import { objectDisplayName } from '../app/hittest';
 import { saveSelectionAsTemplate } from '../app/templates';
-import { stageOf } from '../model/defaults';
+import { stageOf, TYPE_LABELS } from '../model/defaults';
 import { closestOnPath } from '../geom/path';
 import { hasPath, isClosedShape } from '../model/transform';
 
@@ -26,6 +27,7 @@ export interface CtxState {
   id: string | null;
   view: '2d' | '3d';
   p?: { x: number; y: number };
+  hits?: string[];
 }
 
 export function ContextMenu({ state, onClose }: { state: CtxState; onClose: () => void }) {
@@ -39,7 +41,9 @@ export function ContextMenu({ state, onClose }: { state: CtxState; onClose: () =
     };
   }, [onClose]);
   const s = store.get();
-  const o = state.id ? getObj(state.id) : null;
+  const activeId = state.id && s.selection.includes(state.id) ? state.id : s.selection.length === 1 && state.hits?.includes(s.selection[0]) ? s.selection[0] : state.id;
+  const o = activeId ? getObj(activeId) : null;
+  const overlapHits = (state.hits ?? []).filter((id) => !!getObj(id));
   const items: ({ label: string; key?: string; run: () => void } | 'sep')[] = [];
   if (o) {
     items.push({ label: 'Copy', key: 'Ctrl+C', run: copySelection });
@@ -79,7 +83,40 @@ export function ContextMenu({ state, onClose }: { state: CtxState; onClose: () =
     items.push({ label: 'Select all', key: 'Ctrl+A', run: () => select(s.project.objects.filter((x) => !x.hidden && !x.locked).map((x) => x.id)) });
   }
   return (
-    <div className="ctx-menu" style={{ left: state.x, top: state.y }} onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      className="ctx-menu"
+      style={{ left: state.x, top: state.y }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseLeave={() => store.set({ hover: null })}
+    >
+      {overlapHits.length > 1 && (
+        <>
+          <div className="ctx-head">Select overlapping layer ({overlapHits.length})</div>
+          {overlapHits.map((hid, idx) => {
+            const obj = getObj(hid)!;
+            const isSel = s.selection.includes(hid);
+            return (
+              <div
+                key={hid}
+                className={'ctx-item' + (isSel ? ' active' : '')}
+                onMouseEnter={() => store.set({ hover: hid })}
+                onClick={() => {
+                  select([hid], false);
+                  store.set({ overlapStack: { ids: overlapHits, index: idx, p: state.p ?? { x: 0, y: 0 } } });
+                  onClose();
+                }}
+              >
+                <span className="grow">
+                  {isSel ? '✓ ' : ''}
+                  {objectDisplayName(obj)}
+                </span>
+                <span>{obj.locked ? 'Locked · ' : ''}{TYPE_LABELS[obj.type] ?? obj.type}</span>
+              </div>
+            );
+          })}
+          <div className="ctx-sep" />
+        </>
+      )}
       {items.map((it, i) =>
         it === 'sep' ? (
           <div key={i} className="ctx-sep" />

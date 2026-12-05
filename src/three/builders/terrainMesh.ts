@@ -86,7 +86,14 @@ uniform sampler2D aerialMap; uniform float aerialOn; uniform mat3 aerialM; unifo
           `#include <map_fragment>
 {
   vec2 m1 = texture2D(macroMap, vPlan / 41.0).rg;
-  float macro = mix(1.0 - macroAmt, 1.0 + macroAmt, m1.r) * mix(0.92, 1.06, m1.g);
+  vec2 m2 = texture2D(macroMap, vPlan / 13.5 + vec2(0.37, 0.71)).rg;
+  #ifdef USE_MAP
+    // Anti-tiling dual-scale rotated blend breaks up visible texture repeats across large lawns
+    vec2 rotUv = mat2(0.766, -0.643, 0.643, 0.766) * vMapUv * 0.73 + vec2(0.31, 0.59);
+    vec4 altSample = texture2D(map, rotUv);
+    diffuseColor.rgb = mix(diffuseColor.rgb, altSample.rgb, smoothstep(0.25, 0.75, m2.r) * 0.48);
+  #endif
+  float macro = mix(1.0 - macroAmt, 1.0 + macroAmt, m1.r) * mix(0.91, 1.07, m1.g) * mix(0.95, 1.05, m2.g);
   diffuseColor.rgb *= macro;
   vec2 suv = (vPlan - splatRect.xy) / splatRect.zw;
   vec4 sw = texture2D(splatMap, suv) * paintOn;

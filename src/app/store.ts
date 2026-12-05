@@ -123,6 +123,10 @@ export interface AppState {
   overlayTick: number;
   materialBrush: string | null;
   hiddenTypes: string[];
+  /** object types hidden only in the 2D plan view (makes editing under trees/pergolas easy in split view) */
+  hidden2dTypes: string[];
+  /** overlapping objects under the last 2D click for quick layer cycling */
+  overlapStack: { ids: string[]; index: number; p: { x: number; y: number } } | null;
 }
 
 const CONFIG_KEY = 'groundwork.config.v1';
@@ -202,6 +206,8 @@ class Store {
       overlayTick: 0,
       materialBrush: null,
       hiddenTypes: [],
+      hidden2dTypes: [],
+      overlapStack: null,
     };
   }
 
@@ -250,6 +256,7 @@ class Store {
       project: p,
       selection: [],
       sub: null,
+      overlapStack: null,
       dirty: false,
       canUndo: false,
       canRedo: false,

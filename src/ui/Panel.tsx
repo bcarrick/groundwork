@@ -28,6 +28,7 @@ import { IN, fmtLen } from '../lib/units';
 import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
+import { ProjectCrmSection } from '../crm/ProjectCrmSection';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
 import { fmtTime } from './Editor';
@@ -593,6 +594,8 @@ function DetailsTab() {
 
   return (
     <>
+      <ProjectCrmSection />
+
       <Section title="Client & Project">
         <Row label="Client">
           <TextInput value={p.info.client} onChange={(v) => up((d) => void (d.info.client = v))} />

@@ -22,13 +22,44 @@ import {
   Map as MapIcon,
   Box,
   Sparkles,
+  Layers,
+  Eye,
+  EyeOff,
+  ChevronUp,
+  ChevronDown,
+  Lock,
+  Unlock,
+  Sun,
+  Sunset,
+  Moon,
+  Sunrise,
+  Copy,
+  RotateCw,
+  Trash2,
+  Check,
+  X,
+  Home as HomeIcon,
+  LayoutGrid,
 } from 'lucide-react';
-import { store, useStore, setStage, type ViewMode } from '../app/store';
+import { store, useStore, setStage, select, getObj, selectedObjects, type ViewMode } from '../app/store';
 import type { StageId } from '../model/types';
 import { PlanCanvas, cursorEvents } from '../plan/PlanCanvas';
 import { Viewport3D, setViewport, viewport } from '../three/Viewport3D';
-import { tools } from '../app/tools';
-import { saveNow, exportFlow, importFlow } from '../app/commands';
+import { tools, startDrawing } from '../app/tools';
+import { objectDisplayName } from '../app/hittest';
+import { TYPE_LABELS } from '../model/defaults';
+import {
+  saveNow,
+  exportFlow,
+  importFlow,
+  goHomeFlow,
+  duplicateSelection,
+  rotateSelection,
+  deleteSelection,
+  setHidden,
+  setLocked,
+} from '../app/commands';
+import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
 import { fmtLen } from '../lib/units';
 import { IconButton, cx, Kbd } from './kit';
@@ -57,9 +88,9 @@ export function Editor() {
   useEffect(() => {
     const pc = new PlanCanvas(planRef.current!);
     plan.current = pc;
-    pc.onContextMenu = (x, y, id, p) => {
+    pc.onContextMenu = (x, y, id, p, hits) => {
       if (id && !store.get().selection.includes(id)) store.set({ selection: [id], sub: null });
-      setCtx({ x, y, id, view: '2d', p });
+      setCtx({ x, y, id, view: '2d', p, hits });
     };
     const vp = new Viewport3D(vpHost.current!);
     setViewport(vp);
@@ -121,6 +152,7 @@ export function Editor() {
               <MapIcon size={13} />
               <span>Site plan</span>
               <div className="grow" />
+              <PlanLayersButton />
               <IconButton label="Zoom out" onClick={() => plan.current?.zoomBy(0.8)}>
                 <Minus size={13} />
               </IconButton>
@@ -143,6 +175,7 @@ export function Editor() {
               <div className="pane-head">
                 <Box size={13} />
                 <span>3D preview</span>
+                <QuickLightingBar />
                 <div className="grow" />
                 <div className="pane-seg">
                   <button
@@ -167,7 +200,24 @@ export function Editor() {
                     Fly
                   </button>
                 </div>
-                <IconButton label="Frame the site" onClick={() => viewport?.frameSite()}>
+                <button
+                  className="pane-pill"
+                  onClick={() => {
+                    store.set({ walk: null });
+                    viewport?.frameEyeLevel();
+                  }}
+                  title="Move camera to realistic human eye-level view"
+                >
+                  <Eye size={12} />
+                  <span>Eye</span>
+                </button>
+                <IconButton
+                  label="Hero 3/4 view"
+                  onClick={() => {
+                    store.set({ walk: null });
+                    viewport?.frameHero();
+                  }}
+                >
                   <Maximize size={13} />
                 </IconButton>
               </div>
@@ -180,6 +230,7 @@ export function Editor() {
 
         {pages && <PageEditor />}
         <HintBar />
+        {!presentation && !pages && <SelectionActionBar />}
         {ctx && <ContextMenu state={ctx} onClose={() => setCtx(null)} />}
       </div>
 
@@ -218,8 +269,8 @@ function AppBar() {
     <div className="appbar">
       <button
         className="icon-btn"
-        onClick={() => store.set({ screen: 'home' })}
-        title="Documents & Home"
+        onClick={goHomeFlow}
+        title="Documents & Home (Ctrl+O)"
         style={{ padding: 0 }}
       >
         <div className="brand-logo">
@@ -254,9 +305,14 @@ function AppBar() {
       <IconButton label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => store.redo()}>
         <Redo2 size={15} />
       </IconButton>
-      <IconButton label="Save (Ctrl+S)" onClick={saveNow}>
-        <Save size={15} />
-      </IconButton>
+      <button
+        className={cx('toolbar-pill save-pill', dirty && 'dirty')}
+        onClick={saveNow}
+        title={dirty ? 'Save unsaved changes (Ctrl+S)' : 'All changes saved (Ctrl+S)'}
+      >
+        <Save size={13} />
+        <span>{dirty ? 'Save*' : 'Saved'}</span>
+      </button>
       <IconButton label="Open project file" onClick={importFlow}>
         <Upload size={15} />
       </IconButton>
@@ -375,6 +431,8 @@ function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
   }
   return (
     <>
+      <OverlapStackHUD />
+      <QuickStartBanner />
       <div className="scalebar">
         {bar.label}
         <div className="bar" style={{ width: bar.px }} />
@@ -388,6 +446,174 @@ function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
         </text>
       </svg>
     </>
+  );
+}
+
+const PLAN_LAYER_GROUPS: { id: string; label: string; color: string; types: string[] }[] = [
+  { id: 'plants', label: 'Plants & Trees', color: '#58b368', types: ['plant'] },
+  { id: 'items', label: 'Furniture & Lights', color: '#f59f00', types: ['item', 'stringLights', 'image3d'] },
+  { id: 'structures', label: 'Pergolas & Kitchens', color: '#d08c60', types: ['pergola', 'kitchen', 'custom'] },
+  { id: 'walls', label: 'Walls & Fences', color: '#9aa5b1', types: ['wall'] },
+  { id: 'decks', label: 'Decks & Stairs', color: '#b57b4c', types: ['deck', 'stairs'] },
+  { id: 'planters', label: 'Planters', color: '#8d6e63', types: ['planter'] },
+  { id: 'hardscape', label: 'Patios, Paths & Pools', color: '#4dabf7', types: ['hardscape'] },
+  { id: 'house', label: 'House', color: '#e5989b', types: ['house'] },
+  { id: 'site', label: 'Site, Terrain & Markup', color: '#94a3b8', types: ['propertyLine', 'terrainLine', 'terrainPoint', 'markup', 'label', 'measure', 'guide', 'section'] },
+];
+
+function PlanLayersButton() {
+  const [open, setOpen] = useState(false);
+  const hidden2d = useStore((s) => s.hidden2dTypes);
+  const objects = useStore((s) => s.project.objects);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const hiddenSet = new Set(hidden2d);
+  const hiddenGroupCount = PLAN_LAYER_GROUPS.filter((g) => g.types.every((t) => hiddenSet.has(t))).length;
+
+  const toggleGroup = (types: string[]) => {
+    const next = new Set(store.get().hidden2dTypes);
+    const allHidden = types.every((t) => next.has(t));
+    for (const t of types) {
+      if (allHidden) next.delete(t);
+      else next.add(t);
+    }
+    store.set({ hidden2dTypes: [...next], overlapStack: null });
+  };
+
+  const soloGroup = (types: string[]) => {
+    const allTypes = PLAN_LAYER_GROUPS.flatMap((g) => g.types);
+    const target = new Set(types);
+    const others = allTypes.filter((t) => !target.has(t));
+    const cur = new Set(store.get().hidden2dTypes);
+    const alreadySolo = others.every((t) => cur.has(t)) && types.every((t) => !cur.has(t));
+    store.set({ hidden2dTypes: alreadySolo ? [] : others, overlapStack: null });
+  };
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        className={cx('pane-pill', (open || hiddenGroupCount > 0) && 'active')}
+        onClick={() => setOpen((v) => !v)}
+        title="Show, hide, or solo layers in 2D plan (3D stays intact)"
+      >
+        <Layers size={12} />
+        <span>Layers{hiddenGroupCount > 0 ? ` (${hiddenGroupCount} off)` : ''}</span>
+      </button>
+      {open && (
+        <div className="layer-popover" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="layer-pop-head">
+            <span>2D Plan Layers</span>
+            {hidden2d.length > 0 && (
+              <button className="layer-reset" onClick={() => store.set({ hidden2dTypes: [] })}>
+                Show all
+              </button>
+            )}
+          </div>
+          <div className="layer-pop-sub">Hide overlapping layers in 2D while keeping them visible in 3D.</div>
+          {PLAN_LAYER_GROUPS.map((g) => {
+            const count = objects.filter((o) => g.types.includes(o.type) && !o.hidden).length;
+            const isHidden = g.types.every((t) => hiddenSet.has(t));
+            const allTypes = PLAN_LAYER_GROUPS.flatMap((x) => x.types);
+            const others = allTypes.filter((t) => !g.types.includes(t));
+            const isSolo = !isHidden && others.length > 0 && others.every((t) => hiddenSet.has(t));
+            return (
+              <div key={g.id} className={cx('layer-row', isHidden && 'off')}>
+                <button className="layer-vis" onClick={() => toggleGroup(g.types)} title={isHidden ? 'Show in 2D' : 'Hide in 2D'}>
+                  {isHidden ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+                <span className="layer-dot" style={{ background: g.color }} />
+                <span className="layer-name" onClick={() => toggleGroup(g.types)}>
+                  {g.label}
+                </span>
+                <span className="layer-count">{count}</span>
+                <button
+                  className={cx('layer-solo', isSolo && 'active')}
+                  onClick={() => soloGroup(g.types)}
+                  title={isSolo ? 'Exit solo' : 'Solo this layer in 2D'}
+                >
+                  Solo
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OverlapStackHUD() {
+  const stack = useStore((s) => s.overlapStack);
+  const selection = useStore((s) => s.selection);
+  const objects = useStore((s) => s.project.objects);
+  const [expanded, setExpanded] = useState(false);
+
+  if (!stack || stack.ids.length < 2) return null;
+  const validIds = stack.ids.filter((id) => objects.some((o) => o.id === id));
+  if (validIds.length < 2) return null;
+  const activeId = selection.length === 1 && validIds.includes(selection[0]) ? selection[0] : validIds[Math.min(stack.index, validIds.length - 1)];
+  const activeIdx = Math.max(0, validIds.indexOf(activeId));
+  const activeObj = getObj(activeId);
+  if (!activeObj) return null;
+
+  return (
+    <div className="overlap-hud" onPointerDown={(e) => e.stopPropagation()} onMouseLeave={() => store.set({ hover: null })}>
+      <div className="overlap-bar">
+        <Layers size={13} color="var(--accent-bright)" />
+        <button
+          className="overlap-title"
+          onClick={() => setExpanded((v) => !v)}
+          title="Click to pick any overlapping layer directly"
+        >
+          <span className="overlap-idx">
+            {activeIdx + 1}/{validIds.length}
+          </span>
+          <span className="overlap-name">{objectDisplayName(activeObj)}</span>
+        </button>
+        <button className="overlap-btn" onClick={() => tools.cycleOverlap(-1)} title="Previous overlapping layer (Shift+C)">
+          <ChevronUp size={14} />
+        </button>
+        <button className="overlap-btn" onClick={() => tools.cycleOverlap(1)} title="Next overlapping layer (Click again or C)">
+          <ChevronDown size={14} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="overlap-list">
+          {validIds.map((id, i) => {
+            const obj = getObj(id);
+            if (!obj) return null;
+            const isSel = id === activeId;
+            return (
+              <button
+                key={id}
+                className={cx('overlap-item', isSel && 'active')}
+                onMouseEnter={() => store.set({ hover: id })}
+                onClick={() => {
+                  select([id], false);
+                  store.set({ overlapStack: { ids: validIds, index: i, p: stack.p } });
+                }}
+              >
+                <span className="overlap-num">{i + 1}</span>
+                <span className="grow" style={{ textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {objectDisplayName(obj)}
+                </span>
+                {obj.locked && <Lock size={11} />}
+                <span className="overlap-type">{TYPE_LABELS[obj.type] ?? obj.type}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -471,11 +697,150 @@ const TOOL_HINTS: Record<string, React.ReactNode> = {
 
 function HintBar() {
   const tool = useStore((s) => s.tool);
+  const brush = useStore((s) => s.materialBrush);
+  const create = useStore((s) => s.create);
   useStore((s) => s.overlayTick);
   const hint = tools.overlay.hint;
+  const hasDraft = !!tools.overlay.draft && tools.overlay.draft.length >= 2;
   const h = TOOL_HINTS[tool];
+
+  if (brush) {
+    return (
+      <div className="hint-bar">
+        <span>Material brush active · Click any surface in 2D or 3D to paint · Hold Shift for coping/roof/cap</span>
+        <button className="hint-action" onClick={() => store.set({ materialBrush: null })}>
+          <Check size={12} /> Done
+        </button>
+      </div>
+    );
+  }
   if (tool === 'select' || (!h && !hint)) return null;
-  return <div className="hint-bar">{hint && tool === 'triangulate' ? hint : h}</div>;
+  const label = create ? (create.kind ? `${create.kind}` : TYPE_LABELS[create.type] ?? create.type) : tool.replace(/-/g, ' ');
+  return (
+    <div className="hint-bar">
+      <span className="hint-badge">{label}</span>
+      <span>{hint && tool === 'triangulate' ? hint : h}</span>
+      {hasDraft && (
+        <button className="hint-action primary" onClick={() => tools.finishCurrent()}>
+          <Check size={12} /> Finish
+        </button>
+      )}
+      <button className="hint-action" onClick={() => tools.cancelCurrent()}>
+        <X size={12} /> Cancel
+      </button>
+    </div>
+  );
+}
+
+function QuickLightingBar() {
+  const time = useStore((s) => s.project.env.time);
+  const quality = useStore((s) => s.config.quality);
+  const setTime = (t: number) => store.update((d) => void (d.env.time = t), { history: false });
+  const presets: { id: string; label: string; t: number; icon: React.ReactNode; active: boolean }[] = [
+    { id: 'morning', label: 'Morning', t: 8.5, icon: <Sunrise size={12} />, active: time >= 6 && time < 10.5 },
+    { id: 'day', label: 'Noon', t: 13.0, icon: <Sun size={12} />, active: time >= 10.5 && time < 16.5 },
+    { id: 'golden', label: 'Golden', t: 18.6, icon: <Sunset size={12} />, active: time >= 16.5 && time < 20.2 },
+    { id: 'night', label: 'Night', t: 21.5, icon: <Moon size={12} />, active: time >= 20.2 || time < 6 },
+  ];
+  const nextQuality = () => {
+    const order: ('low' | 'medium' | 'high' | 'ultra')[] = ['low', 'medium', 'high', 'ultra'];
+    const idx = (order.indexOf(quality) + 1) % order.length;
+    store.set((s) => ({ config: { ...s.config, quality: order[idx] } }));
+    store.toast(`3D Realism quality: ${order[idx].toUpperCase()}`, 'info');
+  };
+  return (
+    <div className="quick-3d-bar">
+      <div className="pane-seg" title="Quick lighting preset">
+        {presets.map((p) => (
+          <button key={p.id} className={cx(p.active && 'active')} onClick={() => setTime(p.t)} title={`${p.label} lighting`}>
+            {p.icon}
+          </button>
+        ))}
+      </div>
+      <button
+        className={cx('pane-pill', (quality === 'high' || quality === 'ultra') && 'active')}
+        onClick={nextQuality}
+        title="Click to cycle 3D graphics quality (High/Ultra enables 3D grass, AO & crisp shadows)"
+      >
+        {quality === 'ultra' ? 'Ultra' : quality === 'high' ? 'High' : quality === 'medium' ? 'Med' : 'Low'}
+      </button>
+    </div>
+  );
+}
+
+function SelectionActionBar() {
+  const selection = useStore((s) => s.selection);
+  const tool = useStore((s) => s.tool);
+  const brush = useStore((s) => s.materialBrush);
+  const stack = useStore((s) => s.overlapStack);
+  useStore((s) => s.project);
+  if (selection.length === 0 || tool !== 'select' || brush) return null;
+  const objs = selectedObjects();
+  if (!objs.length) return null;
+  const single = objs.length === 1 ? objs[0] : null;
+  const allLocked = objs.every((o) => o.locked);
+  const label = single ? objectDisplayName(single) : `${objs.length} objects`;
+
+  return (
+    <div className="sel-bar" onPointerDown={(e) => e.stopPropagation()}>
+      <span className="sel-bar-name">{label}</span>
+      <span className="sel-bar-sep" />
+      {stack && stack.ids.length > 1 && (
+        <button className="sel-bar-btn" onClick={() => tools.cycleOverlap(1)} title="Switch to next overlapping object (C)">
+          <Layers size={13} />
+          <span>Next layer</span>
+        </button>
+      )}
+      <button className="sel-bar-btn" disabled={allLocked} onClick={() => rotateSelection(90)} title="Rotate 90° (R for 15°)">
+        <RotateCw size={13} />
+      </button>
+      <button className="sel-bar-btn" onClick={duplicateSelection} title="Duplicate (Ctrl+D)">
+        <Copy size={13} />
+      </button>
+      <button className="sel-bar-btn" onClick={() => setLocked(selection, !allLocked)} title={allLocked ? 'Unlock' : 'Lock'}>
+        {allLocked ? <Unlock size={13} /> : <Lock size={13} />}
+      </button>
+      <button className="sel-bar-btn" onClick={() => setHidden(selection, true)} title="Hide (H)">
+        <EyeOff size={13} />
+      </button>
+      <button className="sel-bar-btn danger" disabled={allLocked} onClick={deleteSelection} title="Delete (Del)">
+        <Trash2 size={13} />
+      </button>
+    </div>
+  );
+}
+
+function QuickStartBanner() {
+  const count = useStore((s) => s.project.objects.length);
+  const tool = useStore((s) => s.tool);
+  const [dismissed, setDismissed] = useState(false);
+  if (count > 0 || tool !== 'select' || dismissed) return null;
+  return (
+    <div className="quickstart-banner" onPointerDown={(e) => e.stopPropagation()}>
+      <span className="qs-label">Quick start:</span>
+      <button className="qs-btn" onClick={() => startDrawing('rect', { type: 'house', closed: true })}>
+        <HomeIcon size={12} /> Draw House
+      </button>
+      <button className="qs-btn" onClick={() => startDrawing('rect', { type: 'hardscape', kind: 'patio', closed: true })}>
+        <LayoutGrid size={12} /> Draw Patio
+      </button>
+      <button className="qs-btn" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+        <Camera size={12} /> Capture Address
+      </button>
+      <button
+        className="qs-btn primary"
+        onClick={() => {
+          store.loadProject(buildDemoProject());
+          store.toast('Loaded Demo Backyard', 'success');
+        }}
+      >
+        <Sparkles size={12} /> Load Demo Backyard
+      </button>
+      <button className="qs-close" onClick={() => setDismissed(true)} title="Dismiss">
+        <X size={12} />
+      </button>
+    </div>
+  );
 }
 
 function StatusBar() {

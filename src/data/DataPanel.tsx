@@ -1,14 +1,15 @@
 // Smart Data panel: automatic quantities, selected data, and estimate.
 import { useMemo, useState } from 'react';
-import { Download, AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { Download, AlertTriangle, Plus, Trash2, FileText, Mail } from 'lucide-react';
 import { store, useStore, select, selectedObjects } from '../app/store';
 import { uid } from '../lib/random';
 import { computeSmartData, computeEstimate, DEFAULT_PRICES } from './smartData';
 import type { DataCategory, DataValue } from './types';
-import { Section, Segmented, Button, Swatch } from '../ui/kit';
+import { Section, Segmented, Select, Button, Swatch } from '../ui/kit';
 import { fmtArea, fmtLen, fmtVolume, fmtMoney, getUnits } from '../lib/units';
 import { downloadBlob, safeName } from '../app/persistence';
 import { getMaterialDef } from '../materials/catalog';
+import { CRM_EXPORT_PLATFORMS, exportProjectForPlatform, launchEmailProposal, type CrmExportPlatform } from '../crm/exports';
 
 export function fmtValue(v: DataValue | undefined): string {
   if (!v) return '';
@@ -88,6 +89,7 @@ export function DataPanel() {
   const project = useStore((s) => s.project);
   const sel = useStore((s) => s.selection);
   const [tab, setTab] = useState<'auto' | 'selected' | 'estimate'>('auto');
+  const [crmPlatform, setCrmPlatform] = useState<CrmExportPlatform>('jobber');
   useStore((s) => s.config.units);
   const data = useMemo(() => computeSmartData(project, store.site()), [project, getUnits()]);
   const selData = useMemo(() => (sel.length ? computeSmartData(project, store.site(), selectedObjects()) : null), [project, sel]);
@@ -244,25 +246,59 @@ export function DataPanel() {
           </div>
         </Section>
       )}
-      <div style={{ padding: '6px 14px 16px' }} className="btn-row">
-        <Button
-          small
-          icon={<Download size={14} />}
-          onClick={() => downloadBlob(new Blob([categoriesToCSV(data.categories)], { type: 'text/csv' }), `${safeName(project.name)}-quantities.csv`)}
-        >
-          Quantities CSV
-        </Button>
-        <Button
-          small
-          icon={<Download size={14} />}
-          onClick={() => {
-            const rows = ['Item,Qty,Unit,Unit price,Total', ...est.map((l) => `"${l.label}",${l.qty},${l.unit},${l.unitPrice},${l.total.toFixed(2)}`), `Total,,,,${total.toFixed(2)}`];
-            downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), `${safeName(project.name)}-estimate.csv`);
-          }}
-        >
-          Estimate CSV
-        </Button>
-      </div>
+      <Section title="Client Proposal & CRM Handoff">
+        <div className="btn-row">
+          <Button
+            small
+            variant="primary"
+            className="grow"
+            icon={<FileText size={14} />}
+            onClick={() => store.set({ dialog: { kind: 'proposal' } })}
+          >
+            Branded Proposal PDF…
+          </Button>
+          <Button
+            small
+            icon={<Mail size={14} />}
+            onClick={() => launchEmailProposal(project, store.site())}
+          >
+            Email Proposal
+          </Button>
+        </div>
+        <div className="crm-export-inline">
+          <Select<CrmExportPlatform>
+            value={crmPlatform}
+            onChange={setCrmPlatform}
+            options={CRM_EXPORT_PLATFORMS.map((p) => ({ value: p.id, label: p.label }))}
+          />
+          <Button
+            small
+            icon={<Download size={13} />}
+            onClick={() => exportProjectForPlatform(project, store.site(), crmPlatform)}
+          >
+            Export for CRM
+          </Button>
+        </div>
+        <div className="btn-row">
+          <Button
+            small
+            icon={<Download size={13} />}
+            onClick={() => downloadBlob(new Blob([categoriesToCSV(data.categories)], { type: 'text/csv' }), `${safeName(project.name)}-quantities.csv`)}
+          >
+            Quantities CSV
+          </Button>
+          <Button
+            small
+            icon={<Download size={13} />}
+            onClick={() => {
+              const rows = ['Item,Qty,Unit,Unit price,Total', ...est.map((l) => `"${l.label}",${l.qty},${l.unit},${l.unitPrice},${l.total.toFixed(2)}`), `Total,,,,${total.toFixed(2)}`];
+              downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), `${safeName(project.name)}-estimate.csv`);
+            }}
+          >
+            Raw Estimate CSV
+          </Button>
+        </div>
+      </Section>
     </div>
   );
 }

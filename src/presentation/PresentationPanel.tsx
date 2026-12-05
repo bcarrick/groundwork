@@ -1,6 +1,7 @@
 // Presentation stage panel: photo mode, video storyboard, presentation mode, AR/VR.
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Plus, Play, Square, Film, Music, Download, X, Pin, Glasses, Smartphone, Box, Presentation, Compass, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { Camera, Plus, Play, Square, Film, Music, Download, X, Pin, Glasses, Smartphone, Box, Presentation, Compass, Image as ImageIcon, Trash2, FileText, Mail } from 'lucide-react';
+import { launchEmailProposal } from '../crm/exports';
 import { store, useStore } from '../app/store';
 import { viewport } from '../three/Viewport3D';
 import { uid } from '../lib/random';
@@ -543,6 +544,19 @@ function PresentMode() {
   }, []);
   return (
     <>
+      <Section title="Client Proposal">
+        <div className="panel-sub" style={{ padding: 0 }}>
+          Bundle your company logo, hero 3D renders, 2D color plan, illustrated plant schedule, estimate, terms &amp; signature line into one PDF.
+        </div>
+        <div className="btn-row">
+          <Button small variant="primary" icon={<FileText size={14} />} onClick={() => store.set({ dialog: { kind: 'proposal' } })}>
+            Branded Proposal PDF…
+          </Button>
+          <Button small icon={<Mail size={14} />} onClick={() => launchEmailProposal(store.get().project, store.site())}>
+            Email Proposal
+          </Button>
+        </div>
+      </Section>
       <Section title="Presentation mode">
         <div className="panel-sub" style={{ padding: 0 }}>
           Full screen, interactive tour for the client. Number keys jump to saved locations; walk and fly with the keyboard; change the time of day live.

@@ -5,6 +5,7 @@ import { tools } from './tools';
 import { uid } from '../lib/random';
 import { translateObject, rotateObject, mirrorObject, objectCenter, selectionBounds, objectBounds } from '../model/transform';
 import { saveProject, exportProjectFile, importProjectFile } from './persistence';
+import { destroyWindowNative } from './desktop';
 import { newProject } from '../model/defaults';
 import { isTyping } from '../plan/PlanCanvas';
 import { invalidateSnapCache } from './hittest';
@@ -60,7 +61,16 @@ export function deleteSelection() {
     tools.deleteVertex(s.selection[0], s.sub.vertex);
     return;
   }
+  const removable = selectedObjects().filter((o) => !o.locked);
+  if (!removable.length) {
+    if (s.selection.length) store.toast('Selected object is locked — unlock it first', 'error');
+    return;
+  }
   deleteObjects(s.selection);
+  store.toast(
+    removable.length === 1 ? 'Deleted object · Ctrl+Z to undo' : `Deleted ${removable.length} objects · Ctrl+Z to undo`,
+    'info',
+  );
 }
 
 export function rotateSelection(deg: number) {
@@ -182,18 +192,50 @@ export function selectMatching() {
   select(s.project.objects.filter((o) => key(o) === k).map((o) => o.id));
 }
 
+export type UnsavedActionKind = 'close-app' | 'go-home' | 'new-project' | 'open-file';
+
+let allowCloseWithoutPrompt = false;
+export function isCloseBypassed(): boolean {
+  return allowCloseWithoutPrompt;
+}
+
+export function forceCloseApp() {
+  allowCloseWithoutPrompt = true;
+  void destroyWindowNative();
+}
+
+/** Runs `proceed` immediately when clean, or opens the Save / Don't Save / Cancel dialog when unsaved. */
+export function guardUnsaved(kind: UnsavedActionKind, proceed: () => void | Promise<void>) {
+  const s = store.get();
+  if (s.screen === 'editor' && s.dirty) {
+    store.set({ dialog: { kind: 'unsaved-changes', data: { action: kind, proceed } } });
+    return;
+  }
+  void proceed();
+}
+
+export function goHomeFlow() {
+  guardUnsaved('go-home', () => {
+    store.set({ screen: 'home', selection: [], sub: null, tool: 'select', create: null, placing: null, materialBrush: null, walk: null });
+  });
+}
+
 // ------------------------------------------------------------------ project commands
-export async function saveNow() {
+export async function saveNow(): Promise<boolean> {
   try {
     await saveProject();
     store.toast('Project saved', 'success');
+    return true;
   } catch (e) {
     store.toast('Save failed: ' + (e as Error).message, 'error');
+    return false;
   }
 }
 
 export function newProjectFlow() {
-  store.set({ dialog: { kind: 'new-project' } });
+  guardUnsaved('new-project', () => {
+    store.set({ dialog: { kind: 'new-project' } });
+  });
 }
 
 export function startNewProject(name: string, widthFt: number, depthFt: number, units: 'imperial' | 'metric') {
@@ -208,11 +250,13 @@ export function startNewProject(name: string, widthFt: number, depthFt: number, 
 }
 
 export async function importFlow() {
-  const p = await importProjectFile();
-  if (p) {
-    store.loadProject(p);
-    store.toast('Project imported', 'success');
-  }
+  guardUnsaved('open-file', async () => {
+    const p = await importProjectFile();
+    if (p) {
+      store.loadProject(p);
+      store.toast('Project imported', 'success');
+    }
+  });
 }
 
 export function exportFlow() {
@@ -263,7 +307,7 @@ export function installShortcuts() {
       newProjectFlow();
     } else if (mod && k === 'o') {
       ev.preventDefault();
-      store.set({ screen: 'home' });
+      goHomeFlow();
     } else if (mod && k === 'w') {
       ev.preventDefault();
       store.set({ view: '3d', walk: s.walk === 'walk' ? null : 'walk' });
@@ -287,6 +331,9 @@ export function installShortcuts() {
     else if (k === 'g' && !mod) store.set({ snaps: { ...s.snaps, grid: !s.snaps.grid } });
     else if (k === 'f' && !mod) window.dispatchEvent(new CustomEvent('gw-fit'));
     else if (k === 'm' && !mod) store.set({ tool: 'measure', create: null });
+    else if (k === 'c' && !mod) {
+      if (tools.cycleOverlap(ev.shiftKey ? -1 : 1)) ev.preventDefault();
+    }
     else if (k.startsWith('arrow') && s.selection.length) {
       ev.preventDefault();
       const step = ev.shiftKey ? tools.gridSize() * 10 : ev.altKey ? 0.0254 : tools.gridSize();

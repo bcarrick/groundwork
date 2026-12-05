@@ -26,8 +26,18 @@ export function isSkeletonReady() {
   return skeletonReady;
 }
 
-/** Shared glass materials (the scene toggles their emissive at night). */
-export const windowGlass = new THREE.MeshStandardMaterial({ color: '#2a3a48', roughness: 0.05, metalness: 0.6, emissive: new THREE.Color('#000000') });
+/** Shared reflective architectural glass material (strong Fresnel sky reflections by day, warm interior glow at dusk/night). */
+export const windowGlass = new THREE.MeshPhysicalMaterial({
+  color: '#1b2b38',
+  roughness: 0.04,
+  metalness: 0.14,
+  ior: 1.5,
+  reflectivity: 0.96,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.03,
+  envMapIntensity: 2.35,
+  emissive: new THREE.Color('#000000'),
+});
 windowGlass.userData.windowGlass = true;
 const doorGlass = windowGlass;
 
@@ -110,32 +120,43 @@ function addOpeningGeometry(multi: Multi, e: EdgeInfo, op: Opening, floor: numbe
   const cIn = { x: center.x - e.out.x * recess, y: center.y - e.out.y * recess };
   const along = (p: Vec2, d: number) => ({ x: p.x + e.dir.x * d, y: p.y + e.dir.y * d });
   if (op.kind === 'opening') return;
-  // trim casing on the outside face
-  const cOut = { x: center.x + e.out.x * 0.01, y: center.y + e.out.y * 0.01 };
-  const casing = 0.09;
-  const trim = multi.geo(colorMat(trimColor, 0.55), 'trim-' + trimColor);
-  box(trim, along(cOut, -w / 2 - casing / 2).x, along(cOut, -w / 2 - casing / 2).y, z0 - (op.sill > 0 ? 0.05 : 0), z1 + casing, casing, 0.03, rot);
-  box(trim, along(cOut, w / 2 + casing / 2).x, along(cOut, w / 2 + casing / 2).y, z0 - (op.sill > 0 ? 0.05 : 0), z1 + casing, casing, 0.03, rot);
-  box(trim, cOut.x, cOut.y, z1, z1 + casing, w + casing * 2, 0.035, rot);
-  if (op.sill > 0) box(trim, cOut.x + e.out.x * 0.02, cOut.y + e.out.y * 0.02, z0 - 0.05, z0, w + casing * 2 + 0.04, 0.08, rot);
-  const glass = multi.geo(op.kind === 'door' ? colorMat(op.color ?? '#7a2e22', 0.55) : doorGlass, op.kind === 'door' ? 'door-' + (op.color ?? '') : 'glass');
+  // trim casing + header crown molding on the outside face
+  const cOut = { x: center.x + e.out.x * 0.014, y: center.y + e.out.y * 0.014 };
+  const casing = 0.095;
+  const trim = multi.geo(colorMat(trimColor, 0.52), 'trim-' + trimColor);
+  box(trim, along(cOut, -w / 2 - casing / 2).x, along(cOut, -w / 2 - casing / 2).y, z0 - (op.sill > 0 ? 0.055 : 0), z1 + casing, casing, 0.036, rot);
+  box(trim, along(cOut, w / 2 + casing / 2).x, along(cOut, w / 2 + casing / 2).y, z0 - (op.sill > 0 ? 0.055 : 0), z1 + casing, casing, 0.036, rot);
+  box(trim, cOut.x, cOut.y, z1, z1 + casing, w + casing * 2, 0.042, rot);
+  // subtle architectural crown cap over header
+  box(trim, cOut.x + e.out.x * 0.015, cOut.y + e.out.y * 0.015, z1 + casing, z1 + casing + 0.032, w + casing * 2 + 0.07, 0.065, rot);
+  if (op.sill > 0) {
+    box(trim, cOut.x + e.out.x * 0.025, cOut.y + e.out.y * 0.025, z0 - 0.055, z0, w + casing * 2 + 0.06, 0.095, rot);
+    // under-sill apron molding
+    box(trim, cOut.x + e.out.x * 0.008, cOut.y + e.out.y * 0.008, z0 - 0.11, z0 - 0.055, w + casing * 2 - 0.02, 0.028, rot);
+  }
+  const glass = multi.geo(op.kind === 'door' ? colorMat(op.color ?? '#7a2e22', 0.5) : doorGlass, op.kind === 'door' ? 'door-' + (op.color ?? '') : 'glass');
   if (op.kind === 'door') {
-    box(glass, cIn.x, cIn.y, z0, z1, w - 0.04, 0.05, rot);
-    // panels
-    const pg = multi.geo(colorMat(shade(op.color ?? '#7a2e22', 0.85), 0.6), 'doorpanel-' + (op.color ?? ''));
+    box(glass, cIn.x, cIn.y, z0, z1, w - 0.04, 0.055, rot);
+    // architectural metal/stone threshold sill
+    const sillMat = multi.geo(colorMat('#767b80', 0.45, 0.35), 'threshold');
+    box(sillMat, cOut.x + e.out.x * 0.02, cOut.y + e.out.y * 0.02, z0 - 0.01, z0 + 0.022, w + 0.04, 0.12, rot);
+    // lower raised panels + upper glass lite
+    const pg = multi.geo(colorMat(shade(op.color ?? '#7a2e22', 0.82), 0.58), 'doorpanel-' + (op.color ?? ''));
     for (const [fu, fv] of [
-      [-0.22, 0.25],
-      [0.22, 0.25],
-      [-0.22, 0.68],
-      [0.22, 0.68],
+      [-0.22, 0.24],
+      [0.22, 0.24],
     ]) {
       const p = along(cIn, fu * w);
-      box(pg, p.x + e.out.x * 0.03, p.y + e.out.y * 0.03, z0 + op.height * fv - op.height * 0.17, z0 + op.height * fv + op.height * 0.17, w * 0.32, 0.01, rot);
+      box(pg, p.x + e.out.x * 0.03, p.y + e.out.y * 0.03, z0 + op.height * fv - op.height * 0.16, z0 + op.height * fv + op.height * 0.16, w * 0.32, 0.014, rot);
     }
-    // knob
-    const knob = multi.geo(colorMat('#c9a227', 0.3, 0.9), 'knob');
-    const kp = along(cIn, w * 0.38);
-    box(knob, kp.x + e.out.x * 0.04, kp.y + e.out.y * 0.04, z0 + 0.95, z0 + 1.0, 0.05, 0.05, rot);
+    const lite = multi.geo(doorGlass, 'glass');
+    box(lite, cIn.x + e.out.x * 0.03, cIn.y + e.out.y * 0.03, z0 + op.height * 0.54, z0 + op.height * 0.88, w * 0.62, 0.012, rot);
+    box(frame, cIn.x + e.out.x * 0.035, cIn.y + e.out.y * 0.035, z0 + op.height * 0.70, z0 + op.height * 0.72, w * 0.64, 0.018, rot);
+    // brass handle & escutcheon plate
+    const knob = multi.geo(colorMat('#cfa63a', 0.25, 0.9), 'knob');
+    const kp = along(cIn, w * 0.37);
+    box(knob, kp.x + e.out.x * 0.036, kp.y + e.out.y * 0.036, z0 + 0.88, z0 + 1.07, 0.045, 0.016, rot);
+    box(knob, kp.x + e.out.x * 0.055, kp.y + e.out.y * 0.055, z0 + 0.94, z0 + 0.99, 0.05, 0.05, rot);
     return;
   }
   if (op.kind === 'garage') {
@@ -173,10 +194,17 @@ function addOpeningGeometry(multi: Multi, e: EdgeInfo, op: Opening, floor: numbe
     box(frame, cIn.x, cIn.y, z - mw / 2, z + mw / 2, w, 0.06, rot);
   }
   if (op.shutters && op.sill > 0) {
-    const sh = multi.geo(colorMat('#2f3b30', 0.7), 'shutter');
+    const sh = multi.geo(colorMat('#2b382f', 0.68), 'shutter');
+    const shInner = multi.geo(colorMat('#202b24', 0.78), 'shutter-louver');
     for (const s of [-1, 1]) {
-      const p = along(cOut, s * (w / 2 + casing + 0.22));
-      box(sh, p.x + e.out.x * 0.02, p.y + e.out.y * 0.02, z0, z1, 0.4, 0.03, rot);
+      const p = along(cOut, s * (w / 2 + casing + 0.23));
+      const sx = p.x + e.out.x * 0.02;
+      const sy = p.y + e.out.y * 0.02;
+      // outer shutter frame
+      box(sh, sx, sy, z0, z1, 0.42, 0.032, rot);
+      // recessed dark louver panel + horizontal rails
+      box(shInner, sx + e.out.x * 0.012, sy + e.out.y * 0.012, z0 + 0.08, z1 - 0.08, 0.32, 0.016, rot);
+      box(sh, sx + e.out.x * 0.018, sy + e.out.y * 0.018, (z0 + z1) / 2 - 0.03, (z0 + z1) / 2 + 0.03, 0.42, 0.02, rot);
     }
   }
 }
@@ -292,20 +320,30 @@ export function buildHouse(orig: HouseObj, site: SiteModel): THREE.Group {
   const wuv = uvScale(wallRef);
   const trimColor = materials.colorOf(o.trim.id);
 
-  // foundation
+  // foundation + subtle architectural water-table ledge
   const fg = multi.mat(o.foundation);
-  const fRing = offsetShape(ring, [], 0.03)[0]?.outer ?? ring;
+  const fRing = offsetShape(ring, [], 0.035)[0]?.outer ?? ring;
   sideBand(fg, fRing, floor, (x, y) => site.terrain.heightAt(x, y) - 0.25, o.foundation);
   topFace(fg, fRing, [], floor, o.foundation);
+  const ledgeRing = offsetShape(ring, [], 0.055)[0]?.outer ?? fRing;
+  const ledgeG = multi.geo(colorMat(shade(trimColor, 0.92), 0.75), 'water-table');
+  sideBand(ledgeG, ledgeRing, floor + 0.02, floor - 0.045, o.trim);
+  topFace(ledgeG, ledgeRing, [], floor + 0.02, o.trim);
 
   if (!o.roofOnly) {
     const wg = multi.mat(wallRef);
     const edges = edgesOf(o);
+    const cornerTrim = multi.geo(colorMat(trimColor, 0.55), 'corner-trim-' + trimColor);
     edges.forEach((e, i) => {
       if (e.straight) {
         const ops = o.openings.filter((op) => op.edge === i);
         wallSegmentWithOpenings(wg, e, floor, wallTop, o.wallThickness, ops, wuv);
         for (const op of ops) addOpeningGeometry(multi, e, op, floor, o.wallThickness, trimColor);
+        // Architectural vertical corner trim board at exterior corners
+        const prev = edges[(i - 1 + edges.length) % edges.length];
+        if (prev.straight && Math.abs(e.dir.x * prev.dir.x + e.dir.y * prev.dir.y) < 0.85) {
+          box(cornerTrim, e.a.x + (e.out.x + prev.out.x) * 0.012, e.a.y + (e.out.y + prev.out.y) * 0.012, floor, wallTop, 0.13, 0.13, Math.atan2(e.dir.y, e.dir.x));
+        }
       } else {
         const pts = tessellate([e.a, e.b].map((p, k) => (k === 0 ? { ...p, b: e.a.b } : p)), false);
         for (let k = 0; k < pts.length - 1; k++) {
@@ -428,8 +466,42 @@ export function buildHouse(orig: HouseObj, site: SiteModel): THREE.Group {
         }
         for (let i = 0; i < tri2.idx.length; i += 3) rg.tri(base + tri2.idx[i], base + tri2.idx[i + 1], base + tri2.idx[i + 2]);
       }
-      // ridge caps are implied; fascia + soffit
+      // Architectural roof ridge & hip cap flashing along raised roof seams
+      const capMat = multi.geo(colorMat(shade(materials.colorOf(roofRef.id), 0.78), 0.72), 'roof-ridge');
+      const seenEdge = new Set<string>();
+      for (const f of faces) {
+        if (f.vertical) continue;
+        for (let i = 0; i < f.pts.length; i++) {
+          const pa = f.pts[i],
+            pb = f.pts[(i + 1) % f.pts.length];
+          if (pa.z < eaveZ + 0.08 && pb.z < eaveZ + 0.08) continue;
+          const ka = `${Math.round(pa.x * 20)},${Math.round(pa.y * 20)},${Math.round(pa.z * 20)}`;
+          const kb = `${Math.round(pb.x * 20)},${Math.round(pb.y * 20)},${Math.round(pb.z * 20)}`;
+          const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+          if (seenEdge.has(ek)) continue;
+          seenEdge.add(ek);
+          beam(capMat, pa.x, pa.y, pa.z + 0.035, pb.x, pb.y, pb.z + 0.035, 0.16, 0.075);
+        }
+      }
+      // fascia, soffit, and rain gutters + corner downspouts
       sideBand(fasc, eaveRing, eaveZ + 0.01, eaveZ - r.fascia, fasciaRef);
+      const gutterG = multi.geo(colorMat(shade(trimColor, 0.88), 0.35, 0.45), 'gutter');
+      const gutterRing = offsetShape(eaveRing, [], 0.055)[0]?.outer ?? eaveRing;
+      sideBand(gutterG, gutterRing, eaveZ - 0.02, eaveZ - Math.min(0.13, r.fascia * 0.75), o.trim);
+      // subtle corner downspouts on exterior corners
+      if (!o.roofOnly && ring.length >= 4) {
+        for (let ci = 0; ci < ring.length; ci += Math.max(2, Math.floor(ring.length / 4))) {
+          const cp = ring[ci];
+          const gH = site.terrain.heightAt(cp.x, cp.y);
+          const ep = eaveRing[Math.min(ci, eaveRing.length - 1)];
+          const dx = ep.x - cp.x,
+            dy = ep.y - cp.y;
+          const dL = Math.hypot(dx, dy) || 1;
+          const px = cp.x + (dx / dL) * 0.055;
+          const py = cp.y + (dy / dL) * 0.055;
+          box(gutterG, px, py, gH + 0.05, eaveZ - 0.08, 0.065, 0.065, 0);
+        }
+      }
       const soffit = multi.geo(colorMat('#f1ede4', 0.85), 'soffit');
       const sTri = triangulateFlat(eaveRing, [ring.slice().reverse()]);
       const sb = soffit.count;

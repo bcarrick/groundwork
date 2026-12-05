@@ -2,7 +2,9 @@
 import type { AnyObject, PathPoint, Vec2, StageId } from '../model/types';
 import { closestOnSegment, distToPolyline, pathArea, pointInPolygon, segMid, tessellate, segCount, segAt, dist } from '../geom/path';
 import { isClosedShape, pointRadius, hasPath } from '../model/transform';
-import { stageOf } from '../model/defaults';
+import { stageOf, TYPE_LABELS } from '../model/defaults';
+import { getPlantDef } from '../plants/catalog';
+import { getItemDef } from '../items/catalog';
 import { kitchenFootprint } from '../model/site';
 
 function layerRank(o: AnyObject): number {
@@ -109,9 +111,25 @@ export function hitObject(o: AnyObject, p: Vec2, tol: number): number | null {
   return null;
 }
 
-/** Hit test all objects; objects of the current stage win ties. */
-export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string | null {
-  let best: { id: string; score: number } | null = null;
+/** Human-readable name for an object in layer lists, tooltips, and context menus. */
+export function objectDisplayName(o: AnyObject): string {
+  if (o.name && o.name.trim()) return o.name.trim();
+  if (o.type === 'plant') return getPlantDef(o.species)?.common ?? 'Plant';
+  if (o.type === 'item') return getItemDef(o.item)?.name ?? 'Object';
+  if (o.type === 'hardscape') {
+    const k = o.kind.charAt(0).toUpperCase() + o.kind.slice(1);
+    return k;
+  }
+  if (o.type === 'wall') {
+    const k = o.kind.charAt(0).toUpperCase() + o.kind.slice(1);
+    return k === 'Retaining' ? 'Retaining Wall' : k;
+  }
+  return TYPE_LABELS[o.type] ?? o.type;
+}
+
+/** Return ALL visible objects under point `p`, ordered from top layer to bottom layer. */
+export function hitTestAll(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string[] {
+  const hits: { id: string; score: number }[] = [];
   const hidden = new Set(hiddenTypes);
   for (const o of objects) {
     if (o.hidden || hidden.has(o.type)) continue;
@@ -119,9 +137,15 @@ export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: Stage
     if (s === null) continue;
     const stageBonus = stageOf(o.type) === stage ? -10 : 0;
     const score = layerRank(o) + s + stageBonus;
-    if (!best || score < best.score) best = { id: o.id, score };
+    hits.push({ id: o.id, score });
   }
-  return best?.id ?? null;
+  hits.sort((a, b) => a.score - b.score);
+  return hits.map((h) => h.id);
+}
+
+/** Hit test all objects; objects of the current stage win ties. */
+export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string | null {
+  return hitTestAll(objects, p, tol, stage, hiddenTypes)[0] ?? null;
 }
 
 export function objectsInRect(objects: AnyObject[], a: Vec2, b: Vec2, stage: StageId): string[] {

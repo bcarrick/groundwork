@@ -8,6 +8,7 @@ import { boolean, clipPolylines, offsetShape, type ExPoly, exRings } from '../..
 import { colorMat, materials, uvScale } from '../materials';
 import { tessellate, tessellateWithSeg, boundsOf, pathCentroid } from '../../geom/path';
 import { buildRailing } from './fence';
+import { createWaterMaterial, createCausticsMaterial, createWaterfallMaterial } from '../effects';
 
 const DENSE = 0.6;
 
@@ -181,20 +182,23 @@ function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
     for (const h of e.holes) sideBand(linerG, h, rimAt, floorAt, linerRef, true, true);
   }
 
-  // Translucent reflective water surface
+  // Animated translucent reflective water surface (procedural ripples, Fresnel sky reflection, sun sparkle)
   const waterY: HeightFn = (x, y) => rimAt(x, y) - waterDrop;
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(wf.waterColor ?? (wf.kind === 'pond' || wf.kind === 'stream' ? '#2c6b68' : '#2a9fd6')),
-    roughness: 0.06,
-    metalness: 0.05,
-    transmission: 0.35,
-    transparent: true,
-    opacity: 0.78,
-    side: THREE.DoubleSide,
-  });
+  const waterHex = wf.waterColor ?? (wf.kind === 'pond' || wf.kind === 'stream' ? '#246664' : '#1f9ad4');
+  const waterMat = createWaterMaterial(waterHex, wf.kind);
   const waterG = multi.geo(waterMat, 'water-surface');
   for (const e of basin) {
     topFace(waterG, e.outer, e.holes, waterY, linerRef, follow ? DENSE : 0);
+  }
+
+  // Animated shimmering underwater caustics on pool/spa/pond floor
+  if (wf.kind !== 'stream') {
+    const causticsMat = createCausticsMaterial(wf.lightColor ?? waterHex);
+    const causticsG = multi.geo(causticsMat, 'water-caustics');
+    const causticsY: HeightFn = (x, y) => floorAt(x, y) + 0.012;
+    for (const e of basin) {
+      topFace(causticsG, e.outer, e.holes, causticsY, linerRef, follow ? DENSE : 0);
+    }
   }
 
   // Built-in entry stairs along stairsEdge
@@ -254,21 +258,15 @@ function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
       const midY = (a.y + b.y) / 2;
       const rH = rimAt(midX, midY);
       const fallH = Math.max(0.25, rH - t.heightAt(midX + ox * 0.4, midY + oy * 0.4));
-      const sheetMat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#bcecff'),
-        roughness: 0.08,
-        transparent: true,
-        opacity: 0.65,
-        side: THREE.DoubleSide,
-      });
+      const sheetMat = createWaterfallMaterial();
       const sg = multi.geo(sheetMat, 'spillover');
       const lipOut = (o.coping.enabled ? o.coping.width + o.coping.lip : 0.15) + 0.05;
       const p0 = { x: midX - (ux * weirW) / 2 + ox * lipOut, y: midY - (uy * weirW) / 2 + oy * lipOut };
       const p1 = { x: midX + (ux * weirW) / 2 + ox * lipOut, y: midY + (uy * weirW) / 2 + oy * lipOut };
-      const i0 = sg.vert(p0.x, rH - waterDrop + 0.02, p0.y);
-      const i1 = sg.vert(p1.x, rH - waterDrop + 0.02, p1.y);
-      const i2 = sg.vert(p1.x + ox * 0.14, rH - fallH, p1.y + oy * 0.14);
-      const i3 = sg.vert(p0.x + ox * 0.14, rH - fallH, p0.y + oy * 0.14);
+      const i0 = sg.vert(p0.x, rH - waterDrop + 0.02, p0.y, 0, 1);
+      const i1 = sg.vert(p1.x, rH - waterDrop + 0.02, p1.y, 1, 1);
+      const i2 = sg.vert(p1.x + ox * 0.14, rH - fallH, p1.y + oy * 0.14, 1, 0);
+      const i3 = sg.vert(p0.x + ox * 0.14, rH - fallH, p0.y + oy * 0.14, 0, 0);
       sg.quad(i0, i1, i2, i3);
     }
   }
@@ -276,11 +274,13 @@ function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
   const group = multi.toGroup('hardscape');
 
   // Underwater lights / spa jets
+  const underwaterLights: { pos: THREE.Vector3; color: string }[] = [];
   if ((wf.lighting || wf.jets) && ring.length >= 3) {
+    const lightColor = wf.lightColor ?? '#5ee0ff';
     const lightMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(wf.lightColor ?? '#7be3ff'),
-      emissive: new THREE.Color(wf.lightColor ?? '#7be3ff'),
-      emissiveIntensity: 1.6,
+      color: new THREE.Color(lightColor),
+      emissive: new THREE.Color(lightColor),
+      emissiveIntensity: 2.0,
       roughness: 0.2,
     });
     const jetMat = colorMat('#c8cfd6', 0.35, 0.7);
@@ -292,9 +292,12 @@ function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
       const my = (a.y + b.y) / 2;
       const rH = rimAt(mx, my);
       if (wf.lighting) {
+        const ly = rH - Math.min(depth * 0.5, 0.55);
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), lightMat);
-        lamp.position.set(mx, rH - Math.min(depth * 0.5, 0.55), -my);
+        lamp.position.set(mx, ly, -my);
+        lamp.userData.glow = true;
         group.add(lamp);
+        underwaterLights.push({ pos: new THREE.Vector3(mx, ly + 0.18, -my), color: lightColor });
       }
       if (wf.jets) {
         const jet = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), jetMat);
@@ -303,6 +306,7 @@ function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
       }
     }
   }
+  if (underwaterLights.length) group.userData.underwaterLights = underwaterLights;
 
   return group;
 }

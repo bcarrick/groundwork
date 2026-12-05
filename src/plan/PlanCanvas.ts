@@ -25,7 +25,7 @@ export class PlanCanvas {
   private pinch: { d: number; zoom: number } | null = null;
   private spaceDown = false;
   private ro: ResizeObserver;
-  onContextMenu: ((x: number, y: number, id: string | null, p: { x: number; y: number }) => void) | null = null;
+  onContextMenu: ((x: number, y: number, id: string | null, p: { x: number; y: number }, hits?: string[]) => void) | null = null;
   private lastClick = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -195,10 +195,11 @@ export class PlanCanvas {
       if (right) {
         const e = this.ptr(ev);
         const s = store.get();
-        import('../app/hittest').then(({ hitTest }) => {
-          const id = hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
+        import('../app/hittest').then(({ hitTestAll }) => {
+          const hits = hitTestAll(s.project.objects, e.p, e.tol, s.stage, [...s.hiddenTypes, ...s.hidden2dTypes]);
+          const id = hits[0] ?? null;
           const r = this.canvas.getBoundingClientRect();
-          this.onContextMenu?.(ev.clientX - r.left, ev.clientY - r.top, id, e.p);
+          this.onContextMenu?.(ev.clientX - r.left, ev.clientY - r.top, id, e.p, hits);
         });
       }
       return;
@@ -280,7 +281,7 @@ export class PlanCanvas {
         hover: s.hover,
         showSite: true,
         showBackground: true,
-        hiddenTypes: new Set(s.hiddenTypes),
+        hiddenTypes: new Set([...s.hiddenTypes, ...s.hidden2dTypes]),
         editor: true,
         textScale: 1,
         gridSize: tools.gridSize(),
@@ -490,6 +491,9 @@ export class PlanCanvas {
     if (ov.typed && ov.cursor) {
       const [x, y] = W2S(v, ov.cursor.x, ov.cursor.y);
       pill(ctx, `Length: ${ov.typed}▏ (Enter)`, x + 18, y + 22, '#212529');
+    } else if (s.tool === 'select' && ov.hoverHits.length > 1 && ov.cursor && !ov.marquee) {
+      const [x, y] = W2S(v, ov.cursor.x, ov.cursor.y);
+      pill(ctx, `${ov.hoverHits.length} overlapping · click or C to cycle`, Math.min(v.w - 110, Math.max(110, x + 24)), Math.max(24, y - 22), 'rgba(26, 30, 36, 0.88)');
     }
   }
 }

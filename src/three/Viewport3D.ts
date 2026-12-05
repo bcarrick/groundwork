@@ -6,6 +6,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { store, getObj } from '../app/store';
@@ -14,9 +15,55 @@ import { SceneSync, type LightSource } from './SceneSync';
 import { EnvironmentRig } from './environment';
 import { materials } from './materials';
 import { tickEffects } from './effects';
-import { translateObject, rotateObject, objectCenter } from '../model/transform';
+import { translateObject, rotateObject, objectCenter, selectionBounds } from '../model/transform';
 import { initSkeleton } from './builders/house';
 import type { AnyObject } from '../model/types';
+
+/** Lightweight photographic color grading + gentle lens vignette for crisp VizTerra-like realism. */
+const RealismGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uContrast: { value: 1.055 },
+    uSaturation: { value: 1.1 },
+    uWarmth: { value: 0.0 },
+    uVignette: { value: 0.1 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uContrast;
+    uniform float uSaturation;
+    uniform float uWarmth;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 c = tex.rgb;
+      // Subtle warm golden-hour grade
+      c *= vec3(1.0 + uWarmth * 0.06, 1.0 + uWarmth * 0.015, 1.0 - uWarmth * 0.055);
+      // Vibrance-aware saturation (boosts muted greens/blues without clipping brights)
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float mx = max(c.r, max(c.g, c.b));
+      float mn = min(c.r, min(c.g, c.b));
+      float sat = mx > 0.001 ? (mx - mn) / mx : 0.0;
+      float boost = mix(uSaturation, 1.0, sat * 0.65);
+      c = mix(vec3(luma), c, boost);
+      // Gentle S-curve midtone contrast in linear-ish space
+      c = max(vec3(0.0), (c - 0.18) * uContrast + 0.18);
+      // Subtle photographic lens vignette
+      vec2 d = vUv - 0.5;
+      float vig = 1.0 - dot(d, d) * uVignette * 2.0;
+      c *= clamp(vig, 0.78, 1.0);
+      gl_FragColor = vec4(c, tex.a);
+    }
+  `,
+};
 
 export interface CameraState {
   position: [number, number, number];
@@ -43,6 +90,7 @@ export class Viewport3D {
   private outline: OutlinePass;
   private bloom: UnrealBloomPass;
   private gtao: GTAOPass | null = null;
+  private gradePass: ShaderPass;
   private output: OutputPass;
   private transform: TransformControls;
   private gizmoProxy = new THREE.Object3D();
@@ -139,9 +187,9 @@ export class Viewport3D {
     try {
       this.gtao = new GTAOPass(this.scene, this.camera, 1, 1);
       this.gtao.output = GTAOPass.OUTPUT.Default;
-      (this.gtao as any).blendIntensity = 0.85;
-      this.gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 12 });
-      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      (this.gtao as any).blendIntensity = 0.92;
+      this.gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.6, scale: 1.15, samples: 16 });
+      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 14 });
       this.composer.addPass(this.gtao);
     } catch (e) {
       this.gtao = null;
@@ -152,8 +200,10 @@ export class Viewport3D {
     this.outline.visibleEdgeColor.set('#3fa2ff');
     this.outline.hiddenEdgeColor.set('#1d4f7a');
     this.composer.addPass(this.outline);
-    this.bloom = new UnrealBloomPass(size, 0.6, 0.6, 0.85);
+    this.bloom = new UnrealBloomPass(size, 0.3, 0.55, 1.05);
     this.composer.addPass(this.bloom);
+    this.gradePass = new ShaderPass(RealismGradeShader);
+    this.composer.addPass(this.gradePass);
     this.output = new OutputPass();
     this.composer.addPass(this.output);
 
@@ -192,6 +242,7 @@ export class Viewport3D {
     window.removeEventListener('keyup', this.onKeyUp);
     this.transform.dispose();
     this.controls.dispose();
+    this.sync.grassField.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -270,7 +321,16 @@ export class Viewport3D {
       for (let i = 0; i < g.nx; i++) mn = Math.min(mn, f.h[i], f.h[(g.ny - 1) * g.nx + i]);
       for (let j = 0; j < g.ny; j++) mn = Math.min(mn, f.h[j * g.nx], f.h[j * g.nx + g.nx - 1]);
       const halfMin = Math.min((g.nx - 1) * g.step, (g.ny - 1) * g.step) / 2;
-      this.env.setBounds(s.project.site, mn - 0.04, halfMin * 0.92);
+      // Fit sun shadow frustum tightly around actual design objects for crisp architectural shadows
+      const ob = selectionBounds(s.project.objects.filter((o) => !o.hidden && o.type !== 'propertyLine' && o.type !== 'guide'));
+      const shadowBox = ob
+        ? {
+            cx: (ob.minX + ob.maxX) / 2,
+            cz: -((ob.minY + ob.maxY) / 2),
+            radius: Math.max(ob.maxX - ob.minX, ob.maxY - ob.minY) * 0.65 + 7,
+          }
+        : undefined;
+      this.env.setBounds(s.project.site, mn - 0.04, halfMin * 0.92, shadowBox);
     }
     if (!this.fitted || s.project.id !== this.fittedId) {
       this.fitted = true;
@@ -293,6 +353,48 @@ export class Viewport3D {
     this.controls.target.copy(c);
     this.camera.position.set(c.x + r * 0.55, r * 0.6, c.z + r * 0.9);
     this.controls.update();
+  }
+
+  /** Magazine-style human eye-level backyard perspective looking toward the house & yard center. */
+  frameEyeLevel() {
+    const p = store.get().project;
+    const s = p.site;
+    const ob = selectionBounds(p.objects.filter((o) => !o.hidden && o.type !== 'propertyLine'));
+    const cx = ob ? (ob.minX + ob.maxX) / 2 : s.x + s.width / 2;
+    const cy = ob ? (ob.minY + ob.maxY) / 2 : s.y + s.depth / 2;
+    const span = ob ? Math.max(ob.maxX - ob.minX, ob.maxY - ob.minY) : Math.max(s.width, s.depth);
+    const dist = Math.max(10, Math.min(26, span * 0.68));
+    const px = cx + dist * 0.42;
+    const py = cy - dist * 0.85;
+    const g = store.site().surfaceAt(px, py).h;
+    const tH = store.site().surfaceAt(cx, cy).h;
+    this.animateTo(
+      {
+        position: [px, g + 1.7, -py],
+        target: [cx, tH + 1.4, -cy],
+        fov: 46,
+      },
+      0.7,
+    );
+  }
+
+  /** Elevated 3/4 bird's-eye architectural hero perspective. */
+  frameHero() {
+    const p = store.get().project;
+    const s = p.site;
+    const ob = selectionBounds(p.objects.filter((o) => !o.hidden && o.type !== 'propertyLine'));
+    const cx = ob ? (ob.minX + ob.maxX) / 2 : s.x + s.width / 2;
+    const cy = ob ? (ob.minY + ob.maxY) / 2 : s.y + s.depth / 2;
+    const r = ob ? Math.max(12, Math.max(ob.maxX - ob.minX, ob.maxY - ob.minY)) : Math.max(s.width, s.depth);
+    const tH = store.site().surfaceAt(cx, cy).h;
+    this.animateTo(
+      {
+        position: [cx + r * 0.52, tH + r * 0.46, -(cy - r * 0.78)],
+        target: [cx, tH + 0.6, -cy],
+        fov: 48,
+      },
+      0.7,
+    );
   }
 
   private updateOutline() {
@@ -745,15 +847,21 @@ export class Viewport3D {
     } else if (s.walk) this.walkStep(dt, s.walk);
     else if (!this.externalCamera) this.controls.update();
     this.onFrame?.(dt);
-    this.env.update(s.project.env, s.project, this.renderer, this.scene, s.fastEdit);
+    this.env.update(s.project.env, s.project, this.renderer, this.scene, s.fastEdit, this.clock.elapsedTime);
     this.assignLights();
     this.updateHelpers();
-    tickEffects(this.clock.elapsedTime);
-    // bloom only matters at night or with fire
+    const sunDir = this.env.sun.position.clone().sub(this.env.sun.target.position).normalize();
+    tickEffects(this.clock.elapsedTime, sunDir, this.env.sun.color, this.env.state.night, this.env.state.dusk);
+    // Subtle sunlit highlight bloom during day, warm glow bloom at dusk & night
     const night = this.env.state.night;
-    this.bloom.enabled = !s.fastEdit && QUALITY[this.quality].bloom && night > 0.25;
-    this.bloom.strength = 0.25 + night * 0.55;
-    this.bloom.threshold = 0.9 - night * 0.3;
+    const dusk = this.env.state.dusk;
+    const bloomOk = !s.fastEdit && QUALITY[this.quality].bloom;
+    this.bloom.enabled = bloomOk && (night > 0.15 || this.quality === 'high' || this.quality === 'ultra');
+    this.bloom.strength = night > 0.15 ? 0.24 + night * 0.48 + dusk * 0.1 : 0.12 + dusk * 0.14;
+    this.bloom.threshold = night > 0.15 ? 0.85 - night * 0.25 : 1.12 - dusk * 0.15;
+    this.gradePass.enabled = !s.fastEdit;
+    this.gradePass.uniforms.uWarmth.value = dusk * 0.85 - night * 0.2;
+    this.gradePass.uniforms.uVignette.value = s.presentation ? 0.14 : 0.08;
     this.renderer.shadowMap.enabled = !s.fastEdit;
     // billboards
     for (const [, rec] of this.sync.nodes)
@@ -907,9 +1015,10 @@ export class Viewport3D {
     this.helpers.visible = false;
     this.outline.enabled = false;
     if ((this.transform as any).getHelper) (this.transform as any).getHelper().visible = false;
-    this.env.update(store.get().project.env, store.get().project, this.renderer, this.scene, false);
+    this.env.update(store.get().project.env, store.get().project, this.renderer, this.scene, false, this.clock.elapsedTime);
     this.assignLights();
-    tickEffects(this.clock.elapsedTime);
+    const sDir = this.env.sun.position.clone().sub(this.env.sun.target.position).normalize();
+    tickEffects(this.clock.elapsedTime, sDir, this.env.sun.color, this.env.state.night, this.env.state.dusk);
     this.composer.render(1 / 30);
     return this.renderer.domElement;
   }

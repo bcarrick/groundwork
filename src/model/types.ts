@@ -9,6 +9,8 @@
 //               point (tan(sweep/4); 0 = straight line, positive = arc bulging to the right of travel
 //               for CCW… see geom/path.ts for the exact math).
 
+import type { ProjectCrm } from '../crm/types';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -879,4 +881,6 @@ export interface Project {
   initialCameraID?: string;
   /** user-added estimate line items (labor, delivery, permits, etc.) */
   customEstimateItems?: CustomEstimateItem[];
+  /** Design-to-Close CRM metadata (pipeline stage, client link, proposal settings, activity log, revisions) */
+  crm?: ProjectCrm;
 }
