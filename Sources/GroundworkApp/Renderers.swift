@@ -4,6 +4,7 @@
 import AppKit
 import GroundworkCore
 import Metal
+import PDFKit
 import RealityKit
 
 enum RenderError: Error { case noDevice, noTexture, renderFailed }
@@ -144,6 +145,46 @@ enum DebugSnapshots {
         }
         if env["GROUNDWORK_DEBUG_PERF"] == "1" { await Perf.run(dir: dir) }
         if env["GROUNDWORK_DEBUG_PATHEDIT"] == "1" { await PathEditDemo.run(dir: dir) }
+        if env["GROUNDWORK_DEBUG_PROPOSAL"] == "1" {
+            let brand = CompanyBrandProfile(
+                companyName: "Evergreen Outdoor Living",
+                tagline: "Landscape Architecture & Design-Build",
+                phone: "(317) 555-0194",
+                email: "hello@evergreenoutdoor.example",
+                website: "evergreenoutdoor.example",
+                address: "240 Main St, Carmel, IN 46032",
+                licenseNumber: "IN-LA-40291"
+            )
+            var prop = ProposalSettings(quoteNumber: "GW-2026-042", depositPercent: 30)
+            prop.addOns = [
+                ProposalAddOn(label: "Architectural Low-Voltage Lighting", description: "14 solid-brass path & uplights with smart transformer", price: 4250, included: true),
+                ProposalAddOn(label: "Smart 8-Zone Drip & Turf Irrigation", description: "Weather-sensing Wi-Fi controller with rain shutoff", price: 3600, included: false),
+                ProposalAddOn(label: "Outdoor Audio Package", description: "4 landscape satellite speakers + buried subwoofer", price: 2850, included: false),
+            ]
+            var sampleProject = project
+            if sampleProject.info.client.isEmpty { sampleProject.info.client = "Sarah & Mark Smith" }
+            if sampleProject.info.clientPhone.isEmpty { sampleProject.info.clientPhone = "(317) 555-0142" }
+            if sampleProject.info.clientEmail.isEmpty { sampleProject.info.clientEmail = "smith.family@example.com" }
+            if sampleProject.info.address.isEmpty { sampleProject.info.address = "478 Aria Lane, Westfield, IN 46074" }
+            if sampleProject.info.designer.isEmpty { sampleProject.info.designer = "Brett H." }
+            var crm = sampleProject.crm ?? ProjectCRM(stage: .proposalSent)
+            crm.optionLabel = "Option B — Better"
+            crm.proposal = prop
+            sampleProject.crm = crm
+
+            let renderer = ProposalPDFRenderer(project: sampleProject, brand: brand, settings: prop)
+            await renderer.prepareRenders(previewQuality: true)
+            let data = renderer.renderPDF()
+            try? data.write(to: dir.appendingPathComponent("proposal.pdf"))
+            if let doc = PDFDocument(data: data) {
+                for i in 0..<doc.pageCount {
+                    if let page = doc.page(at: i) {
+                        let thumb = page.thumbnail(of: NSSize(width: 1224, height: 1584), for: .mediaBox)
+                        try? Renderers.png(thumb)?.write(to: dir.appendingPathComponent("proposal-page-\(i + 1).png"))
+                    }
+                }
+            }
+        }
         if env["GROUNDWORK_DEBUG_PAGES"] == "1" {
             var p = project
             var pages = p.pageList

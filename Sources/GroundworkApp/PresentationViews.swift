@@ -35,6 +35,7 @@ struct PresentMenu: View {
     @Binding var showPathTrace: Bool
     @Binding var showVideo: Bool
     @Binding var showAR: Bool
+    @Binding var showProposal: Bool
 
     var body: some View {
         Menu {
@@ -60,6 +61,8 @@ struct PresentMenu: View {
                     }
                 }
             }
+            Divider()
+            Button { showProposal = true } label: { Label("Branded Client Proposal PDF…", systemImage: "doc.text.image") }
             Divider()
             Button { showPhotoDesign = true } label: { Label("Design Over a Photo…", systemImage: "photo.on.rectangle.angled") }
             Button { showPanorama = true } label: { Label("Export 360° Panorama…", systemImage: "pano") }

@@ -25,6 +25,17 @@ public struct ProjectInfo: Codable, Equatable, Sendable {
     public var company = ""
     public var notes = ""
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        client = try c.decodeIfPresent(String.self, forKey: .client) ?? ""
+        clientPhone = try c.decodeIfPresent(String.self, forKey: .clientPhone) ?? ""
+        clientEmail = try c.decodeIfPresent(String.self, forKey: .clientEmail) ?? ""
+        address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
+        designer = try c.decodeIfPresent(String.self, forKey: .designer) ?? ""
+        company = try c.decodeIfPresent(String.self, forKey: .company) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+    }
 }
 
 public struct Site: Codable, Equatable, Sendable {
@@ -157,6 +168,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var importedMaterials: [String: ImportedMaterial]?
     public var designLibraries: [String: DesignLibrary]?
     public var propertyEvidenceSources: [String]?
+    public var crm: ProjectCRM?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
     public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }

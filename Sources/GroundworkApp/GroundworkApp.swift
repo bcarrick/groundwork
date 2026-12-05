@@ -22,11 +22,17 @@ struct GroundworkApp: App {
         .commands {
             EditorCommands()
             PropertyCaptureCommands()
+            CRMHubCommands()
             CommandGroup(after: .appInfo) {
                 Button("Add Connector to Antigravity (Gemini)…") { AntigravitySetup.install() }
                 Button("Add Connector to Claude Desktop…") { ClaudeDesktopSetup.install() }
             }
         }
+
+        Window("Projects & CRM Pipeline", id: CRMHubView.windowID) {
+            CRMHubView()
+        }
+        .defaultSize(width: 1180, height: 740)
 
         Window("Capture Property", id: PropertyCaptureView.windowID) {
             PropertyCaptureView()

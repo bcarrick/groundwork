@@ -193,12 +193,7 @@ private struct ProjectInspector: View {
     }
 
     private var details: some View {
-        Section("Project Details") {
-            CommitTextField(label: "Name", value: project.name) { v in edit("Rename Project") { $0.name = v } }
-            CommitTextField(label: "Client", value: project.info.client) { v in edit("Change Client") { $0.info.client = v } }
-            CommitTextField(label: "Address", value: project.info.address) { v in edit("Change Address") { $0.info.address = v } }
-            CommitTextField(label: "Designer", value: project.info.designer) { v in edit("Change Designer") { $0.info.designer = v } }
-        }
+        ProjectCRMDetailsSection(project: project, edit: edit)
     }
 
     private var site: some View {

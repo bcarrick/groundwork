@@ -20,6 +20,7 @@ struct SmartDataView: View {
     @State private var report = Report.quantities
     @State private var exportError: String?
     @State private var lineItem: CustomEstimateItem?
+    @State private var showProposal = false
 
     private var site: SiteModel { SiteModel(project) }
 
@@ -53,9 +54,31 @@ struct SmartDataView: View {
             }
             Divider()
             HStack(spacing: 10) {
+                Button { showProposal = true } label: {
+                    Label("Branded Proposal PDF…", systemImage: "doc.text.image")
+                }
+                .help("Generate a client-ready branded proposal PDF with plan, 3D views, plant schedule, estimate & signature block")
+
+                Button { emailProposal(site) } label: {
+                    Label("Email Proposal…", systemImage: "envelope")
+                }
+                .help("Draft a pre-filled proposal email in your Mail app")
+
                 Spacer()
-                Button { exportCSV(site) } label: { Label("Export CSV…", systemImage: "square.and.arrow.up") }
-                    .help("Save the project’s quantities as a CSV file")
+
+                Menu {
+                    Button("Quantities & Estimate CSV (Standard)…") { exportCSV(site) }
+                    Divider()
+                    Section("Export to External CRM / Accounting") {
+                        ForEach(CRMExportTarget.allCases) { target in
+                            Button(target.label) { exportCRMCSV(target, site: site) }
+                        }
+                    }
+                } label: {
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
+                }
+                .help("Export quantities or CRM-formatted CSV for Jobber, LMN, Aspire, QuickBooks, or HubSpot")
+
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
@@ -76,6 +99,9 @@ struct SmartDataView: View {
                     project.prices[item.id] = nil
                 }
             }
+        }
+        .sheet(isPresented: $showProposal) {
+            ProposalSheet(project: project, edit: edit)
         }
         .alert("Couldn’t Export CSV", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -250,6 +276,38 @@ struct SmartDataView: View {
             try SmartData.csv(project, site: site).write(to: url, atomically: true, encoding: .utf8)
         } catch {
             exportError = error.localizedDescription
+        }
+    }
+
+    private func exportCRMCSV(_ target: CRMExportTarget, site: SiteModel) {
+        let panel = NSSavePanel()
+        let safe = project.name.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(safe)-\(target.fileSuffix).csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let linked = project.crm?.clientID.flatMap { CRMStore.shared.client(id: $0) }
+        let csv = CRMExport.csv(for: target, project: project, site: site, client: linked)
+        do {
+            try csv.write(to: url, atomically: true, encoding: .utf8)
+            edit("Log CRM Export") { p in
+                var c = p.crm ?? ProjectCRM()
+                c.addActivity("Exported \(target.label) CSV", kind: .note)
+                p.crm = c
+            }
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    private func emailProposal(_ site: SiteModel) {
+        let linked = project.crm?.clientID.flatMap { CRMStore.shared.client(id: $0) }
+        if let url = CRMExport.proposalMailtoURL(project: project, site: site, brand: CRMStore.shared.brand, client: linked) {
+            NSWorkspace.shared.open(url)
+            edit("Log Proposal Email") { p in
+                var c = p.crm ?? ProjectCRM()
+                c.addActivity("Drafted proposal email", kind: .email)
+                p.crm = c
+            }
         }
     }
 }

@@ -7,12 +7,14 @@ struct EditorView: View {
     @Binding var document: ProjectDocument
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
     @State private var model = EditorModel()
     @State private var showInspector = true
     @State private var showDesign = false
     @State private var handle = EditorHandle()
     @State private var showChatGPT = false
     @State private var showData = false
+    @State private var showProposal = false
     @State private var showPhoto = false
     @State private var showPhotoDesign = false
     @State private var showPanorama = false
@@ -62,6 +64,10 @@ struct EditorView: View {
                 .help("Switch between the site plan, split view, and 3D preview")
             }
             ToolbarItem(placement: .navigation) {
+                Button { openWindow(id: CRMHubView.windowID) } label: {
+                    Label("Pipeline & CRM", systemImage: "rectangle.3.group")
+                }
+                .help("Open Projects Pipeline, Kanban, Client Directory & Follow-Ups (⇧⌘P)")
                 Button { showDesign.toggle() } label: {
                     Label(showDesign ? "Show Library" : "Design Objects", systemImage: showDesign ? "books.vertical" : "list.bullet.rectangle")
                 }
@@ -69,7 +75,11 @@ struct EditorView: View {
                 AssistantsButton { showChatGPT = true }
             }
             ToolbarItem {
-                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR)
+                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR, showProposal: $showProposal)
+            }
+            ToolbarItem {
+                Button { showProposal = true } label: { Label("Proposal", systemImage: "doc.text.image") }
+                    .help("Generate a Branded Client Proposal PDF (⇧⌘B)")
             }
             ToolbarItem {
                 Button { showConstruction = true } label: { Label("Construction", systemImage: "doc.richtext") }
@@ -90,6 +100,7 @@ struct EditorView: View {
         .navigationTitle(project.name)
         .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
+        .sheet(isPresented: $showProposal) { ProposalSheet(project: project, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
         .sheet(isPresented: $showPhotoDesign) { PhotoDesignSheet(project: project, edit: edit) }
         .sheet(isPresented: $showPanorama) { PanoramaSheet(project: project, camera: model.camera) }
@@ -99,7 +110,7 @@ struct EditorView: View {
         .sheet(isPresented: $showExport3D) { Export3DSheet(project: project) }
         .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
-        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }))
+        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }, openProposal: { showProposal = true }))
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand {
             model.tool = .select
@@ -110,6 +121,7 @@ struct EditorView: View {
                 model.hasUnsavedChanges = false
                 handle.window?.isDocumentEdited = false
                 model.flashStatus("Saved")
+                CRMStore.shared.refreshProjects()
             }
         }
         .task {
@@ -518,6 +530,7 @@ struct EditorActions {
     var deleteSelection: () -> Void
     var fitSite: () -> Void
     var export3D: () -> Void = {}
+    var openProposal: () -> Void = {}
 }
 
 extension FocusedValues {
@@ -531,6 +544,9 @@ struct EditorCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .importExport) {
+            Button("Branded Client Proposal PDF…") { actions?.openProposal() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(actions == nil)
             Button("Export 3D Model…") { actions?.export3D() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(actions == nil)
