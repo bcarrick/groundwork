@@ -46,6 +46,8 @@ const ALLOWED_ORIGINS = new Set([
   ...[...APP_PORTS].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   'http://localhost:5178',
   'http://127.0.0.1:5178',
+  'https://groundwork-apc.web.app',
+  'https://groundwork-apc.firebaseapp.com',
   'https://groundwork-3d.web.app',
   'https://groundwork-3d.firebaseapp.com',
   ...(process.env.GROUNDWORK_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),

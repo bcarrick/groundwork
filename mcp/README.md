@@ -20,9 +20,9 @@ If a port is taken (for example by Groundwork Native's helper), the connector us
 
 **Set Up Assistants…** in the Assistants menu shows each snippet below with your connector path filled in, ready to copy.
 
-The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: the connectors' own `http://localhost` ports, the dev server at `http://localhost:5178`, and the hosted site `https://groundwork-3d.web.app`.
+The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: the connectors' own `http://localhost` ports, the dev server at `http://localhost:5178`, and the hosted sites `https://groundwork-apc.web.app` and `https://groundwork-3d.web.app`.
 
-Use http://localhost:7520. The hosted site also works in Chrome if you allow its request to access apps on your device, but browsers increasingly block secure public sites from reaching local addresses. That hosted path hasn't been tested.
+Use http://localhost:7520. The hosted sites also work in Chrome if you allow their request to access apps on your device, but browsers increasingly block secure public sites from reaching local addresses. That hosted path hasn't been tested.
 
 ## Install
 

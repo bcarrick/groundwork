@@ -1,4 +1,11 @@
 {
-  "projects": { "default": "prime-prototypes-2026" },
-  "targets": { "prime-prototypes-2026": { "hosting": { "groundwork": ["groundwork-3d"] } } }
+  "projects": {
+    "default": "armstrong-property-care-55f43",
+    "armstrong": "armstrong-property-care-55f43",
+    "prime": "prime-prototypes-2026"
+  },
+  "targets": {
+    "armstrong-property-care-55f43": { "hosting": { "groundwork": ["groundwork-apc"] } },
+    "prime-prototypes-2026": { "hosting": { "groundwork": ["groundwork-3d"] } }
+  }
 }
