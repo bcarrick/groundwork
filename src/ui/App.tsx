@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { store, useStore } from '../app/store';
 import { forceCloseApp, isCloseBypassed } from '../app/commands';
 import { flushSave } from '../app/persistence';
@@ -6,12 +6,40 @@ import { onCloseRequestedNative, setWindowTitleNative } from '../app/desktop';
 import { Home } from './Home';
 import { Editor } from './Editor';
 import { Dialogs } from './Dialogs';
+import { SignIn, SignInBusy } from './SignIn';
+import { useAuth } from '../cloud/auth';
+import { startUserSession } from '../cloud/session';
 
 export function App() {
   const screen = useStore((s) => s.screen);
   const projectName = useStore((s) => s.project.name);
   const dirty = useStore((s) => s.dirty);
   const toasts = useStore((s) => s.toasts);
+  const auth = useAuth();
+  const userId = auth.status === 'signed-in' ? auth.user?.uid ?? null : null;
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const [progress, setProgress] = useState('Opening your projects…');
+
+  // After sign-in, switch to the account's storage and merge with the cloud before showing the projects.
+  // A slow or offline connection doesn't block: after 12 s the app opens and sync carries on.
+  useEffect(() => {
+    if (!userId || !auth.user) {
+      setReadyFor(null);
+      return;
+    }
+    let cancelled = false;
+    setProgress('Opening your projects…');
+    const timeout = new Promise((r) => setTimeout(r, 12_000));
+    void Promise.race([startUserSession(auth.user, (m) => !cancelled && setProgress(m)), timeout])
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setReadyFor(userId);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   useEffect(() => {
     const title = screen === 'editor' ? `${dirty ? '● ' : ''}${projectName || 'Untitled'} — Groundwork` : 'Groundwork';
@@ -62,10 +90,23 @@ export function App() {
     };
   }, []);
 
+  const gate =
+    auth.status === 'loading' ? (
+      <SignInBusy message="Loading…" />
+    ) : auth.status !== 'signed-in' ? (
+      <SignIn auth={auth} />
+    ) : readyFor !== userId ? (
+      <SignInBusy message={progress} />
+    ) : null;
+
   return (
     <>
-      {screen === 'home' ? <Home /> : <Editor />}
-      <Dialogs />
+      {gate ?? (
+        <>
+          {screen === 'home' ? <Home /> : <Editor />}
+          <Dialogs />
+        </>
+      )}
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className={'toast ' + t.kind} role="status">

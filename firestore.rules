@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Groundwork cloud data: users/{uid}/... is readable and writable only by that signed-in user, and only
+// for accounts on the allow list (keep in sync with ALLOWED_EMAILS in src/cloud/firebase.ts).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function allowedAccount() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['armstrongpropertycareco@gmail.com'];
+    }
+
+    match /users/{userId}/{document=**} {
+      allow read, write: if allowedAccount() && request.auth.uid == userId;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

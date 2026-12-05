@@ -39,6 +39,12 @@ npm run build
 | Clients & Proposals | A client directory and drag-and-drop project pipeline (lead to done), branded proposal PDFs with Good / Better / Best options, plant tear sheets, a proposal email draft, and CSV export for Jobber, QuickBooks, HubSpot or Excel. |
 | Construction | Markup layers (electrical, plumbing, gas, irrigation), dimensions, callouts, symbols, revision clouds, cross sections, and A/B triangulation. Lay out pages with plan views at engineering scales, title block, north arrow, scale bar, legends, quantity tables and 3D views. Export PDF, PNG/JPG and DXF, or print. |
 
+## Sign-in and cloud storage
+
+Groundwork is private: it opens only after signing in with Google, and only the accounts in `ALLOWED_EMAILS` (`src/cloud/firebase.ts`) get in; the same list is enforced on the server by `firestore.rules`. Each account's projects and clients are stored in Firestore under `users/{uid}`, with the browser's IndexedDB as a fast offline copy (one set of databases per account), so they follow you to any computer. Projects saved in a browser before sign-in existed move into the first account that signs in there. Rendered photos and videos stay on the device.
+
+To add a user, add their address in both places and deploy (`firebase deploy --only hosting:groundwork,firestore`). Firebase setup: Google sign-in enabled, `groundwork-apc.web.app` (and any other host) under Authentication → Authorized domains, and a Firestore database.
+
 Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
 ## Working in the editor

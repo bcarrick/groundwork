@@ -1,11 +1,29 @@
+// Central Client Directory backed by IndexedDB (one database per signed-in account), synced to the cloud.
 import { SAMPLE_CLIENT } from '../demo/demo';
-// Central Client Directory backed by IndexedDB, synced smoothly with project documents.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { ClientRecord } from './types';
 import type { Project } from '../model/types';
 import { uid } from '../lib/random';
 
-const clientsDB = createStore('groundwork-clients', 'clients');
+import { uploadClient, deleteCloudClient } from '../cloud/sync';
+
+/** Clients saved before sign-in existed; adopted by the first account (see adoptLegacyData). */
+export const legacyClientsDB = createStore('groundwork-clients', 'clients');
+let clientsDB = legacyClientsDB;
+/** Point the client directory at one account's own database. */
+export function useClientStorage(userId: string) {
+  clientsDB = createStore(`groundwork-clients-${userId}`, 'clients');
+}
+export function clientsStore() {
+  return clientsDB;
+}
+/** Write or remove a client locally only (used when applying changes downloaded from the cloud). */
+export async function putClientLocal(c: ClientRecord) {
+  await set(c.id, c, clientsDB);
+}
+export async function removeClientLocal(id: string) {
+  await del(id, clientsDB);
+}
 
 export async function listClients(): Promise<ClientRecord[]> {
   const allKeys = await keys(clientsDB);
@@ -41,11 +59,13 @@ export async function saveClient(
     modified: now,
   };
   await set(rec.id, rec, clientsDB);
+  void uploadClient(rec);
   return rec;
 }
 
 export async function deleteClient(id: string): Promise<void> {
   await del(id, clientsDB);
+  void deleteCloudClient(id);
 }
 
 /**

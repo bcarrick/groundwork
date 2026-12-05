@@ -70,6 +70,7 @@ import {
 import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
 import { TipCoach } from './tips';
+import { useSyncStatus } from '../cloud/sync';
 import { fmtLen, fmtMoney } from '../lib/units';
 import { computeEstimate } from '../data/smartData';
 import { DEFAULT_FINANCING, monthlyPayment, parseBudgetRangeTarget } from '../crm/types';
@@ -1155,6 +1156,7 @@ function StatusBar() {
 
 /** Autosave status: "Saving…" while changes are pending, "Saved" once they're in the project library. */
 function SaveStatus({ dirty, state, lastSaved }: { dirty: boolean; state: 'idle' | 'saving' | 'error'; lastSaved: number | null }) {
+  const cloud = useSyncStatus();
   const [, tick] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => tick((n) => n + 1), 30_000);
@@ -1174,7 +1176,11 @@ function SaveStatus({ dirty, state, lastSaved }: { dirty: boolean; state: 'idle'
     <button
       className={cx('toolbar-pill save-pill', busy && 'saving')}
       onClick={saveNow}
-      title={busy ? 'Saving your changes…' : `All changes saved to your projects${ago ? ' · ' + ago : ''} (Ctrl+S)`}
+      title={
+        busy
+          ? 'Saving your changes…'
+          : `All changes saved${ago ? ' ' + ago : ''} · ${cloud.status === 'synced' ? 'in your account' : cloud.status === 'syncing' ? 'uploading to your account' : cloud.status === 'offline' ? 'on this device; uploads when you’re back online' : cloud.status === 'error' ? 'on this device; cloud sync has a problem' : 'on this device'} (Ctrl+S)`
+      }
     >
       {busy ? <Loader2 size={13} className="spin" /> : <Check size={13} />}
       <span>{busy ? 'Saving…' : 'Saved'}</span>

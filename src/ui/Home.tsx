@@ -47,6 +47,7 @@ import {
 import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
 import { AssistantsButton } from '../agent/AssistantsMenu';
+import { AccountChip } from './AccountChip';
 import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
 
 function fmtBytes(n: number) {
@@ -378,6 +379,7 @@ export function Home() {
         </button>
 
         <div className="home-side-foot">
+          <AccountChip />
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <AssistantsButton dark align="left" dropUp />
             <IconButton label="Settings" onClick={() => store.set({ dialog: { kind: 'config' } })}>

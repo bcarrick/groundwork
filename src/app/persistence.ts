@@ -1,4 +1,6 @@
 // Local persistence (IndexedDB): projects, autosave revisions, and project media.
+// Each signed-in account gets its own set of databases (useUserStorage); projects and clients are also
+// synced to that account in the cloud (src/cloud/sync.ts), with these databases as the fast offline copy.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { Project } from '../model/types';
 import type { OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
@@ -11,11 +13,73 @@ import { computeEstimate } from '../data/smartData';
 import { uid } from '../lib/random';
 import { isTauri, openProjectTextNative, saveBlobNative } from './desktop';
 import { fromSharedFile, projectFileText } from './interop';
+import { scheduleProjectUpload, deleteCloudProject, type LocalStore } from '../cloud/sync';
+import { listClients, putClientLocal, removeClientLocal, useClientStorage, legacyClientsDB, clientsStore } from '../crm/clients';
 
-const projectsDB = createStore('groundwork-projects', 'projects');
-const metaDB = createStore('groundwork-meta', 'meta');
-const mediaDB = createStore('groundwork-media', 'media');
-const autosaveDB = createStore('groundwork-autosave', 'autosave');
+type Store = ReturnType<typeof createStore>;
+const legacy = {
+  projects: createStore('groundwork-projects', 'projects'),
+  meta: createStore('groundwork-meta', 'meta'),
+  media: createStore('groundwork-media', 'media'),
+  autosave: createStore('groundwork-autosave', 'autosave'),
+};
+let projectsDB: Store = legacy.projects;
+let metaDB: Store = legacy.meta;
+let mediaDB: Store = legacy.media;
+let autosaveDB: Store = legacy.autosave;
+
+/** Point all local storage at one account's own databases (separate per user on a shared computer). */
+export function useUserStorage(userId: string) {
+  const ns = (name: string) => `${name}-${userId}`;
+  projectsDB = createStore(ns('groundwork-projects'), 'projects');
+  metaDB = createStore(ns('groundwork-meta'), 'meta');
+  mediaDB = createStore(ns('groundwork-media'), 'media');
+  autosaveDB = createStore(ns('groundwork-autosave'), 'autosave');
+  useClientStorage(userId);
+}
+
+const LEGACY_MOVED = 'groundwork.legacyDataMovedTo';
+/**
+ * Move projects saved before sign-in existed (the shared, un-namespaced databases) into the first account
+ * that signs in on this browser. Runs once per browser; later accounts start empty.
+ */
+export async function adoptLegacyData(userId: string): Promise<number> {
+  if (localStorage.getItem(LEGACY_MOVED)) return 0;
+  let moved = 0;
+  const copyAll = async (from: Store, to: Store) => {
+    for (const k of await keys(from)) {
+      const v = await get(k, from);
+      if (v !== undefined && (await get(k, to)) === undefined) {
+        await set(k, v, to);
+        if (from === legacy.projects) moved++;
+      }
+    }
+  };
+  await copyAll(legacy.projects, projectsDB);
+  await copyAll(legacy.autosave, autosaveDB);
+  await copyAll(legacy.media, mediaDB);
+  await copyAll(legacyClientsDB, clientsStore());
+  const oldIndex = ((await get('index', legacy.meta)) as ProjectMeta[] | undefined) ?? [];
+  const newIndex = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  const merged = [...newIndex, ...oldIndex.filter((m) => !newIndex.some((n) => n.id === m.id))];
+  await set('index', merged, metaDB);
+  localStorage.setItem(LEGACY_MOVED, userId);
+  return moved;
+}
+
+/** The local side of cloud sync: reads and writes that don't trigger another upload. */
+export const localStore: LocalStore = {
+  listProjects: () => listProjects(),
+  getProject: (id) => get(id, projectsDB) as Promise<Project | null>,
+  putProject: async (p, meta) => {
+    await set(p.id, p, projectsDB);
+    await writeIndex(meta, { upload: false });
+  },
+  removeProject: (id) => deleteProject(id, { cloud: false }),
+  listClients: () => listClients(),
+  putClient: (c) => putClientLocal(c),
+  removeClient: (id) => removeClientLocal(id),
+};
 
 export interface ProjectMeta {
   id: string;
@@ -54,12 +118,14 @@ export async function listProjects(): Promise<ProjectMeta[]> {
   return list.sort((a, b) => b.modified - a.modified);
 }
 
-async function writeIndex(meta: ProjectMeta) {
+/** Every change to a saved project ends here, so this is also where its cloud upload is scheduled. */
+async function writeIndex(meta: ProjectMeta, opts: { upload?: boolean } = {}) {
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
   const i = list.findIndex((m) => m.id === meta.id);
   if (i >= 0) list[i] = { ...list[i], ...meta };
   else list.push(meta);
   await set('index', list, metaDB);
+  if (opts.upload !== false) scheduleProjectUpload(meta.id);
 }
 
 let thumbProvider: (() => Promise<string | undefined>) | null = null;
@@ -233,7 +299,8 @@ export async function loadProject(id: string): Promise<Project | null> {
   return p ? migrate(p) : null;
 }
 
-export async function deleteProject(id: string) {
+export async function deleteProject(id: string, opts: { cloud?: boolean } = {}) {
+  if (opts.cloud !== false) void deleteCloudProject(id);
   await del(id, projectsDB);
   await del(id, autosaveDB);
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
