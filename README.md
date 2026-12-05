@@ -41,6 +41,12 @@ npm run build
 
 Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
+## Working in the editor
+
+With nothing selected, the right-hand inspector shows Project Settings in four tabs: **Site** (lot size, site data imports, terrain), **Scene** (time of day, lighting, sky and season), **Analysis** (setbacks, sun hours, drainage) and **Details** (client, pipeline, object list). Only the most-used section of each tab starts open; the others collapse to a one-line summary and remember whether you opened them.
+
+The first time you use each tool, shape or mode, a short tip explains it and lists its keys (⌘ on a Mac, Ctrl elsewhere). Each tip shows once; turn tips off, or show them all again, under Settings → Tool tips. The tips live in `src/ui/tips.tsx`, and Groundwork Windows and Groundwork Native use the same ids and text.
+
 ## Property Capture
 
 **Capture Property** (Home screen, or Site → Capture Property from Address) searches an address, lets you click the right building on the aerial, and collects:

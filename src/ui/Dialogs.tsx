@@ -17,6 +17,7 @@ import { defaultProjectCrm, type ClientRecord } from '../crm/types';
 import { newPropertyLine } from '../model/defaults';
 import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
+import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
 import { invalidateSnapCache } from '../app/hittest';
 
 function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
@@ -195,6 +196,7 @@ function Config({ onClose }: { onClose: () => void }) {
       <Row label="Graphics quality">
         <Segmented value={c.quality} onChange={(v) => set({ quality: v })} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }]} />
       </Row>
+      <TipSettings />
       <Row label="Backup snapshot every">
         <Select
           value={String(c.autosaveMinutes)}
@@ -510,5 +512,33 @@ function UnsavedChangesDialog({
       </p>
       <div className="tip">If you choose Don&apos;t Save, any changes made since your last save will be lost.</div>
     </Modal>
+  );
+}
+
+/** Settings row: show first-use tool tips, and bring back the ones already seen. */
+function TipSettings() {
+  const [on, setOn] = useState(tipsEnabled());
+  return (
+    <Row label="Tool tips" hint="A short tip the first time you use each tool">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Toggle
+          value={on}
+          onChange={(v) => {
+            setTipsEnabled(v);
+            setOn(v);
+          }}
+        />
+        <Button
+          small
+          onClick={() => {
+            resetTips();
+            setOn(true);
+            store.toast('Tips will show again the next time you use each tool', 'success');
+          }}
+        >
+          Show all tips again
+        </Button>
+      </div>
+    </Row>
   );
 }
