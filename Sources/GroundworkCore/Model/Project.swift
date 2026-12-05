@@ -169,6 +169,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var designLibraries: [String: DesignLibrary]?
     public var propertyEvidenceSources: [String]?
     public var crm: ProjectCRM?
+    public var planning: SitePlanningSettings?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
     public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }

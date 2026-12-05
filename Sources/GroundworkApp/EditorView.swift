@@ -23,6 +23,8 @@ struct EditorView: View {
     @State private var showConstruction = false
     @State private var showAR = false
     @State private var showExport3D = false
+    @State private var showSmartPlanting = false
+    @State private var showPathSpacing = false
 
     var project: Project { document.project }
 
@@ -42,7 +44,7 @@ struct EditorView: View {
         } detail: {
             VStack(spacing: 0) {
                 content
-                StatusBar(project: project, model: model, showPlan: { model.viewMode = .split })
+                StatusBar(project: project, model: model, edit: edit, showPlan: { model.viewMode = .split })
             }
         }
         .inspector(isPresented: $showInspector) {
@@ -109,6 +111,8 @@ struct EditorView: View {
         .sheet(isPresented: $showAR) { ARSheet(project: project) }
         .sheet(isPresented: $showExport3D) { Export3DSheet(project: project) }
         .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
+        .sheet(isPresented: $showSmartPlanting) { SmartPlantingSheet(project: project, initialBedID: model.selection, edit: edit) }
+        .sheet(isPresented: $showPathSpacing) { PathSpacingSheet(project: project, initialObjectID: model.selection, edit: edit) }
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }, openProposal: { showProposal = true }))
         .onDeleteCommand(perform: deleteSelection)
@@ -190,6 +194,10 @@ struct EditorView: View {
         VStack(spacing: 0) {
             WorkspaceHeader(title: "Site plan", symbol: "map") {
                 HStack(spacing: 3) {
+                    WorkspaceIconButton(title: "Smart Auto-Populate Planting Bed…", symbol: "sparkles") { showSmartPlanting = true }
+                    WorkspaceIconButton(title: "Space Lights / Plants Along Path…", symbol: "point.topleft.down.to.point.bottomright.curvepath") { showPathSpacing = true }
+                    siteAnalysisMenu
+                    Divider().frame(height: 16).padding(.horizontal, 4)
                     planLayersMenu
                     Menu {
                         Picker("Plan Appearance", selection: Binding(get: { project.planAppearance ?? .color }, set: { style in
@@ -210,8 +218,67 @@ struct EditorView: View {
             }
             PlanView(project: project, model: model, edit: edit)
                 .overlay(alignment: .bottomTrailing) { northArrow }
+                .overlay(alignment: .bottomLeading) { PlanAnalysisLegendOverlay(model: model) }
                 .overlay(alignment: .topLeading) { overlapLayerPill }
         }
+    }
+
+    private var siteAnalysisMenu: some View {
+        let activeCount = (model.showSunHoursOverlay ? 1 : 0) + (model.showDrainageOverlay ? 1 : 0) + (model.showSetbacksOverlay ? 1 : 0)
+        return Menu {
+            Button {
+                model.showSunHoursOverlay.toggle()
+                model.flashStatus(model.showSunHoursOverlay ? "Sun-Hours Shade Map On" : "Sun-Hours Shade Map Off")
+            } label: {
+                Label("Sun-Hours Shade Map", systemImage: model.showSunHoursOverlay ? "checkmark" : "sun.max")
+            }
+            Menu("Sun Map Season (\(model.sunOverlaySeason.rawValue))") {
+                ForEach(SunSeason.allCases) { s in
+                    Button {
+                        model.sunOverlaySeason = s
+                        model.showSunHoursOverlay = true
+                        model.flashStatus("Sun Map: \(s.rawValue)")
+                    } label: {
+                        Label(s.rawValue, systemImage: model.sunOverlaySeason == s ? "checkmark" : "")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                model.showDrainageOverlay.toggle()
+                model.flashStatus(model.showDrainageOverlay ? "Drainage Flow Arrows On" : "Drainage Flow Arrows Off")
+            } label: {
+                Label("Drainage Flow Arrows & Ponding", systemImage: model.showDrainageOverlay ? "checkmark" : "water.waves.and.arrow.down")
+            }
+            Button {
+                model.showSetbacksOverlay.toggle()
+                model.flashStatus(model.showSetbacksOverlay ? "Setback Envelope On" : "Setback Envelope Off")
+            } label: {
+                Label("Setback Envelope & Violations", systemImage: model.showSetbacksOverlay ? "checkmark" : "rectangle.dashed")
+            }
+            if activeCount > 0 {
+                Divider()
+                Button("Hide All Analysis Overlays") {
+                    model.showSunHoursOverlay = false
+                    model.showDrainageOverlay = false
+                    model.showSetbacksOverlay = false
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "waveform.path.ecg.rectangle")
+                if activeCount > 0 {
+                    Text("\(activeCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(activeCount > 0 ? GroundworkStyle.accent : .secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Site Engineering Analysis")
+        .help("Toggle Sun-Hours Shade Map, Drainage Flow Arrows, and Setback Envelope overlays")
     }
 
     private var planLayersMenu: some View {
@@ -465,6 +532,7 @@ struct EditorView: View {
 struct StatusBar: View {
     let project: Project
     let model: EditorModel
+    let edit: (String, (inout Project) -> Void) -> Void
     let showPlan: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -503,6 +571,8 @@ struct StatusBar: View {
                     .transition(.opacity)
             }
             Spacer(minLength: 4)
+            SiteGaugesCluster(project: project, model: model, edit: edit)
+            Divider().frame(height: 12)
             if model.viewMode == .scene && model.tool != .select {
                 Button("Show Plan", action: showPlan)
                     .controlSize(.small)

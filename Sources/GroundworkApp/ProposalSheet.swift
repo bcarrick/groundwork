@@ -155,6 +155,36 @@ struct ProposalSheet: View {
                 }
             }
 
+            Section("Monthly Financing Offer") {
+                Toggle("Show Monthly Financing Line", isOn: $settings.showFinancing)
+                if settings.showFinancing {
+                    HStack {
+                        Text("Est. Monthly")
+                        Spacer()
+                        Text(FinancingCalculator.formattedMonthly(principal: grandTotal, aprPercent: settings.financingAPR, termMonths: settings.financingTermMonths))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(GroundworkStyle.accent)
+                            .monospacedDigit()
+                    }
+                    HStack {
+                        Text("APR %")
+                        Spacer()
+                        TextField("8.99", value: $settings.financingAPR, format: .number)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 68)
+                    }
+                    Picker("Term", selection: $settings.financingTermMonths) {
+                        Text("36 months (3 yr)").tag(36)
+                        Text("60 months (5 yr)").tag(60)
+                        Text("84 months (7 yr)").tag(84)
+                        Text("120 months (10 yr)").tag(120)
+                        Text("144 months (12 yr)").tag(144)
+                    }
+                    TextField("Promo Note", text: $settings.financingPromoNote)
+                        .font(.caption)
+                }
+            }
+
             Section("Scope Summary") {
                 TextEditor(text: $settings.scopeSummary)
                     .font(.callout)
@@ -221,6 +251,7 @@ struct ProposalSheet: View {
                 Toggle("2D Site Plan", isOn: $settings.includePlan)
                 Toggle("3D Perspective Showcase", isOn: $settings.includeHeroRenders)
                 Toggle("Plant Schedule", isOn: $settings.includePlantSchedule)
+                Toggle("4-Season Bloom & Color Calendar", isOn: $settings.includeBloomCalendar)
                 Toggle("Itemized Smart Data Estimate", isOn: $settings.includeEstimate)
                 Toggle("Terms & Client Signature Block", isOn: $settings.includeSignatureBlock)
             }
@@ -295,6 +326,13 @@ struct ProposalSheet: View {
                 Label("Email Proposal…", systemImage: "envelope")
             }
             .help("Open your Mail app with client address, quote #, and investment summary pre-filled")
+
+            Button {
+                exportTearSheetPDF()
+            } label: {
+                Label("Crew / Nursery Tear-Sheet…", systemImage: "checklist")
+            }
+            .help("Export internal Crew & Nursery pull-list PDF (no pricing, +10% material waste, keyed 2D field map)")
 
             Button {
                 printProposal()
@@ -405,6 +443,22 @@ struct ProposalSheet: View {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func exportTearSheetPDF() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        let safe = project.name.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(safe) - Crew & Nursery Tear-Sheet.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let renderer = TearSheetPDFRenderer(project: project, brand: store.brand, client: linkedClient)
+        let data = renderer.renderPDF()
+        do {
+            try data.write(to: url, options: .atomic)
+            NSWorkspace.shared.open(url)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

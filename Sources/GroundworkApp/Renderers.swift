@@ -184,6 +184,17 @@ enum DebugSnapshots {
                     }
                 }
             }
+            // Also export Crew & Nursery Tear-Sheet PDF pages for visual verification
+            let tearData = TearSheetPDFRenderer(project: sampleProject, brand: brand).renderPDF()
+            try? tearData.write(to: dir.appendingPathComponent("tearsheet.pdf"))
+            if let tdoc = PDFDocument(data: tearData) {
+                for i in 0..<tdoc.pageCount {
+                    if let page = tdoc.page(at: i) {
+                        let thumb = page.thumbnail(of: NSSize(width: 1224, height: 1584), for: .mediaBox)
+                        try? Renderers.png(thumb)?.write(to: dir.appendingPathComponent("tearsheet-page-\(i + 1).png"))
+                    }
+                }
+            }
         }
         if env["GROUNDWORK_DEBUG_PAGES"] == "1" {
             var p = project

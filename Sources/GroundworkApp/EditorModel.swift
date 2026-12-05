@@ -258,6 +258,11 @@ final class EditorModel {
     var overlapStack: [String] = []
     /// Object currently hovered in 2D or in the overlap layer pill.
     var hoveredObjectId: String?
+    /// Live 2D engineering & compliance overlays.
+    var showSetbacksOverlay = false
+    var showDrainageOverlay = false
+    var showSunHoursOverlay = false
+    var sunOverlaySeason: SunSeason = .summer
     /// Tracks whether the document has edits not yet written to disk.
     var hasUnsavedChanges = false
     /// Brief user feedback message shown in the status bar.

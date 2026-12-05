@@ -9,6 +9,7 @@ struct SmartDataView: View {
     private enum Report: String, CaseIterable, Identifiable {
         case quantities = "Quantities"
         case estimate = "Estimate"
+        case bloomCalendar = "Bloom Calendar"
 
         var id: Self { self }
     }
@@ -36,7 +37,7 @@ struct SmartDataView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 228)
+                .frame(width: 340)
                 Spacer()
                 if report == .quantities {
                     Text(project.units == .imperial ? "Feet & Inches" : "Metric")
@@ -51,6 +52,7 @@ struct SmartDataView: View {
             switch report {
             case .quantities: quantities(site)
             case .estimate: estimate(site)
+            case .bloomCalendar: bloomCalendarView
             }
             Divider()
             HStack(spacing: 10) {
@@ -58,6 +60,11 @@ struct SmartDataView: View {
                     Label("Branded Proposal PDF…", systemImage: "doc.text.image")
                 }
                 .help("Generate a client-ready branded proposal PDF with plan, 3D views, plant schedule, estimate & signature block")
+
+                Button { exportTearSheet() } label: {
+                    Label("Crew Tear-Sheet…", systemImage: "checklist")
+                }
+                .help("Export internal Crew & Nursery pull-list PDF (no pricing, +10% material waste, keyed field map)")
 
                 Button { emailProposal(site) } label: {
                     Label("Email Proposal…", systemImage: "envelope")
@@ -294,6 +301,116 @@ struct SmartDataView: View {
                 c.addActivity("Exported \(target.label) CSV", kind: .note)
                 p.crm = c
             }
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    // MARK: - 4-Season Bloom Calendar
+
+    @ViewBuilder private var bloomCalendarView: some View {
+        let report = BloomCalendar.compute(project)
+        if report.rows.isEmpty {
+            ContentUnavailableView("No Plants Placed Yet", systemImage: "camera.macro", description: Text("Add plants or use Smart Auto-Populate Planting Bed to see your 12-month 4-season bloom & color calendar."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        seasonCard("Spring Bloom", "\(report.springSpecies) spp.", .pink)
+                        seasonCard("Summer Bloom", "\(report.summerSpecies) spp.", .orange)
+                        seasonCard("Fall Color", "\(report.fallSpecies) spp.", .brown)
+                        seasonCard("Winter Structure", "\(report.winterSpecies) spp.", .teal)
+                        seasonCard("4-Season Score", "\(report.fourSeasonScore)/100", GroundworkStyle.accent)
+                    }
+
+                    if !report.gapMonths.isEmpty {
+                        let names = report.gapMonths.map { BloomCalendarReport.monthShortNames[$0 - 1] }.joined(separator: ", ")
+                        Label("Color gap in: \(names). Consider adding early/late bloomers or evergreens for year-round curb appeal.", systemImage: "sparkles")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 4) {
+                            Text("Species")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 210, alignment: .leading)
+                            ForEach(BloomCalendarReport.monthShortNames, id: \.self) { m in
+                                Text(m)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        Divider()
+                        ForEach(report.rows) { row in
+                            HStack(spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(Color(nsColor: NSColor(hex: row.foliageHex))).frame(width: 10, height: 10)
+                                    Text("\(row.common) (\(row.qty))")
+                                        .font(.callout)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 210, alignment: .leading)
+
+                                ForEach(0..<12, id: \.self) { m in
+                                    let kind = row.months[m]
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .fill(monthColor(row: row, kind: kind))
+                                        .frame(height: kind == .bloom || kind == .fallColor ? 14 : kind == .evergreen ? 10 : kind == .foliage ? 6 : 3)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                    .padding(14)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)) }
+                }
+                .padding(22)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+
+    private func seasonCard(_ title: String, _ value: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).foregroundStyle(tint).monospacedDigit()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)) }
+    }
+
+    private func monthColor(row: BloomCalendarRow, kind: MonthInterestKind) -> Color {
+        switch kind {
+        case .bloom: Color(nsColor: NSColor(hex: row.flowerHex ?? "#D95F87"))
+        case .fallColor: Color(nsColor: NSColor(hex: row.fallHex ?? "#D97724"))
+        case .evergreen: Color(nsColor: NSColor(hex: row.foliageHex)).opacity(0.85)
+        case .foliage: Color(nsColor: NSColor(hex: row.foliageHex)).opacity(0.28)
+        case .dormant: Color.secondary.opacity(0.14)
+        }
+    }
+
+    private func exportTearSheet() {
+        let panel = NSSavePanel()
+        let safe = project.name.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(safe) - Crew & Nursery Tear-Sheet.pdf"
+        panel.allowedContentTypes = [.pdf]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let linked = project.crm?.clientID.flatMap { CRMStore.shared.client(id: $0) }
+        let data = TearSheetPDFRenderer(project: project, brand: CRMStore.shared.brand, client: linked).renderPDF()
+        do {
+            try data.write(to: url, options: .atomic)
+            NSWorkspace.shared.open(url)
         } catch {
             exportError = error.localizedDescription
         }

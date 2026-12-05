@@ -175,6 +175,15 @@ final class ProposalPDFRenderer {
             }
         }
 
+        if settings.includeBloomCalendar {
+            let report = BloomCalendar.compute(project)
+            if !report.rows.isEmpty {
+                pages.append { ctx, num, total in
+                    self.drawBloomCalendarPage(report: report, in: ctx, pageNum: num, totalPages: total)
+                }
+            }
+        }
+
         if settings.includeEstimate {
             let lines = SmartData.estimate(project, site: site)
             let chunks = paginateEstimate(lines)
@@ -539,7 +548,8 @@ final class ProposalPDFRenderer {
 
         // Right: Investment Summary Highlight Card
         let totals = estimateTotals()
-        let cardH: CGFloat = 186
+        let showFin = settings.showFinancing && totals.grand > 0
+        let cardH: CGFloat = showFin ? 206 : 186
         let cardRect = r(rightX, y, rightW, cardH)
         fillRounded(ctx, rect: cardRect, radius: 10, fill: softTint, stroke: borderCol, lineWidth: 1)
         // Left forest green bar
@@ -553,16 +563,25 @@ final class ProposalPDFRenderer {
         let ix = rightX + 16
         let iw = rightW - 28
         drawText("ESTIMATED INVESTMENT", x: ix, y: y + 14, size: 8.5, weight: .bold, color: brandGreen)
-        drawText(money(totals.grand), x: ix, y: y + 30, size: 24, weight: .bold, color: brandGreen, maxW: iw)
+        drawText(money(totals.grand), x: ix, y: y + 29, size: 24, weight: .bold, color: brandGreen, maxW: iw)
 
-        ctx.setFillColor(borderCol.cgColor)
-        ctx.fill(r(ix, y + 66, iw, 0.75))
+        var ry: CGFloat
+        if showFin {
+            let mo = FinancingCalculator.formattedMonthly(principal: totals.grand, aprPercent: settings.financingAPR, termMonths: settings.financingTermMonths)
+            drawText("As low as \(mo) · \(settings.financingTermMonths) mo @ \(String(format: "%.2f", settings.financingAPR))%", x: ix, y: y + 59, size: 8.0, weight: .semibold, color: inkDark, maxW: iw)
+            ctx.setFillColor(borderCol.cgColor)
+            ctx.fill(r(ix, y + 76, iw, 0.75))
+            ry = y + 85
+        } else {
+            ctx.setFillColor(borderCol.cgColor)
+            ctx.fill(r(ix, y + 66, iw, 0.75))
+            ry = y + 76
+        }
 
-        var ry = y + 76
         func summaryRow(_ k: String, _ v: String, boldValue: Bool = false) {
-            drawText(k, x: ix, y: ry, size: 8.8, color: inkMuted)
-            drawText(v, x: ix + iw, y: ry, size: 8.8, weight: boldValue ? .semibold : .medium, color: inkDark, align: .right)
-            ry += 18
+            drawText(k, x: ix, y: ry, size: 8.6, color: inkMuted)
+            drawText(v, x: ix + iw, y: ry, size: 8.6, weight: boldValue ? .semibold : .medium, color: inkDark, align: .right)
+            ry += 17
         }
         summaryRow("Base Scope", money(totals.base))
         if totals.includedAddOns > 0 {
@@ -573,6 +592,9 @@ final class ProposalPDFRenderer {
         let optionalCount = settings.addOns.filter { !$0.included }.count
         if optionalCount > 0 {
             summaryRow("Optional Upgrades", "\(optionalCount) listed")
+        }
+        if showFin && !settings.financingPromoNote.isEmpty {
+            drawText(settings.financingPromoNote, x: ix, y: y + cardH - 17, size: 7.4, weight: .medium, color: brandGreen, maxW: iw)
         }
 
         drawPageFooter(in: ctx, pageNum: pageNum, totalPages: totalPages)
@@ -763,6 +785,99 @@ final class ProposalPDFRenderer {
         drawPageFooter(in: ctx, pageNum: pageNum, totalPages: totalPages)
     }
 
+    // MARK: - 4-Season Bloom & Visual Interest Calendar Page
+
+    private func drawBloomCalendarPage(report: BloomCalendarReport, in ctx: CGContext, pageNum: Int, totalPages: Int) {
+        drawPageHeader(sectionTitle: "4-Season Bloom & Color Calendar", subtitle: "Year-round bloom sequence, fall foliage display, and evergreen winter structure.", in: ctx)
+
+        var y: CGFloat = 80
+        // Top 4-Season KPI Banner
+        let stripH: CGFloat = 54
+        fillRounded(ctx, rect: r(margin, y, contentW, stripH), radius: 8, fill: softTint, stroke: borderCol)
+        let stats: [(String, String)] = [
+            ("SPRING BLOOM", "\(report.springSpecies) species"),
+            ("SUMMER BLOOM", "\(report.summerSpecies) species"),
+            ("FALL COLOR", "\(report.fallSpecies) species"),
+            ("WINTER STRUCTURE", "\(report.winterSpecies) species"),
+            ("4-SEASON SCORE", "\(report.fourSeasonScore) / 100"),
+        ]
+        let sw = contentW / CGFloat(stats.count)
+        for (i, st) in stats.enumerated() {
+            let sx = margin + CGFloat(i) * sw + 10
+            if i > 0 {
+                ctx.setFillColor(borderCol.cgColor)
+                ctx.fill(r(margin + CGFloat(i) * sw, y + 10, 0.75, stripH - 20))
+            }
+            drawText(st.0, x: sx, y: y + 11, size: 7.2, weight: .bold, color: brandGreen)
+            drawText(st.1, x: sx, y: y + 26, size: 11.5, weight: .bold, color: inkDark, maxW: sw - 16)
+        }
+        y += stripH + 16
+
+        // Table Header: Species + 12 Months
+        let nameW: CGFloat = 176
+        let monthW = (contentW - nameW - 12) / 12.0
+        let hdrH: CGFloat = 22
+        fillRounded(ctx, rect: r(margin, y, contentW, hdrH), radius: 5, fill: brandGreen)
+        drawText("SPECIES (QTY)", x: margin + 10, y: y + 6, size: 7.8, weight: .bold, color: .white)
+        for (m, label) in BloomCalendarReport.monthShortNames.enumerated() {
+            let mx = margin + nameW + CGFloat(m) * monthW + monthW / 2
+            drawText(label.uppercased(), x: mx, y: y + 6.5, size: 7.2, weight: .bold, color: .white, align: .center)
+        }
+        y += hdrH + 4
+
+        let rowH: CGFloat = 23
+        for (idx, row) in report.rows.prefix(21).enumerated() {
+            if idx % 2 == 1 {
+                ctx.setFillColor(altRow.cgColor)
+                ctx.fill(r(margin, y, contentW, rowH))
+            }
+            drawText("\(row.common) (\(row.qty))", x: margin + 10, y: y + 6, size: 8.6, weight: .medium, color: inkDark, maxW: nameW - 16)
+            for m in 0..<12 {
+                let kind = row.months[m]
+                let cellX = margin + nameW + CGFloat(m) * monthW + 2.5
+                let cellW = monthW - 5
+                switch kind {
+                case .bloom:
+                    let col = NSColor(hex: row.flowerHex ?? "#D95F87")
+                    fillRounded(ctx, rect: r(cellX, y + 4.5, cellW, 13.5), radius: 4, fill: col)
+                case .fallColor:
+                    let col = NSColor(hex: row.fallHex ?? "#D97724")
+                    fillRounded(ctx, rect: r(cellX, y + 4.5, cellW, 13.5), radius: 4, fill: col)
+                case .evergreen:
+                    let col = NSColor(hex: row.foliageHex)
+                    fillRounded(ctx, rect: r(cellX, y + 6.5, cellW, 9.5), radius: 3, fill: col.withAlphaComponent(0.78))
+                case .foliage:
+                    let col = NSColor(hex: row.foliageHex)
+                    fillRounded(ctx, rect: r(cellX, y + 8.5, cellW, 5.5), radius: 2.5, fill: col.withAlphaComponent(0.28))
+                case .dormant:
+                    ctx.setFillColor(borderCol.cgColor)
+                    ctx.fillEllipse(in: r(cellX + cellW / 2 - 1.5, y + 10, 3, 3))
+                }
+            }
+            ctx.setFillColor(borderCol.withAlphaComponent(0.55).cgColor)
+            ctx.fill(r(margin, y + rowH, contentW, 0.5))
+            y += rowH
+        }
+
+        // Legend Strip at bottom
+        let legY = max(y + 16, pageH - 86)
+        fillRounded(ctx, rect: r(margin, legY, contentW, 30), radius: 6, fill: softTint, stroke: borderCol)
+        let legendItems: [(String, NSColor)] = [
+            ("Peak Bloom", NSColor(hex: "#D95F87")),
+            ("Fall Foliage", NSColor(hex: "#D97724")),
+            ("Winter Evergreen", NSColor(hex: "#2D5A3F")),
+            ("Summer Foliage", NSColor(hex: "#A6CBB0")),
+        ]
+        let lw = (contentW - 24) / CGFloat(legendItems.count)
+        for (i, item) in legendItems.enumerated() {
+            let lx = margin + 12 + CGFloat(i) * lw
+            fillRounded(ctx, rect: r(lx, legY + 10, 12, 9), radius: 3, fill: item.1)
+            drawText(item.0, x: lx + 17, y: legY + 9.5, size: 7.8, weight: .medium, color: inkMuted, maxW: lw - 20)
+        }
+
+        drawPageFooter(in: ctx, pageNum: pageNum, totalPages: totalPages)
+    }
+
     // MARK: - Page 5+: Itemized Smart Data Estimate & Optional Upgrades
 
     private func paginateEstimate(_ lines: [EstimateLine]) -> [[EstimateLine]] {
@@ -916,13 +1031,19 @@ final class ProposalPDFRenderer {
         var y: CGFloat = 84
 
         // Payment Schedule Callout Card
-        let payCardH: CGFloat = 94
+        let showFin = settings.showFinancing && totals.grand > 0
+        let payCardH: CGFloat = showFin ? 124 : 94
         fillRounded(ctx, rect: r(margin, y, contentW, payCardH), radius: 8, fill: softTint, stroke: borderCol)
         drawText("PAYMENT SCHEDULE", x: margin + 14, y: y + 12, size: 8.5, weight: .bold, color: brandGreen)
         drawText("Proposal Total: \(money(totals.grand))   ·   Initial Deposit (\(Int(settings.depositPercent.rounded()))%): \(money(totals.deposit))",
                  x: margin + 14, y: y + 28, size: 11, weight: .bold, color: inkDark)
-        drawWrappedText(settings.paymentSchedule, x: margin + 14, y: y + 48, w: contentW - 28, maxH: 40, size: 9.2, color: inkMuted, lineSpacing: 3)
-        y += payCardH + 24
+        drawWrappedText(settings.paymentSchedule, x: margin + 14, y: y + 48, w: contentW - 28, maxH: 38, size: 9.2, color: inkMuted, lineSpacing: 3)
+        if showFin {
+            let mo = FinancingCalculator.formattedMonthly(principal: totals.grand, aprPercent: settings.financingAPR, termMonths: settings.financingTermMonths)
+            let finText = "Financing Option: As low as \(mo) (\(settings.financingTermMonths) mo @ \(String(format: "%.2f", settings.financingAPR))% APR) · \(settings.financingPromoNote)"
+            drawWrappedText(finText, x: margin + 14, y: y + 90, w: contentW - 28, maxH: 28, size: 8.6, weight: .semibold, color: brandGreen, lineSpacing: 2)
+        }
+        y += payCardH + 22
 
         // Terms & Conditions
         drawText("TERMS & CONDITIONS", x: margin, y: y, size: 9, weight: .bold, color: brandGreen)

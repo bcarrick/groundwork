@@ -25,6 +25,10 @@ struct PlanView: NSViewRepresentable {
         v.model = model
         v.hiddenLayers = model.hiddenPlanLayers
         v.hoveredObjectId = model.hoveredObjectId
+        v.showSetbacksOverlay = model.showSetbacksOverlay
+        v.showDrainageOverlay = model.showDrainageOverlay
+        v.showSunHoursOverlay = model.showSunHoursOverlay
+        v.sunOverlaySeason = model.sunOverlaySeason
         v.update(project: project, selection: model.selection, tool: model.tool, fitRequest: model.fitRequest)
         v.applyZoomRequest(model.planZoomSteps)
     }
@@ -43,6 +47,15 @@ final class PlanCanvas: NSView {
     var zoomRequest = 0
     var hiddenLayers: Set<PlanLayerCategory> = []
     var hoveredObjectId: String?
+    var showSetbacksOverlay = false
+    var showDrainageOverlay = false
+    var showSunHoursOverlay = false
+    var sunOverlaySeason: SunSeason = .summer
+    var cachedSunKey: SunCacheKey?
+    var cachedSunMap: SunHoursMap?
+    var cachedSunImage: CGImage?
+    var cachedDrainageKey: DrainageCacheKey?
+    var cachedDrainage: DrainageAnalysis?
 
     private func isLayerVisible(_ o: DesignObject) -> Bool {
         guard !printMode, !hiddenLayers.isEmpty else { return true }
@@ -209,6 +222,7 @@ final class PlanCanvas: NSView {
             drawBackground(ctx)
         }
         if planAppearance != .drafting { drawPaint(ctx) }
+        drawSunHoursOverlay(ctx)
         drawContours(ctx)
 
         let moving: (String, Double, Double)? = {
@@ -228,6 +242,8 @@ final class PlanCanvas: NSView {
         if !hiddenLayers.contains(.markup) || printMode {
             drawMarkup(ctx)
         }
+        drawDrainageOverlay(ctx)
+        drawSetbacksOverlay(ctx)
         if printMode {
             if showDims { drawDimensions(ctx) }
             if showLabels { drawObjectLabels(ctx) }

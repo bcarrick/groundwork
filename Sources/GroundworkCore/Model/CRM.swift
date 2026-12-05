@@ -215,8 +215,14 @@ public struct ProposalSettings: Codable, Equatable, Sendable {
     public var includePlan: Bool
     public var includeHeroRenders: Bool
     public var includePlantSchedule: Bool
+    public var includeBloomCalendar: Bool
     public var includeEstimate: Bool
     public var includeSignatureBlock: Bool
+    /// Optional monthly financing offer line on cover & investment pages.
+    public var showFinancing: Bool
+    public var financingAPR: Double
+    public var financingTermMonths: Int
+    public var financingPromoNote: String
 
     public init(
         quoteNumber: String = ProposalSettings.defaultQuoteNumber(),
@@ -230,8 +236,13 @@ public struct ProposalSettings: Codable, Equatable, Sendable {
         includePlan: Bool = true,
         includeHeroRenders: Bool = true,
         includePlantSchedule: Bool = true,
+        includeBloomCalendar: Bool = true,
         includeEstimate: Bool = true,
-        includeSignatureBlock: Bool = true
+        includeSignatureBlock: Bool = true,
+        showFinancing: Bool = true,
+        financingAPR: Double = 8.99,
+        financingTermMonths: Int = 120,
+        financingPromoNote: String = "12 Months Same-As-Cash Available (OAC)"
     ) {
         self.quoteNumber = quoteNumber
         self.issueDate = issueDate
@@ -244,8 +255,35 @@ public struct ProposalSettings: Codable, Equatable, Sendable {
         self.includePlan = includePlan
         self.includeHeroRenders = includeHeroRenders
         self.includePlantSchedule = includePlantSchedule
+        self.includeBloomCalendar = includeBloomCalendar
         self.includeEstimate = includeEstimate
         self.includeSignatureBlock = includeSignatureBlock
+        self.showFinancing = showFinancing
+        self.financingAPR = financingAPR
+        self.financingTermMonths = financingTermMonths
+        self.financingPromoNote = financingPromoNote
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quoteNumber = try c.decodeIfPresent(String.self, forKey: .quoteNumber) ?? Self.defaultQuoteNumber()
+        issueDate = try c.decodeIfPresent(String.self, forKey: .issueDate) ?? CRMDate.isoString(Date())
+        expirationDate = try c.decodeIfPresent(String.self, forKey: .expirationDate) ?? CRMDate.isoString(Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date())
+        depositPercent = try c.decodeIfPresent(Double.self, forKey: .depositPercent) ?? 30
+        paymentSchedule = try c.decodeIfPresent(String.self, forKey: .paymentSchedule) ?? "30% deposit upon proposal approval · 40% upon project mobilization · 30% upon substantial completion."
+        terms = try c.decodeIfPresent(String.self, forKey: .terms) ?? Self.defaultTerms
+        scopeSummary = try c.decodeIfPresent(String.self, forKey: .scopeSummary) ?? ""
+        addOns = try c.decodeIfPresent([ProposalAddOn].self, forKey: .addOns) ?? []
+        includePlan = try c.decodeIfPresent(Bool.self, forKey: .includePlan) ?? true
+        includeHeroRenders = try c.decodeIfPresent(Bool.self, forKey: .includeHeroRenders) ?? true
+        includePlantSchedule = try c.decodeIfPresent(Bool.self, forKey: .includePlantSchedule) ?? true
+        includeBloomCalendar = try c.decodeIfPresent(Bool.self, forKey: .includeBloomCalendar) ?? true
+        includeEstimate = try c.decodeIfPresent(Bool.self, forKey: .includeEstimate) ?? true
+        includeSignatureBlock = try c.decodeIfPresent(Bool.self, forKey: .includeSignatureBlock) ?? true
+        showFinancing = try c.decodeIfPresent(Bool.self, forKey: .showFinancing) ?? true
+        financingAPR = try c.decodeIfPresent(Double.self, forKey: .financingAPR) ?? 8.99
+        financingTermMonths = try c.decodeIfPresent(Int.self, forKey: .financingTermMonths) ?? 120
+        financingPromoNote = try c.decodeIfPresent(String.self, forKey: .financingPromoNote) ?? "12 Months Same-As-Cash Available (OAC)"
     }
 
     public static func defaultQuoteNumber(sequence: Int = 1, date: Date = Date()) -> String {
