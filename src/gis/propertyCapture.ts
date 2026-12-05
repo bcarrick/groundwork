@@ -1,8 +1,9 @@
 // Windows Property Capture Engine:
-// Collects publicly available imagery, building footprints, site features, and elevation data
-// for any address into a folder named "<address>.groundwork" with `context.md`, `metadata.json`, labeled
-// contact sheets and a Groundwork design "<address>.gwnative", matching Groundwork Native's format for
-// Groundwork, Blender, Claude and ChatGPT workflows.
+// Collects publicly available imagery, building footprints & addresses (Esri USA Structures with
+// OpenStreetMap fallback), county tax parcels & assessor records (Monroe County, NY + ArcGIS Online),
+// site features, 1 m USGS 3DEP bare-earth elevation (with Terrarium fallback), and USGS 3DEP LiDAR
+// point clouds from The National Map into "<address>.groundwork" with `context.md`, `metadata.json`,
+// labeled contact sheets, and a Groundwork design "<address>.gwnative".
 
 import { queryOverpass } from './overpass';
 import {
@@ -14,8 +15,68 @@ import {
 import { metersPerPixel, toLocal } from './gis';
 import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
 import { projectFileText } from '../app/interop';
-import { closestOnSegment, pointInPolygon, polyArea, centroid } from '../geom/path';
+import { closestOnSegment, polyArea, centroid } from '../geom/path';
 import type { Project, Vec2 } from '../model/types';
+import {
+  fetchParcelAt,
+  fetchUSAStructuresNear,
+  ParsedAddress,
+  USA_STRUCTURES_CREDIT,
+  type BuildingRecord,
+  type ParcelRecord,
+} from './publicRecords';
+import {
+  chooseCaptureTarget,
+  judgeAddressCheck,
+  type AddressCheck,
+} from './captureTarget';
+import {
+  analyzeLidar,
+  fetch3DEP,
+  USGS_3DEP_TERRAIN_CREDIT,
+  type LidarSummary,
+} from './lidar';
+
+export {
+  ParsedAddress,
+  USA_STRUCTURES_LAYER,
+  USA_STRUCTURES_CREDIT,
+  MONROE_COUNTY_PARCELS_URL,
+  KNOWN_PARCEL_LAYERS,
+  queryArcGIS,
+  fetchUSAStructuresNear,
+  fetchParcelAt,
+  parcelRecordFromFeature,
+  buildingRecordsFromFeatures,
+  discoverCountyParcelLayers,
+  type ArcGISFeature,
+  type BuildingRecord,
+  type ParcelRecord,
+} from './publicRecords';
+
+export {
+  chooseCaptureTarget,
+  judgeAddressCheck,
+  houseNumberToken,
+  probablyMisread,
+  type AddressCheck,
+  type AddressSighting,
+  type AddressCheckVerdict,
+  type TargetChoice,
+} from './captureTarget';
+
+export {
+  fetch3DEP,
+  floatTIFF,
+  analyzeLidar,
+  USGS_3DEP_EXPORT_URL,
+  USGS_3DEP_TERRAIN_CREDIT,
+  type LidarSummary,
+  type LidarBuilding,
+  type LidarRoofPlane,
+  type LidarTree,
+  type LidarShrub,
+} from './lidar';
 
 export type CoverageLevel = 'quick' | 'standard' | 'detailed';
 
@@ -27,6 +88,11 @@ export interface CaptureOptions {
   streetView: boolean;
   googleSatellite: boolean;
   coverage: CoverageLevel;
+  /** USGS 3DEP LiDAR point cloud from The National Map (US only; sets up Python on first use). */
+  lidar?: boolean;
+  /** Optional building point picked on the map; undefined to resolve from address/records. */
+  targetLat?: number;
+  targetLon?: number;
 }
 
 export interface AddressMatch {
@@ -49,6 +115,10 @@ export interface CapturedImage {
   fovDeg?: number;
   key: boolean;
   date?: string;
+  panoID?: string;
+  panoLatLon?: [number, number];
+  focalPx?: number;
+  numbers?: string[];
 }
 
 export interface FootprintStats {
@@ -104,7 +174,21 @@ export interface PropertyReport {
   images: CapturedImage[];
   notes: string[];
   sources: string[];
-  /** the Groundwork design written into the capture folder ("<address>.gwnative") */
+  /** How the target building was chosen (USA Structures address match, map pick, or nearest outline). */
+  targetMethod?: string;
+  /** Addressed building record from FEMA/ORNL/USGS USA Structures when matched. */
+  buildingRecord?: BuildingRecord;
+  /** County tax parcel & assessor record (Monroe County, NY + ArcGIS Online). */
+  parcel?: ParcelRecord;
+  /** Lot outline in local meters (x east, y north from building center). */
+  parcelOutline?: [number, number][];
+  /** Verification of the typed house number against building record, parcel, and street photos. */
+  addressCheck?: AddressCheck;
+  /** USGS 3DEP LiDAR point-cloud measurements when captured. */
+  lidar?: LidarSummary;
+  /** Elevation source description ("USGS 3DEP lidar-derived bare earth, 1 m" or coarse fallback). */
+  terrainSource?: string;
+  /** The Groundwork design written into the capture folder ("<address>.gwnative"). */
   designFile?: string;
 }
 
@@ -114,6 +198,8 @@ export interface CaptureEvent {
   message: string;
   previewDataUrl?: string;
   file?: string;
+  /** Live status of the background USGS LiDAR analysis when running or completed. */
+  background?: string;
 }
 
 const EARTH_R = 6378137.0;
@@ -130,7 +216,7 @@ export function compass(deg: number): string {
   return names[Math.floor((d + 22.5) / 45) % 8];
 }
 
-function offsetLatLon(lat: number, lon: number, bearing: number, meters: number): { lat: number; lon: number } {
+export function offsetLatLon(lat: number, lon: number, bearing: number, meters: number): { lat: number; lon: number } {
   const b = (bearing * Math.PI) / 180;
   return {
     lat: lat + ((meters * Math.cos(b)) / EARTH_R) * (180 / Math.PI),
@@ -146,7 +232,7 @@ function lonLatToPixel(lon: number, lat: number, z: number): { x: number; y: num
   return { x, y };
 }
 
-function ringPoints(c: CoverageLevel): Array<{ bearing: number; meters: number }> {
+export function ringPoints(c: CoverageLevel): Array<{ bearing: number; meters: number }> {
   const rings: Array<[number, number]> =
     c === 'quick' ? [[25, 4]] : c === 'standard' ? [[20, 8], [40, 4]] : [[15, 8], [30, 8], [50, 8]];
   const pts: Array<{ bearing: number; meters: number }> = [{ bearing: 0, meters: 0 }];
@@ -160,7 +246,7 @@ function streetViewPanoLimit(c: CoverageLevel): number {
   return c === 'quick' ? 3 : c === 'standard' ? 6 : 10;
 }
 
-function computeFootprintStats(pts: Vec2[]): FootprintStats | undefined {
+export function computeFootprintStats(pts: Vec2[]): FootprintStats | undefined {
   if (pts.length < 3) return undefined;
   let perimeterM = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -204,7 +290,7 @@ function computeFootprintStats(pts: Vec2[]): FootprintStats | undefined {
   };
 }
 
-function fitSlope(grid: Float32Array, nx: number, ny: number, sizeM: number): SlopeInfo | undefined {
+export function fitSlope(grid: Float32Array, nx: number, ny: number, sizeM: number): SlopeInfo | undefined {
   if (nx < 2 || ny < 2 || grid.length !== nx * ny) return undefined;
   let mn = Infinity,
     mx = -Infinity;
@@ -234,6 +320,37 @@ function fitSlope(grid: Float32Array, nx: number, ny: number, sizeM: number): Sl
     downhillBearingDeg: grade < 0.5 ? undefined : bearingDeg({ x: 0, y: 0 }, { x: -a, y: -b }),
     sampledSizeM: sizeM,
   };
+}
+
+/**
+ * Describes where a point (x east, y north in meters) sits relative to the house
+ * (front yard, back yard, left/right side yard as seen from the street, or against the house).
+ */
+export function yardDescription(
+  report: Pick<PropertyReport, 'footprint' | 'street'>,
+  x: number,
+  y: number,
+): string {
+  const d = Math.hypot(x, y);
+  const dir = compass(bearingDeg({ x: 0, y: 0 }, { x, y }));
+  const fp = report.footprint;
+  if (!fp || fp.length <= 2) return `${d.toFixed(0)} m ${dir} of the house`;
+  const b = ((report.street?.bearingDeg ?? 180) * Math.PI) / 180;
+  const sx = Math.sin(b);
+  const sy = Math.cos(b);
+  const tx = sy;
+  const ty = -sx;
+  const ps = fp.map((p) => p[0] * sx + p[1] * sy);
+  const pt = fp.map((p) => p[0] * tx + p[1] * ty);
+  const along = x * sx + y * sy;
+  const across = x * tx + y * ty;
+  let zone: string;
+  if (along > Math.max(...ps) + 0.5) zone = 'front yard';
+  else if (along < Math.min(...ps) - 0.5) zone = 'back yard';
+  else if (across > Math.max(...pt)) zone = 'left side yard';
+  else if (across < Math.min(...pt)) zone = 'right side yard';
+  else zone = 'against the house';
+  return `${zone}, ${d.toFixed(0)} m ${dir} of the house center`;
 }
 
 function loadImgFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
@@ -301,7 +418,13 @@ async function stitchTiles(
   return { canvas, mpp, px, loaded };
 }
 
-function annotateAerial(src: HTMLCanvasElement, mpp: number, footprint?: [number, number][]): HTMLCanvasElement {
+function annotateAerial(
+  src: HTMLCanvasElement,
+  mpp: number,
+  footprint?: [number, number][],
+  parcelOutline?: [number, number][],
+  neighbors?: NearbyBuilding[],
+): HTMLCanvasElement {
   const w = src.width;
   const h = src.height;
   const out = document.createElement('canvas');
@@ -312,6 +435,40 @@ function annotateAerial(src: HTMLCanvasElement, mpp: number, footprint?: [number
   const cx = w / 2;
   const cy = h / 2;
   const s = w / 1000;
+
+  // Neighbors thin white, lot lines dashed yellow, main house red on top (matching Groundwork Native).
+  if (neighbors && neighbors.length > 0) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = Math.max(1, 1.5 * s);
+    for (const n of neighbors) {
+      if (n.outline.length <= 2) continue;
+      ctx.beginPath();
+      n.outline.forEach(([x, y], i) => {
+        const px = cx + x / mpp;
+        const py = cy - y / mpp;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  if (parcelOutline && parcelOutline.length > 2) {
+    ctx.strokeStyle = 'rgba(255, 217, 25, 1)';
+    ctx.lineWidth = Math.max(2, 2.5 * s);
+    ctx.setLineDash([10 * s, 6 * s]);
+    ctx.beginPath();
+    parcelOutline.forEach(([x, y], i) => {
+      const px = cx + x / mpp;
+      const py = cy - y / mpp;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   if (footprint && footprint.length > 2) {
     ctx.strokeStyle = 'rgba(255, 38, 25, 0.95)';
@@ -491,7 +648,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push(`# Property context: ${report.address}`);
   md.push('');
   md.push(
-    `Collected by Groundwork Windows on ${date} from public map sources, for building a 3D model of this property in Blender or another 3D app. The images are in the folders next to this file; \`metadata.json\` holds the same information for scripts.`,
+    `Collected by Groundwork on ${date} from public map sources, for building a 3D model of this property in Blender or another 3D app. The images are in the folders next to this file; \`metadata.json\` holds the same information for scripts.`,
   );
   md.push('');
 
@@ -503,9 +660,46 @@ export function renderContextMarkdown(report: PropertyReport): string {
     `- Coordinates: ${f(report.lat, 6)}, ${f(report.lon, 6)}${report.footprint ? ' (center of the main building)' : ' (geocoded point; no building outline was found)'}`,
   );
   md.push(
+    `- 3D views to look around in (online; Google's terms don't allow exporting its 3D models, so use the lidar files for measurements): [Google Earth](https://earth.google.com/web/@${f(report.lat, 6)},${f(report.lon, 6)},${f((report.lidar?.groundZ ?? 100) + 10, 0)}a,150d,35y,0h,60t,0r) · [Google Maps 3D](https://www.google.com/maps/@${f(report.lat, 6)},${f(report.lon, 6)},120a,35y,0h,60t/data=!3m1!1e3) · [Apple Maps](https://maps.apple.com/?ll=${f(report.lat, 6)},${f(report.lon, 6)}&t=k&z=19)`,
+  );
+  md.push(
     `- Maps: [Google Maps](https://www.google.com/maps/@${f(report.lat, 6)},${f(report.lon, 6)},40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=${f(report.lat, 6)}&mlon=${f(report.lon, 6)}#map=19/${f(report.lat, 6)}/${f(report.lon, 6)})`,
   );
   md.push('');
+
+  if (report.addressCheck) {
+    const c = report.addressCheck;
+    md.push('## Address check');
+    md.push('');
+    if (c.verdict === 'confirmed') {
+      md.push(`**Confirmed:** this is ${report.address}. ${c.summary}`);
+    } else if (c.verdict === 'mismatch') {
+      md.push(
+        `**Warning: this may not be ${report.address}.** ${c.summary} Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.`,
+      );
+    } else {
+      md.push(`**Not verified.** ${c.summary}`);
+    }
+    if (report.targetMethod) {
+      md.push('');
+      md.push(`Target building chosen by: ${report.targetMethod}.`);
+    }
+    if (c.sightings.length > 0) {
+      md.push('');
+      md.push('House numbers read in photos:');
+      md.push('');
+      for (const s of c.sightings.slice(0, 20)) {
+        const aim =
+          s.building === 'target' ? ' (aimed at this building)' : s.building ? ` (aimed at ${s.building})` : '';
+        md.push(`- \`${s.file}\`: ${s.numbers.join(', ')}${aim}`);
+      }
+    }
+    if (c.neighborAddresses.length > 0) {
+      md.push('');
+      md.push(`Neighboring buildings by record: ${c.neighborAddresses.join('; ')}.`);
+    }
+    md.push('');
+  }
 
   md.push('## Coordinate system');
   md.push('');
@@ -518,7 +712,12 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push('');
   if (report.stats) {
     const s = report.stats;
-    md.push('From the OpenStreetMap outline (traced from aerial imagery; usually within about a meter, but check it against the images):');
+    const isPureUsaStructures = Boolean(report.buildingRecord) && Object.keys(report.buildingTags).length === 0;
+    md.push(
+      isPureUsaStructures
+        ? 'From the USA Structures outline (traced from recent aerial imagery; usually within about a meter, but check it against the images):'
+        : 'From the mapped outline (traced from aerial imagery; usually within about a meter, but check it against the images):',
+    );
     md.push('');
     md.push(`- Footprint area: ${f(s.areaM2, 0)} m² (${f(s.areaM2 * 10.7639, 0)} sq ft)`);
     md.push(
@@ -530,9 +729,9 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push(`- Perimeter: ${f(s.perimeterM)} m, ${s.vertexCount} corners`);
   } else {
     md.push(
-      report.osmLookupError
+      report.osmLookupError && !report.buildingRecord
         ? 'The OpenStreetMap lookup failed during this capture, so there is no building outline (it may exist in OpenStreetMap - try capturing again later). Estimate the size from `aerial/` and `maps/` (the annotated Esri image has a scale bar).'
-        : 'No building outline was found in OpenStreetMap at this address. Estimate the size from `aerial/` (the annotated Esri image has a scale bar).',
+        : 'No building outline was found at this address. Estimate the size from `aerial/` (the annotated Esri image has a scale bar).',
     );
   }
 
@@ -559,15 +758,26 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push('');
     md.push(...tagLines);
   }
+  const lidarBld = report.lidar?.building;
   const rawHeight = report.buildingTags['height'] ? parseFloat(report.buildingTags['height']) : NaN;
   const rawLevels = report.buildingTags['building:levels'] ? parseFloat(report.buildingTags['building:levels']) : NaN;
-  if (Number.isFinite(rawHeight)) {
+  const levels = Number.isFinite(rawLevels) ? rawLevels : (report.parcel?.stories ?? NaN);
+  if (lidarBld && report.lidar) {
+    md.push('');
+    const eavePart =
+      lidarBld.eaveM != null
+        ? `, eaves about ${f(lidarBld.eaveM)} m (${f(lidarBld.eaveM * 3.28084, 0)} ft)`
+        : '';
+    md.push(
+      `Measured by USGS lidar (${report.lidar.survey}): roof ridge ${f(lidarBld.ridgeM)} m (${f(lidarBld.ridgeM * 3.28084, 0)} ft) above the ground at the house${eavePart}. See "Lidar measurements" below for the roof planes.`,
+    );
+  } else if (Number.isFinite(rawHeight)) {
     md.push('');
     md.push(`Mapped height: ${f(rawHeight)} m to the top of the roof.`);
-  } else if (Number.isFinite(rawLevels)) {
+  } else if (Number.isFinite(levels)) {
     md.push('');
     md.push(
-      `No height is mapped. With ${f(rawLevels, 0)} level${rawLevels === 1 ? '' : 's'}, expect about ${f(rawLevels * 3)} m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street views.`,
+      `No height is mapped. With ${f(levels, 0)} level${levels === 1 ? '' : 's'}, expect about ${f(levels * 3)} m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street views.`,
     );
   } else {
     md.push('');
@@ -584,6 +794,52 @@ export function renderContextMarkdown(report: PropertyReport): string {
   }
   md.push('');
 
+  if (report.parcel) {
+    const p = report.parcel;
+    md.push('## Lot and assessor record');
+    md.push('');
+    md.push(
+      `From ${p.source}${p.parcelID ? `, parcel ${p.parcelID}` : ''}. Assessor data can lag behind renovations; trust the photos for what you see.`,
+    );
+    md.push('');
+    const facts: string[] = [];
+    if (p.address) facts.push(`Parcel address: ${p.address}`);
+    if (p.acres !== undefined) {
+      facts.push(`Lot: ${f(p.acres, 2)} acres (${f(p.acres * 4046.86, 0)} m², ${f(p.acres * 43560, 0)} sq ft)`);
+    }
+    if (p.frontageFt !== undefined && p.depthFt !== undefined) {
+      facts.push(`Frontage × depth: ${f(p.frontageFt, 0)} ft × ${f(p.depthFt, 0)} ft`);
+    }
+    if (p.yearBuilt !== undefined) facts.push(`Year built: ${p.yearBuilt}`);
+    if (p.style) facts.push(`Style: ${p.style}`);
+    if (p.stories !== undefined) {
+      facts.push(`Stories: ${f(p.stories, p.stories === Math.round(p.stories) ? 0 : 1)}`);
+    }
+    if (p.livingAreaSqFt !== undefined) {
+      facts.push(`Living area: ${f(p.livingAreaSqFt, 0)} sq ft (${f(p.livingAreaSqFt / 10.7639, 0)} m²)`);
+    }
+    if (p.exteriorWall) facts.push(`Exterior walls: ${p.exteriorWall}`);
+    if (p.bedrooms !== undefined) facts.push(`Bedrooms: ${p.bedrooms}`);
+    if (p.fullBaths !== undefined || p.halfBaths !== undefined) {
+      facts.push(`Bathrooms: ${p.fullBaths ?? 0} full, ${p.halfBaths ?? 0} half`);
+    }
+    if (p.basement) facts.push(`Basement: ${p.basement}`);
+    if (p.propertyClass) facts.push(`Property class: ${p.propertyClass}`);
+    if (p.lotDescription) facts.push(`Recorded as: ${p.lotDescription}`);
+    for (const fact of facts) md.push(`- ${fact}`);
+    if (report.parcelOutline && report.parcelOutline.length > 2) {
+      md.push('');
+      md.push(
+        `Lot lines (x, y in meters from the building center, ${report.parcelOutline.length} points; curved fronts have many points):`,
+      );
+      md.push('');
+      md.push('```');
+      md.push(report.parcelOutline.map(([x, y]) => `(${f(x, 1)}, ${f(y, 1)})`).join(', '));
+      md.push('```');
+    }
+    md.push('');
+  }
+
   md.push('## Site');
   md.push('');
   if (report.street) {
@@ -592,32 +848,175 @@ export function renderContextMarkdown(report: PropertyReport): string {
     );
   }
   if (report.slope) {
+    const terrainLabel = report.terrainSource ?? 'public elevation data';
     if (report.slope.downhillBearingDeg !== undefined) {
       md.push(
-        `- Terrain: about ${f(report.slope.gradePercent)} % average grade falling toward the ${compass(report.slope.downhillBearingDeg)}, ${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square (coarse public elevation data, ~5 m resolution).`,
+        `- Terrain: about ${f(report.slope.gradePercent)} % average grade falling toward the ${compass(report.slope.downhillBearingDeg)}, ${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square (${terrainLabel}).`,
       );
     } else {
       md.push(
-        `- Terrain: essentially flat (${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square, coarse public elevation data).`,
+        `- Terrain: essentially flat (${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square, ${terrainLabel}).`,
       );
     }
   }
-  if (report.nearbyBuildings > 0) md.push(`- Other buildings within 60 m: ${report.nearbyBuildings}`);
+  if (report.neighbors && report.neighbors.length > 0) {
+    md.push('- Nearby buildings (center x, y from this building; outlines are in `metadata.json`):');
+    for (const n of report.neighbors.slice(0, 12)) {
+      const dist = Math.hypot(n.center[0], n.center[1]);
+      const dir = compass(bearingDeg({ x: 0, y: 0 }, { x: n.center[0], y: n.center[1] }));
+      const areaSuffix = n.areaM2 !== undefined ? `, ${f(n.areaM2, 0)} m² footprint` : '';
+      md.push(
+        `  - ${n.address ?? 'unaddressed building'}: (${f(n.center[0], 0)}, ${f(n.center[1], 0)}), ${f(dist, 0)} m ${dir}${areaSuffix}`,
+      );
+    }
+  } else if (report.nearbyBuildings > 0) {
+    md.push(`- Other buildings within 60 m: ${report.nearbyBuildings}`);
+  }
   if (report.features.length) {
     md.push('- Mapped features nearby (OpenStreetMap; small things like trees and fences are often missing):');
     for (const ft of report.features.slice(0, 25)) {
       md.push(`  - ${ft.kind}${ft.name ? ` "${ft.name}"` : ''}: ${f(ft.distanceM, 0)} m ${compass(ft.bearingDeg)}`);
     }
   }
-  if (!report.street && !report.slope && !report.features.length && report.nearbyBuildings === 0) {
+  if (!report.street && !report.slope && !report.features.length && report.nearbyBuildings === 0 && !report.neighbors?.length) {
     md.push('No site information was collected.');
   }
   md.push('');
 
+  if (report.lidar) {
+    const l = report.lidar;
+    md.push('## Lidar measurements');
+    md.push('');
+    md.push(
+      `USGS 3DEP lidar, survey ${l.survey}: ${l.pointCount} points within ${f(l.radiusM, 0)} m. Heights are above the ground at the house; positions use this file's coordinates. Lidar shows the property as it was on the survey date, so newer trees and additions won't be in it.`,
+    );
+    for (const n of l.notes ?? []) {
+      md.push('');
+      md.push(n);
+    }
+    md.push('');
+    if (l.building) {
+      const b = l.building;
+      const eaveTxt = b.eaveM != null ? `; eaves about ${f(b.eaveM)} m (${f(b.eaveM * 3.28084, 0)} ft)` : '';
+      md.push(
+        `- Roof ridge: ${f(b.ridgeM)} m (${f(b.ridgeM * 3.28084, 0)} ft); average roof surface ${f(b.meanRoofM)} m${eaveTxt}`,
+      );
+      if (b.roofPlanes.length > 0) {
+        md.push(`- Roof planes (the faces of the roof, from ${b.roofPoints} roof points):`);
+        md.push('');
+        md.push('| Faces | Pitch | Rise per 12 | Area |');
+        md.push('|---|---|---|---|');
+        for (const p of b.roofPlanes) {
+          const faces = p.facesDeg != null ? `${f(p.facesDeg, 0)}° ${compass(p.facesDeg)}` : 'flat';
+          const rise = p.pitch12 != null ? `${f(p.pitch12, 1)}/12` : '';
+          md.push(`| ${faces} | ${f(p.pitchDeg, 0)}° | ${rise} | ${f(p.areaM2, 0)} m² |`);
+        }
+        md.push('');
+        md.push(
+          '  Large planes facing opposite directions mark a gable or hip ridge running between them; four similar planes facing all sides mean a hip roof.',
+        );
+      }
+    }
+    md.push(`- Ground: ${f(l.terrainRangeM)} m of relief within ${f(l.radiusM, 0)} m; the bare-earth mesh is \`lidar/terrain_1m.obj\`.`);
+    if (l.trees.length > 0) {
+      const near = l.trees
+        .filter((t) => Math.hypot(t.x, t.y) < 35)
+        .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+      const tallest = Math.max(...l.trees.map((t) => t.heightM));
+      md.push(`- Trees: ${l.trees.length} treetops found (tallest ${f(tallest)} m). Nearest the house:`);
+      md.push('');
+      md.push('| x, y (m) | Height | Crown radius |');
+      md.push('|---|---|---|');
+      for (const t of near.slice(0, 25)) {
+        md.push(`| (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m | ${f(t.crownRadiusM)} m |`);
+      }
+      md.push('');
+      md.push('  All trees are in `metadata.json` under `lidar.trees`.');
+    }
+    md.push(
+      "- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green; import in Blender with File > Import > Stanford PLY) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.",
+    );
+    md.push('');
+  }
+
+  const hasOsmTrees = report.features.some((ft) => ft.kind.startsWith('tree'));
+  const hasCloseups = report.images.some((im) => im.file.includes('/closeups/'));
+  if (report.lidar || hasOsmTrees || hasCloseups) {
+    md.push('## Landscape inventory');
+    md.push('');
+    md.push(
+      'What the data shows growing around the house. Lidar gives positions and sizes but not species; identify them in the street-level photos listed below.',
+    );
+    md.push('');
+    if (report.lidar) {
+      const l = report.lidar;
+      if (l.canopyOnLotPercent != null) {
+        md.push(`- Tree canopy covers about ${f(l.canopyOnLotPercent, 0)} % of the lot.`);
+      }
+      const lotTrees = l.trees
+        .filter((t) => t.onLot ?? Math.hypot(t.x, t.y) < 30)
+        .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+      if (lotTrees.length > 0) {
+        const whereHdr = l.trees[0]?.onLot !== undefined ? 'on the lot' : 'within 30 m';
+        md.push(`- Trees ${whereHdr} (${lotTrees.length}), nearest first:`);
+        md.push('');
+        md.push('| Where | x, y (m) | Height | Crown spread |');
+        md.push('|---|---|---|---|');
+        for (const t of lotTrees.slice(0, 30)) {
+          md.push(
+            `| ${yardDescription(report, t.x, t.y)} | (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m (${f(t.heightM * 3.28084, 0)} ft) | ${f(t.crownRadiusM * 2)} m |`,
+          );
+        }
+        md.push('');
+      }
+      if (l.shrubs && l.shrubs.length > 0) {
+        md.push(
+          "- Low plantings (0.5–3 m tall: shrubs, hedges, bed plantings; lidar can't tell these from fences or parked cars, so check the photos):",
+        );
+        md.push('');
+        md.push('| Where | x, y (m) | Height | Size |');
+        md.push('|---|---|---|---|');
+        for (const sh of l.shrubs.slice(0, 25)) {
+          md.push(
+            `| ${yardDescription(report, sh.x, sh.y)} | (${f(sh.x)}, ${f(sh.y)}) | ${f(sh.heightM)} m | ${f(sh.areaM2, 0)} m², ${f(sh.lengthM)} m long |`,
+          );
+        }
+        md.push('');
+      }
+    }
+    const osmTrees = report.features.filter((ft) => ft.kind.startsWith('tree'));
+    if (osmTrees.length > 0) {
+      md.push(
+        `- Trees mapped in OpenStreetMap: ${osmTrees
+          .slice(0, 10)
+          .map((t) => `${t.kind}, ${f(t.distanceM, 0)} m ${compass(t.bearingDeg)}`)
+          .join('; ')}.`,
+      );
+    }
+    const closeups = report.images.filter((im) => im.file.includes('/closeups/'));
+    if (closeups.length > 0) {
+      md.push('- Photos for identifying plants and beds:');
+      for (const im of closeups) {
+        if (im.file.includes('beds') || im.file.includes('yard') || im.file.includes('side') || im.file.endsWith('front.jpg')) {
+          md.push(`  - \`${im.file}\`: ${im.description}`);
+        }
+      }
+    }
+    md.push('');
+    md.push(
+      "When modeling, list each bed's outline and each plant's species, position and mature size; ask for species from the photos where the leaves, bark or form are clear, and say when a guess is uncertain.",
+    );
+    md.push('');
+  }
+
   if (report.designFile) {
     md.push('## Groundwork design');
     md.push('');
-    md.push(`\`${report.designFile}\` in this folder is a Groundwork design of the property: the aerial photo and terrain, the house from its outline, neighboring buildings, and a saved view matching each Street View photo. It opens in Groundwork on Windows and Mac.`);
+    const lidarHouse = report.lidar?.building ? ' and lidar heights' : '';
+    const lidarPlants = report.lidar ? ', trees and shrubs at their measured positions and sizes (species are placeholders)' : '';
+    md.push(
+      `\`${report.designFile}\` in this folder opens in Groundwork on Windows and Mac with the aerial photo and terrain, the house from its outline${lidarHouse}, the lot lines, neighboring buildings${lidarPlants}, and a saved view matching each Street View photo.`,
+    );
     md.push('');
   }
 
@@ -651,7 +1050,10 @@ export function renderContextMarkdown(report: PropertyReport): string {
       const heading = im.headingDeg !== undefined ? `${f(im.headingDeg, 0)}° ${compass(im.headingDeg)}` : '';
       const look = im.lookDownDeg !== undefined ? `${f(im.lookDownDeg, 0)}°` : '';
       const dist = im.distanceM !== undefined ? `${f(im.distanceM, 0)} m` : '';
-      md.push(`| \`${im.file}\` | ${im.source} | ${heading} | ${look} | ${dist} | ${cam} | ${im.description}${im.date ? ` (${im.date})` : ''} |`);
+      const fovTxt = im.fovDeg !== undefined ? `; ${f(im.fovDeg, 0)}° field of view` : '';
+      md.push(
+        `| \`${im.file}\` | ${im.source} | ${heading} | ${look} | ${dist} | ${cam} | ${im.description}${fovTxt}${im.date ? ` (${im.date})` : ''} |`,
+      );
     }
     md.push('');
   }
@@ -700,8 +1102,9 @@ export async function runPropertyCapture(params: {
   const report: PropertyReport = {
     address: address || match.label,
     resolvedAddress: match.label,
-    lat: match.lat,
-    lon: match.lon,
+    // A building picked on the map is the aim point until (and unless) an outline is found at it.
+    lat: options.targetLat ?? match.lat,
+    lon: options.targetLon ?? match.lon,
     geocodedLat: match.lat,
     geocodedLon: match.lon,
     createdAt: new Date().toISOString(),
@@ -717,6 +1120,7 @@ export async function runPropertyCapture(params: {
   let done = 0;
   let total =
     (options.siteInfo ? 2 : 0) +
+    (options.lidar ? 1 : 0) +
     (options.aerial ? 3 : 0) +
     (options.usgsAerial ? 1 : 0) +
     (options.osmMap ? 1 : 0) +
@@ -725,9 +1129,12 @@ export async function runPropertyCapture(params: {
     3;
 
   let lastMessage = '';
+  let lidarStatus: string | undefined;
+  let lidarRunning = false;
+
   const emit = (message: string, previewDataUrl?: string, file?: string) => {
     if (message) lastMessage = message;
-    onEvent({ done, total: Math.max(total, done), message: lastMessage, previewDataUrl, file });
+    onEvent({ done, total: Math.max(total, done), message: lastMessage, previewDataUrl, file, background: lidarStatus });
   };
   const step = (message: string, previewDataUrl?: string, file?: string) => {
     done++;
@@ -752,12 +1159,16 @@ export async function runPropertyCapture(params: {
   try {
     emit(`Starting capture of ${report.address}…`);
 
-    // 1. Site info & elevation
+    // 1. Site info: USA Structures + OpenStreetMap fallback, Monroe County / ArcGIS parcels, USGS 3DEP 1 m elevation + Terrarium fallback
     if (options.siteInfo) {
       checkAbort();
-      emit('Looking up building footprint & nearby features in OpenStreetMap…');
+      emit('Looking up the building in USA Structures and OpenStreetMap…');
       const lat0 = match.lat;
       const lon0 = match.lon;
+
+      // Run FEMA/ORNL/USGS USA Structures in parallel with OpenStreetMap Overpass.
+      const recordLookup = fetchUSAStructuresNear(lat0, lon0, 120).catch(() => [] as BuildingRecord[]);
+
       const around = (r: number) => `(around:${r},${lat0},${lon0})`;
       const q =
         `[out:json][timeout:25];(` +
@@ -772,22 +1183,34 @@ export async function runPropertyCapture(params: {
         report.sources.push('Building outline, tags and nearby features: © OpenStreetMap contributors (ODbL)');
       } catch (e) {
         const firstErr = e instanceof Error ? e.message : String(e);
-        // The full feature query is the heavy one; a busy server may still answer a buildings-only query.
         checkAbort();
         emit('OpenStreetMap was busy - retrying with buildings only…');
         try {
           elements = await queryOverpass(`[out:json][timeout:25];way["building"]${around(70)};out tags geom;`);
           report.sources.push('Building outline and tags: © OpenStreetMap contributors (ODbL)');
-          report.notes.push(`OpenStreetMap feature lookup failed (${firstErr}); only building outlines were loaded, so roads, trees and other nearby features are missing.`);
+          report.notes.push(
+            `OpenStreetMap feature lookup failed (${firstErr}); only building outlines were loaded, so roads, trees and other nearby features are missing.`,
+          );
         } catch (e2) {
           report.osmLookupError = e2 instanceof Error ? e2.message : String(e2);
           report.notes.push(`OpenStreetMap lookup failed: ${report.osmLookupError}`);
         }
       }
+      const records = await recordLookup;
+      if (records.length > 0) {
+        report.sources.push(USA_STRUCTURES_CREDIT);
+      }
       checkAbort();
 
       const local = (geom: Array<{ lat: number; lon: number }>): Vec2[] => {
         const pts = geom.map((g) => toLocal(lat0, lon0, g.lat, g.lon));
+        if (pts.length > 2 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 0.01) {
+          pts.pop();
+        }
+        return pts;
+      };
+      const localLatLonRing = (ring: [number, number][]): Vec2[] => {
+        const pts = ring.map(([la, lo]) => toLocal(lat0, lon0, la, lo));
         if (pts.length > 2 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 0.01) {
           pts.pop();
         }
@@ -808,28 +1231,30 @@ export async function runPropertyCapture(params: {
       };
 
       const buildings = elements.filter((el) => el.tags?.building && Array.isArray(el.geometry) && el.geometry.length >= 4);
-      const origin: Vec2 = { x: 0, y: 0 };
-      let main = buildings.find((el) => pointInPolygon(origin, local(el.geometry)));
-      if (!main && buildings.length) {
-        let bestDist = Infinity;
-        for (const el of buildings) {
-          const d = distToRing(origin, local(el.geometry), true).d;
-          if (d < bestDist && d < 35) {
-            bestDist = d;
-            main = el;
-          }
-        }
-      }
+      const pick =
+        options.targetLat !== undefined && options.targetLon !== undefined
+          ? toLocal(lat0, lon0, options.targetLat, options.targetLon)
+          : undefined;
 
-      let center: Vec2 = origin;
-      if (main) {
-        let pts = local(main.geometry);
+      const choice = chooseCaptureTarget({
+        address: report.address,
+        pick,
+        osm: buildings.map((b) => ({ outline: local(b.geometry), tags: b.tags ?? {} })),
+        records: records.map((r) => ({ record: r, outline: localLatLonRing(r.outline) })),
+      });
+      report.targetMethod = choice.method;
+      if (choice.note) report.notes.push(choice.note);
+
+      let center: Vec2 = pick ?? { x: 0, y: 0 };
+      if (choice.outline && choice.outline.length >= 3) {
+        let pts = [...choice.outline];
         if (polyArea(pts) < 0) pts = pts.reverse();
         center = centroid(pts);
-        const rel = pts.map((p) => ({ x: p.x - center.x, y: p.y - center.y }));
-        report.footprint = rel.map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]);
-        report.buildingTags = main.tags ?? {};
-        report.stats = computeFootprintStats(rel);
+        const relPts = pts.map((p) => ({ x: p.x - center.x, y: p.y - center.y }));
+        report.footprint = relPts.map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]);
+        report.buildingTags = choice.tags;
+        report.buildingRecord = choice.record;
+        report.stats = computeFootprintStats(relPts);
         buildingSize = report.stats?.lengthM;
         report.lat = lat0 + (center.y / EARTH_R) * (180 / Math.PI);
         report.lon = lon0 + (center.x / (EARTH_R * Math.cos((lat0 * Math.PI) / 180))) * (180 / Math.PI);
@@ -837,38 +1262,77 @@ export async function runPropertyCapture(params: {
         if (shift > 3) {
           report.notes.push(`The address point was ${shift.toFixed(0)} m from the building's center; images aim at the building.`);
         }
-      } else if (elements.length) {
-        report.notes.push('No building outline was found at the address in OpenStreetMap; images aim at the geocoded point.');
+      } else if (pick) {
+        report.notes.push('No building outline was found within 15 m of the point picked on the map; images aim at the picked point.');
+      } else if (elements.length > 0 || records.length > 0) {
+        report.notes.push('No building outline was found at the address; images aim at the geocoded point.');
       }
-      report.nearbyBuildings = buildings.length - (main ? 1 : 0);
-      // Neighbors relative to the target's center, nearest first (outlines go into the design).
+
       const c0 = center;
       const rel = (pts: Vec2[]): [number, number][] =>
         pts.map((q) => [Math.round((q.x - c0.x) * 100) / 100, Math.round((q.y - c0.y) * 100) / 100]);
-      report.neighbors = buildings
-        .filter((el) => el !== main)
-        .map((el): NearbyBuilding | null => {
-          let pts = local(el.geometry);
-          if (pts.length < 3) return null;
-          if (polyArea(pts) < 0) pts = pts.reverse();
-          const c = centroid(pts);
-          const d = Math.hypot(c.x - c0.x, c.y - c0.y);
-          if (d <= 1 || d >= 110) return null;
-          const addr = [el.tags?.['addr:housenumber'], el.tags?.['addr:street']].filter(Boolean).join(' ');
-          return {
-            address: addr || undefined,
-            center: [Math.round((c.x - c0.x) * 10) / 10, Math.round((c.y - c0.y) * 10) / 10],
-            outline: rel(pts),
-            areaM2: Math.round(Math.abs(polyArea(pts)) * 10) / 10,
-          };
-        })
-        .filter((n): n is NearbyBuilding => n !== null)
-        .sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
+
+      if (records.length > 0) {
+        report.neighbors = records
+          .filter((r) => r !== choice.record)
+          .map((r): NearbyBuilding | null => {
+            let pts = localLatLonRing(r.outline);
+            if (pts.length < 3) return null;
+            if (polyArea(pts) < 0) pts = pts.reverse();
+            const c = centroid(pts);
+            const d = Math.hypot(c.x - c0.x, c.y - c0.y);
+            if (d <= 1 || d >= 110) return null;
+            return {
+              address: r.address,
+              center: [Math.round((c.x - c0.x) * 10) / 10, Math.round((c.y - c0.y) * 10) / 10],
+              outline: rel(pts),
+              areaM2: r.areaM2,
+              heightM: r.heightM,
+            };
+          })
+          .filter((n): n is NearbyBuilding => n !== null)
+          .sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
+      } else {
+        const mainOsm = choice.osmIndex !== undefined ? buildings[choice.osmIndex] : undefined;
+        report.neighbors = buildings
+          .filter((el) => el !== mainOsm)
+          .map((el): NearbyBuilding | null => {
+            let pts = local(el.geometry);
+            if (pts.length < 3) return null;
+            if (polyArea(pts) < 0) pts = pts.reverse();
+            const c = centroid(pts);
+            const d = Math.hypot(c.x - c0.x, c.y - c0.y);
+            if (d <= 1 || d >= 110) return null;
+            const addr = [el.tags?.['addr:housenumber'], el.tags?.['addr:street']].filter(Boolean).join(' ');
+            return {
+              address: addr || undefined,
+              center: [Math.round((c.x - c0.x) * 10) / 10, Math.round((c.y - c0.y) * 10) / 10],
+              outline: rel(pts),
+              areaM2: Math.round(Math.abs(polyArea(pts)) * 10) / 10,
+            };
+          })
+          .filter((n): n is NearbyBuilding => n !== null)
+          .sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
+      }
+      report.nearbyBuildings = report.neighbors.length;
+
+      report.addressCheck = {
+        typedNumber: new ParsedAddress(report.address).number,
+        recordAddress: choice.record?.address,
+        sightings: [],
+        neighborAddresses: report.neighbors
+          .slice(0, 8)
+          .map((n) => n.address)
+          .filter((a): a is string => Boolean(a)),
+        verdict: 'unverified',
+        summary: '',
+      };
 
       const streetTypes = new Set(['residential', 'living_street', 'unclassified', 'tertiary', 'secondary', 'primary', 'trunk', 'road']);
       const features: SiteFeature[] = [];
+      const mainId = choice.osmIndex !== undefined ? buildings[choice.osmIndex]?.id : undefined;
       for (const el of elements) {
-        if (main && el.id === main.id) continue;
+        if (mainId !== undefined && el.id === mainId) continue;
         const t = el.tags ?? {};
         if (t.building) continue;
         let pts: Vec2[] = [];
@@ -876,7 +1340,14 @@ export async function runPropertyCapture(params: {
         else if (typeof el.lat === 'number' && typeof el.lon === 'number') pts = [toLocal(lat0, lon0, el.lat, el.lon)];
         else continue;
 
-        const closed = pts.length > 2 && Array.isArray(el.geometry) && el.geometry.length > 2 && Math.hypot(el.geometry[0].lat - el.geometry[el.geometry.length - 1].lat, el.geometry[0].lon - el.geometry[el.geometry.length - 1].lon) < 1e-9;
+        const closed =
+          pts.length > 2 &&
+          Array.isArray(el.geometry) &&
+          el.geometry.length > 2 &&
+          Math.hypot(
+            el.geometry[0].lat - el.geometry[el.geometry.length - 1].lat,
+            el.geometry[0].lon - el.geometry[el.geometry.length - 1].lon,
+          ) < 1e-9;
         const near = pts.length > 1 ? distToRing(center, pts, closed).nearest : pts[0];
         const d = Math.hypot(near.x - center.x, near.y - center.y);
         const b = bearingDeg(center, near);
@@ -884,8 +1355,8 @@ export async function runPropertyCapture(params: {
         let kind: string | null = null;
         if (t.highway) {
           if (streetTypes.has(t.highway)) {
-            const f: SiteFeature = { kind: 'street', name: t.name, distanceM: d, bearingDeg: b };
-            if (t.name && (!report.street || d < report.street.distanceM)) report.street = f;
+            const ft: SiteFeature = { kind: 'street', name: t.name, distanceM: d, bearingDeg: b };
+            if (t.name && (!report.street || d < report.street.distanceM)) report.street = ft;
             kind = 'street';
           } else if (t.highway === 'service') kind = t.service === 'driveway' ? 'driveway' : 'service road';
           else if (['footway', 'path', 'pedestrian', 'steps', 'cycleway'].includes(t.highway)) {
@@ -918,17 +1389,89 @@ export async function runPropertyCapture(params: {
       step('Building and site features found');
 
       checkAbort();
-      emit('Downloading Terrarium terrain elevation…');
+      emit('Looking up tax parcel & USGS 3DEP 1 m terrain elevation…');
       const elevSize = 80;
-      const elev = await fetchTerrariumGrid(report.lat, report.lon, elevSize, 17, 17);
-      if (elev) {
-        report.slope = fitSlope(elev, 17, 17, elevSize);
-        report.sources.push('Terrain elevation: Terrarium tiles (Mapzen / AWS open data, from USGS and other public sources)');
-      } else {
-        report.notes.push("Terrain elevation wasn't available.");
+      const county = choice.record?.county ?? records[0]?.county;
+      const state = choice.record?.state ?? records[0]?.state;
+
+      const [parcel, depGrid] = await Promise.all([
+        fetchParcelAt(report.lat, report.lon, county, state),
+        fetch3DEP(report.lat, report.lon, elevSize, 81),
+      ]);
+      checkAbort();
+
+      if (parcel) {
+        report.parcel = parcel;
+        const lotLocal = localLatLonRing(parcel.outline);
+        report.parcelOutline = rel(lotLocal);
+        if (report.addressCheck) report.addressCheck.parcelAddress = parcel.address;
+        report.sources.push(`Lot lines and assessor details: ${parcel.source} (public record)`);
       }
-      step('Terrain elevation done');
+      if (report.addressCheck) {
+        report.addressCheck = judgeAddressCheck(report.addressCheck, report.address);
+      }
+
+      if (depGrid) {
+        report.slope = fitSlope(depGrid, 81, 81, elevSize);
+        report.terrainSource = 'USGS 3DEP lidar-derived bare earth, 1 m';
+        report.sources.push(USGS_3DEP_TERRAIN_CREDIT);
+      } else {
+        const elev = await fetchTerrariumGrid(report.lat, report.lon, elevSize, 17, 17);
+        if (elev) {
+          report.slope = fitSlope(elev, 17, 17, elevSize);
+          report.terrainSource = 'coarse public elevation data, ~5 m';
+          report.sources.push('Terrain elevation: Terrarium tiles (Mapzen / AWS open data, from USGS and other public sources)');
+        } else {
+          report.notes.push("Terrain elevation wasn't available.");
+        }
+      }
+      step('Tax parcel & terrain elevation done');
       await writeReportFiles();
+    }
+
+    // Start USGS 3DEP LiDAR point-cloud analysis concurrently alongside imagery downloads
+    let lidarTask: Promise<void> = Promise.resolve();
+    if (options.lidar) {
+      lidarRunning = true;
+      lidarStatus = 'Starting…';
+      emit('');
+      const finishLidar = (status: string) => {
+        lidarRunning = false;
+        lidarStatus = status;
+        done++;
+        emit('');
+      };
+      const neighborOutlines = (report.neighbors ?? []).map((n) => n.outline);
+      lidarTask = analyzeLidar({
+        lat: report.lat,
+        lon: report.lon,
+        radiusM: 60,
+        footprint: report.footprint,
+        buildings: neighborOutlines,
+        lot: report.parcelOutline,
+        folder,
+        signal,
+        onProgress: (msg) => {
+          if (!lidarRunning) return;
+          lidarStatus = msg;
+          emit('');
+        },
+      })
+        .then((summary) => {
+          report.lidar = summary;
+          report.sources.push(`Lidar: USGS 3DEP ${summary.survey} (public domain), read with laspy`);
+          const ridgeTxt = summary.building ? `roof ridge ${summary.building.ridgeM.toFixed(1)} m, ` : '';
+          finishLidar(`Done: ${ridgeTxt}${summary.trees.length} trees, survey ${summary.survey}`);
+        })
+        .catch((err) => {
+          if (signal.aborted || (err as Error)?.name === 'AbortError') {
+            finishLidar('Stopped');
+            return;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          report.notes.push(`Lidar wasn't available: ${msg}`);
+          finishLidar(`Unavailable: ${msg}`);
+        });
     }
 
     // 2. Top-down Esri aerial + annotated + close-up
@@ -956,16 +1499,26 @@ export async function runPropertyCapture(params: {
         });
         step('Esri aerial saved', plainUrl, 'aerial/esri_top_down.jpg');
 
-        const annotatedCanvas = annotateAerial(esri.canvas, esri.mpp, report.footprint);
+        const annotatedCanvas = annotateAerial(
+          esri.canvas,
+          esri.mpp,
+          report.footprint,
+          report.parcelOutline,
+          report.neighbors,
+        );
         const annotatedUrl = canvasToJpegDataUrl(annotatedCanvas, 0.9);
         await saveJpeg('aerial/esri_top_down_annotated.jpg', annotatedUrl);
+        const annotatedParts = [
+          report.footprint ? 'the building outline (red)' : null,
+          report.parcelOutline ? 'the lot lines (dashed yellow)' : null,
+          report.neighbors?.length ? 'neighboring buildings (white)' : null,
+          'a scale bar and a north arrow',
+        ].filter(Boolean);
         report.images.push({
           file: 'aerial/esri_top_down_annotated.jpg',
           source: 'Esri World Imagery',
           kind: 'aerial',
-          description: report.footprint
-            ? 'Same aerial with the OpenStreetMap building outline (red), scale bar, and north arrow'
-            : 'Same aerial with a scale bar and north arrow',
+          description: `Same aerial with ${annotatedParts.join(', ')}`,
           lookDownDeg: 90,
           key: true,
         });
@@ -1104,7 +1657,13 @@ export async function runPropertyCapture(params: {
           const metaUrl = `https://maps.googleapis.com/maps/api/streetview/metadata?location=${c.lat},${c.lon}&radius=50&source=outdoor&key=${encodeURIComponent(googleKey)}`;
           try {
             const r = await nativeFetchText(metaUrl);
-            const m = JSON.parse(r.text) as { status?: string; pano_id?: string; location?: { lat: number; lng: number }; date?: string; error_message?: string };
+            const m = JSON.parse(r.text) as {
+              status?: string;
+              pano_id?: string;
+              location?: { lat: number; lng: number };
+              date?: string;
+              error_message?: string;
+            };
             if (m.status === 'REQUEST_DENIED' || m.status === 'OVER_QUERY_LIMIT') {
               report.notes.push(
                 `Google Street View refused the request (${m.status}): ${m.error_message ?? 'check the API key and that Street View Static API is enabled'}.`,
@@ -1174,6 +1733,9 @@ export async function runPropertyCapture(params: {
                   fovDeg: s.fov,
                   key: n === 0 && s.fov === 75 && s.h === toHouse,
                   date: p.date,
+                  panoID: p.id,
+                  panoLatLon: [p.lat, p.lon],
+                  focalPx: Math.round((320 / Math.tan(((s.fov / 2) * Math.PI) / 180)) * 10) / 10,
                 });
                 step('Street View image saved', res.dataUrl, rel);
               }
@@ -1182,6 +1744,17 @@ export async function runPropertyCapture(params: {
         }
         await writeReportFiles();
       }
+    }
+
+    // Wait for background LiDAR analysis before building the Groundwork design
+    checkAbort();
+    if (lidarRunning) {
+      emit('Waiting for the lidar analysis to finish…');
+    }
+    await lidarTask;
+    checkAbort();
+    if (report.lidar) {
+      await writeReportFiles();
     }
 
     // 7. Contact sheets
@@ -1210,10 +1783,15 @@ export async function runPropertyCapture(params: {
     }
     step('Contact sheets done');
 
-    // 8. Groundwork design: house, neighbors, aerial, terrain and a saved view per Street View photo
+    // 8. Groundwork design: house, lot lines, neighbors, LiDAR trees/shrubs, aerial, 1 m 3DEP terrain, and Street View cameras
     checkAbort();
     let design: Project | undefined;
     emit('Writing the Groundwork design…');
+    if (report.footprint) {
+      report.notes.push(
+        'The Groundwork model uses the recorded footprint and available height measurements. Doors, windows and façade details are editable estimates.',
+      );
+    }
     try {
       const built = await buildCaptureDesign(report, (s) => emit(s));
       design = built.project;
@@ -1225,7 +1803,9 @@ export async function runPropertyCapture(params: {
     step(report.designFile ? `Groundwork design saved (${report.designFile})` : 'Groundwork design skipped');
 
     // 9. Final context.md + metadata.json
-    report.notes.push('Captured on Groundwork Windows using OpenStreetMap, Esri, USGS, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only).');
+    report.notes.push(
+      'Captured on Groundwork Windows using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only).',
+    );
     await writeReportFiles();
     step('Capture complete — context.md written');
     return { folder, report, design };

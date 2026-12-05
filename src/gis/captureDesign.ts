@@ -1,13 +1,16 @@
 // Turns a Property Capture into a Groundwork design, the Windows port of Groundwork Native's
-// CaptureImport: the house from its outline, neighboring buildings, the aerial photo and terrain,
-// and a saved view matching each Street View photo. It is written into the capture folder as
-// "<address>.gwnative" (the same JSON as .groundwork.json, readable by the Mac and Windows apps).
+// CaptureImport: the house from its outline and LiDAR heights, lot lines from the county parcel,
+// neighboring buildings, trees and shrubs from LiDAR, the aerial photo and 1 m USGS 3DEP terrain
+// (falling back to Terrarium), and a saved view matching each Street View photo. Written into the
+// capture folder as "<address>.gwnative".
 
-import type { HouseObj, Opening, Project, SavedCamera } from '../model/types';
-import { newHouse, newOpening, newProject } from '../model/defaults';
+import type { HouseObj, Opening, Project, SavedCamera, Site } from '../model/types';
+import { newHouse, newOpening, newPlant, newProject, newPropertyLine } from '../model/defaults';
 import { ensureCCWPath, pathCentroid } from '../geom/path';
-import { decodeF32, sampleSiteGrid } from '../terrain/terrain';
+import { decodeF32, encodeF32, sampleSiteGrid } from '../terrain/terrain';
+import { getPlantDef } from '../plants/catalog';
 import { loadGis } from './gis';
+import { fetch3DEP, type LidarTree } from './lidar';
 import type { PropertyReport } from './propertyCapture';
 
 /** The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside). */
@@ -31,30 +34,62 @@ export function designFileName(address: string): string {
   return `${captureFolderName(address)}.${DESIGN_EXTENSION}`;
 }
 
-const isUS = (r: PropertyReport) => /united states|\busa\b/i.test(r.resolvedAddress);
+const isUS = (r: PropertyReport) =>
+  Boolean(r.buildingRecord || r.parcel || /united states|\busa\b/i.test(r.resolvedAddress));
 
-/** Eave height above the floor from the floor count (OpenStreetMap), else two storeys. */
-function wallHeight(r: PropertyReport): number {
-  const levels = Number(r.buildingTags['building:levels']);
-  const stories = Number.isFinite(levels) && levels > 0 ? levels : 2;
+/** Eave height above the floor: LiDAR eave height when measured, else assessor's or OpenStreetMap's floor count. */
+export function wallHeight(r: PropertyReport): number {
+  const eave = r.lidar?.building?.eaveM;
+  if (eave != null && eave > 2) return eave - 0.3;
+  const osmLevels = Number(r.buildingTags['building:levels']);
+  const stories = r.parcel?.stories ?? (Number.isFinite(osmLevels) && osmLevels > 0 ? osmLevels : 2);
   return stories * 2.75;
 }
 
-/** Roof style from OpenStreetMap's roof:shape tag (hip when unknown, as on the Mac). */
-function roofGuess(r: PropertyReport): HouseObj['roof']['style'] {
+/** Roof style and pitch: LiDAR roof planes when measured (four+ major faces -> hip, one -> shed, else gable),
+ *  otherwise OpenStreetMap's roof:shape tag (hip when unknown, as on the Mac). */
+export function roofGuess(r: PropertyReport): {
+  style: HouseObj['roof']['style'];
+  pitch?: number;
+  pitchLabel?: string;
+} {
+  const planes = r.lidar?.building?.roofPlanes;
+  if (planes && planes.length > 0) {
+    const total = planes.reduce((acc, p) => acc + p.areaM2, 0);
+    const major = planes.filter((p) => p.areaM2 >= total * 0.12 && p.facesDeg != null);
+    if (major.length === 0) return { style: 'flat' };
+    const style: HouseObj['roof']['style'] =
+      major.length >= 4 ? 'hip' : major.length === 1 ? 'shed' : 'gable';
+    const majorArea = major.reduce((acc, p) => acc + p.areaM2, 0);
+    const weighted =
+      major.reduce(
+        (acc, p) =>
+          acc + (p.pitch12 ?? Math.tan((p.pitchDeg * Math.PI) / 180) * 12) * p.areaM2,
+        0,
+      ) / (majorArea || 1);
+    const rise = Math.round(weighted);
+    return { style, pitch: rise / 12, pitchLabel: `${rise}/12` };
+  }
   switch (r.buildingTags['roof:shape']) {
     case 'gabled':
     case 'saltbox':
     case 'gambrel':
-      return 'gable';
+      return { style: 'gable' };
     case 'flat':
-      return 'flat';
+      return { style: 'flat' };
     case 'skillion':
     case 'lean_to':
-      return 'shed';
+      return { style: 'shed' };
     default:
-      return 'hip';
+      return { style: 'hip' };
   }
+}
+
+/** LiDAR cannot identify species; pick a representative tree from the catalog by height and crown form. */
+export function treeSpecies(t: LidarTree): string {
+  if (t.heightM >= 18) return t.crownRadiusM < 4 ? 'eastern-white-pine' : 'red-oak';
+  if (t.heightM >= 9) return 'red-maple';
+  return 'kwanzan-cherry';
 }
 
 function hexColor(raw?: string): string | undefined {
@@ -188,7 +223,9 @@ export function projectFromReport(r: PropertyReport): Project {
   if (r.neighbors?.length) p.env.surroundings = 'meadow';
 
   let ext = 20;
-  for (const pt of r.footprint ?? []) ext = Math.max(ext, Math.abs(pt[0]), Math.abs(pt[1]));
+  for (const pt of [...(r.parcelOutline ?? []), ...(r.footprint ?? [])]) {
+    ext = Math.max(ext, Math.abs(pt[0]), Math.abs(pt[1]));
+  }
   const side = Math.min(160, Math.max(50, ext * 2 + 16));
   p.site = { ...p.site, x: -side / 2, y: -side / 2, width: side, depth: side, lat: r.lat, lon: r.lon, address: r.resolvedAddress };
   p.info.address = r.resolvedAddress;
@@ -196,11 +233,13 @@ export function projectFromReport(r: PropertyReport): Project {
   const inside = (x: number, y: number) => Math.abs(x) < side / 2 - 0.5 && Math.abs(y) < side / 2 - 0.5;
 
   if (r.footprint && r.footprint.length > 2) {
+    const roof = roofGuess(r);
     const h = newHouse(ensureCCWPath(r.footprint.map(([x, y]) => ({ x, y }))));
     h.name = 'House (from the capture)';
     h.wallHeight = wallHeight(r);
     h.floorHeight = 0.3;
-    h.roof.style = roofGuess(r);
+    h.roof.style = roof.style;
+    if (roof.pitch !== undefined) h.roof.pitch = roof.pitch;
     detailFacade(h, r);
     p.objects.push(h);
   }
@@ -213,6 +252,42 @@ export function projectFromReport(r: PropertyReport): Project {
     h.roof.style = 'hip';
     h.roof.pitch = 6 / 12;
     p.objects.push(h);
+  }
+  if (r.parcelOutline && r.parcelOutline.length > 2) {
+    const clipped = r.parcelOutline.map(([x, y]) => ({
+      x: Math.max(-side / 2 + 0.2, Math.min(side / 2 - 0.2, x)),
+      y: Math.max(-side / 2 + 0.2, Math.min(side / 2 - 0.2, y)),
+    }));
+    const lotLine = newPropertyLine(clipped, true);
+    lotLine.name = 'Lot lines (tax parcel)';
+    p.objects.push(lotLine);
+  }
+  if (r.lidar) {
+    for (const tree of r.lidar.trees) {
+      if (!inside(tree.x, tree.y)) continue;
+      const species = treeSpecies(tree);
+      const def = getPlantDef(species);
+      if (!def) continue;
+      const plant = newPlant(species, tree.x, tree.y);
+      plant.scale = Math.max(0.12, Math.min(3, tree.heightM / def.height));
+      plant.crownScale = Math.max(0.3, Math.min(3, (tree.crownRadiusM * 2) / (def.spread * plant.scale)));
+      plant.estimatedExisting = true;
+      p.objects.push(plant);
+    }
+    for (const shrub of r.lidar.shrubs ?? []) {
+      if (!inside(shrub.x, shrub.y)) continue;
+      const species = shrub.lengthM > 4 ? 'dense-yew' : 'korean-spice-viburnum';
+      const def = getPlantDef(species);
+      if (!def) continue;
+      const plant = newPlant(species, shrub.x, shrub.y);
+      plant.scale = Math.max(0.18, Math.min(2, shrub.heightM / def.height));
+      plant.crownScale = Math.max(
+        0.35,
+        Math.min(3, Math.sqrt((shrub.areaM2 * 4) / Math.PI) / (def.spread * plant.scale)),
+      );
+      plant.estimatedExisting = true;
+      p.objects.push(plant);
+    }
   }
 
   const views = photoViews(r);
@@ -228,7 +303,7 @@ export function projectFromReport(r: PropertyReport): Project {
 /** Puts the design on its terrain: each house's floor sits a little above the highest ground along its
  *  walls (Groundwork measures a house's floor from the ground at its center), and each saved view
  *  stands at camera height above the ground. */
-function settle(p: Project) {
+export function settleCaptureProject(p: Project) {
   const g = p.terrain.gis;
   if (!g) return;
   const data = decodeF32(g.data);
@@ -253,18 +328,51 @@ function settle(p: Project) {
   });
 }
 
-/** Builds the design, adds the aerial photo and terrain, and returns it with its file name. */
-export async function buildCaptureDesign(r: PropertyReport, progress: (s: string) => void = () => {}): Promise<{ project: Project; fileName: string }> {
+/** The site's bare earth from USGS 3DEP at ~1 m, lowest point 0, or null outside its coverage. */
+export async function terrain3DEP(
+  lat: number,
+  lon: number,
+  site: Site,
+): Promise<{ nx: number; ny: number; data: string } | null> {
+  const side = Math.max(site.width, site.depth);
+  const n = Math.max(41, Math.min(161, Math.round(side) + 1));
+  const g = await fetch3DEP(lat, lon, side, n);
+  if (!g || g.length !== n * n) return null;
+  let lo = Infinity;
+  for (let i = 0; i < g.length; i++) {
+    if (g[i] < lo) lo = g[i];
+  }
+  const rel = new Float32Array(g.length);
+  for (let i = 0; i < g.length; i++) rel[i] = g[i] - lo;
+  return { nx: n, ny: n, data: encodeF32(rel) };
+}
+
+/** Builds the design, adds the aerial photo and 1 m USGS 3DEP terrain (Terrarium fallback), and returns it with its file name. */
+export async function buildCaptureDesign(
+  r: PropertyReport,
+  progress: (s: string) => void = () => {},
+): Promise<{ project: Project; fileName: string }> {
   const p = projectFromReport(r);
   const geo = { lat: r.lat, lon: r.lon, label: r.resolvedAddress };
   try {
-    const gis = await loadGis(p, geo, { imagery: true, source: 'esri', terrain: true, buildings: false }, progress);
+    progress('Downloading USGS 3DEP 1 m bare-earth terrain…');
+    const dep = await terrain3DEP(r.lat, r.lon, p.site);
+    const gis = await loadGis(
+      p,
+      geo,
+      { imagery: true, source: 'esri', terrain: dep === null, buildings: false },
+      progress,
+    );
     if (gis.site) p.site = gis.site;
-    if (gis.background) p.background = { ...gis.background, show3d: false };   // kept for tracing in plan
-    if (gis.terrain) p.terrain = gis.terrain;
+    if (gis.background) p.background = { ...gis.background, show3d: false }; // kept for tracing in plan
+    if (dep) {
+      p.terrain = { ...p.terrain, gis: dep };
+    } else if (gis.terrain) {
+      p.terrain = gis.terrain;
+    }
   } catch (e) {
     progress('Aerial or terrain unavailable for the design: ' + (e as Error).message);
   }
-  settle(p);
+  settleCaptureProject(p);
   return { project: p, fileName: designFileName(r.address) };
 }

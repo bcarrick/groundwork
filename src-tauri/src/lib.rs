@@ -1,10 +1,13 @@
 use base64::Engine as _;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::Manager;
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::{Emitter, Manager};
 
 static STARTUP_PROJECT_TAKEN: AtomicBool = AtomicBool::new(false);
 
@@ -109,12 +112,14 @@ async fn http_fetch_base64(
     method: Option<String>,
     body: Option<String>,
     content_type: Option<String>,
+    timeout_secs: Option<u64>,
 ) -> Result<HttpFetchResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let read_secs = timeout_secs.unwrap_or(45).clamp(5, 180);
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(std::time::Duration::from_secs(15))
-            .timeout_read(std::time::Duration::from_secs(30))
-            .user_agent("GroundworkWindows/0.1 (3D landscape design app)")
+            .timeout_read(std::time::Duration::from_secs(read_secs))
+            .user_agent("GroundworkWindows/0.2 (3D landscape design app)")
             .build();
         let m = method.unwrap_or_else(|| "GET".to_string());
         let req = agent.request(&m, &url);
@@ -453,6 +458,456 @@ fn take_startup_project_path() -> Option<String> {
     None
 }
 
+// ---------------------------------------------------------------- USGS 3DEP LiDAR helper
+
+const LIDAR_ANALYZE_PY: &str = include_str!("../resources/lidar_analyze.py");
+
+#[derive(Clone, Serialize)]
+struct LidarProgressEvent {
+    job_id: String,
+    message: String,
+}
+
+struct LidarJobEntry {
+    cancelled: Arc<AtomicBool>,
+    child: Option<Arc<Mutex<Child>>>,
+}
+
+static LIDAR_JOBS: OnceLock<Mutex<HashMap<String, LidarJobEntry>>> = OnceLock::new();
+
+fn lidar_jobs() -> &'static Mutex<HashMap<String, LidarJobEntry>> {
+    LIDAR_JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn configure_background_command(cmd: &mut Command) {
+    cmd.env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PIP_DISABLE_PIP_VERSION_CHECK", "1");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+fn kill_child_tree(child_arc: &Arc<Mutex<Child>>) {
+    if let Ok(mut child) = child_arc.lock() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let pid = child.id();
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = child.kill();
+    }
+}
+
+fn set_job_child(job_id: &str, child_arc: Option<Arc<Mutex<Child>>>) -> Result<(), String> {
+    let mut map = lidar_jobs().lock().map_err(|_| "Lidar job lock poisoned".to_string())?;
+    if let Some(entry) = map.get_mut(job_id) {
+        if entry.cancelled.load(Ordering::SeqCst) {
+            if let Some(ref c) = child_arc {
+                kill_child_tree(c);
+            }
+            return Err("Lidar cancelled".to_string());
+        }
+        entry.child = child_arc;
+    }
+    Ok(())
+}
+
+fn is_job_cancelled(job_id: &str) -> bool {
+    lidar_jobs()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(job_id).map(|e| e.cancelled.load(Ordering::SeqCst)))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn cancel_lidar_analysis(job_id: String) -> Result<(), String> {
+    let child_to_kill = {
+        let mut map = lidar_jobs().lock().map_err(|_| "Lidar job lock poisoned".to_string())?;
+        if let Some(entry) = map.get_mut(&job_id) {
+            entry.cancelled.store(true, Ordering::SeqCst);
+            entry.child.clone()
+        } else {
+            None
+        }
+    };
+    if let Some(c) = child_to_kill {
+        kill_child_tree(&c);
+    }
+    Ok(())
+}
+
+fn python_candidate_works(program: &str, prefix_args: &[&str]) -> bool {
+    let mut cmd = Command::new(program);
+    configure_background_command(&mut cmd);
+    cmd.args(prefix_args)
+        .args([
+            "-c",
+            "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    matches!(cmd.status(), Ok(s) if s.success())
+}
+
+fn find_system_python() -> Option<(String, Vec<String>)> {
+    #[cfg(target_os = "windows")]
+    {
+        if python_candidate_works("py", &["-3"]) {
+            return Some(("py".to_string(), vec!["-3".to_string()]));
+        }
+        for cand in ["python", "python3"] {
+            if python_candidate_works(cand, &[]) {
+                return Some((cand.to_string(), Vec::new()));
+            }
+        }
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            roots.push(PathBuf::from(local).join("Programs").join("Python"));
+        }
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            roots.push(PathBuf::from(pf));
+        }
+        roots.push(PathBuf::from("C:\\"));
+        for root in roots {
+            if let Ok(rd) = fs::read_dir(&root) {
+                let mut dirs: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_dir()
+                            && p.file_name()
+                                .and_then(|n| n.to_str())
+                                .map(|s| s.to_ascii_lowercase().starts_with("python3"))
+                                .unwrap_or(false)
+                    })
+                    .collect();
+                dirs.sort();
+                dirs.reverse();
+                for d in dirs {
+                    let exe = d.join("python.exe");
+                    if exe.is_file() {
+                        let s = exe.to_string_lossy().to_string();
+                        if python_candidate_works(&s, &[]) {
+                            return Some((s, Vec::new()));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        for cand in [
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3",
+            "/usr/bin/python3",
+            "python3",
+        ] {
+            if python_candidate_works(cand, &[]) {
+                return Some((cand.to_string(), Vec::new()));
+            }
+        }
+        None
+    }
+}
+
+fn run_cancellable_command(
+    job_id: &str,
+    program: &str,
+    args: &[String],
+    stdin_bytes: Option<&[u8]>,
+    mut on_stdout_line: Option<&mut dyn FnMut(&str)>,
+) -> Result<(i32, String), String> {
+    if is_job_cancelled(job_id) {
+        return Err("Lidar cancelled".to_string());
+    }
+    let mut cmd = Command::new(program);
+    configure_background_command(&mut cmd);
+    cmd.args(args)
+        .stdin(if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start {program}: {e}"))?;
+    let stdin_pipe = child.stdin.take();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let child_arc = Arc::new(Mutex::new(child));
+    if let Err(e) = set_job_child(job_id, Some(child_arc.clone())) {
+        let _ = child_arc.lock().map(|mut c| c.wait());
+        return Err(e);
+    }
+
+    if let (Some(mut pipe), Some(bytes)) = (stdin_pipe, stdin_bytes) {
+        let _ = pipe.write_all(bytes);
+        drop(pipe);
+    }
+
+    let stderr_handle = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut err) = stderr_pipe {
+            let _ = err.read_to_string(&mut s);
+        }
+        s
+    });
+
+    let mut combined = String::new();
+    if let Some(out) = stdout_pipe {
+        let reader = BufReader::new(out);
+        for line in reader.lines().map_while(Result::ok) {
+            if let Some(cb) = on_stdout_line.as_mut() {
+                cb(&line);
+            }
+            combined.push_str(&line);
+            combined.push('\n');
+        }
+    }
+
+    let err_text = stderr_handle.join().unwrap_or_default();
+    if !err_text.is_empty() {
+        combined.push_str(&err_text);
+    }
+
+    let code = child_arc
+        .lock()
+        .map_err(|_| "Lidar process lock poisoned".to_string())?
+        .wait()
+        .map(|s| s.code().unwrap_or(-1))
+        .unwrap_or(-1);
+    let _ = set_job_child(job_id, None);
+
+    if is_job_cancelled(job_id) {
+        return Err("Lidar cancelled".to_string());
+    }
+    Ok((code, combined))
+}
+
+fn tail_chars(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars {
+        s.trim().to_string()
+    } else {
+        s.chars().skip(count - max_chars).collect::<String>().trim().to_string()
+    }
+}
+
+fn ensure_lidar_environment(
+    app: &tauri::AppHandle,
+    job_id: &str,
+    support_dir: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
+    fs::create_dir_all(support_dir)
+        .map_err(|e| format!("Failed to create lidar support folder: {e}"))?;
+
+    let script_path = support_dir.join("lidar_analyze.py");
+    let need_write = fs::read_to_string(&script_path)
+        .map(|cur| cur != LIDAR_ANALYZE_PY)
+        .unwrap_or(true);
+    if need_write {
+        fs::write(&script_path, LIDAR_ANALYZE_PY)
+            .map_err(|e| format!("Failed to write lidar script: {e}"))?;
+    }
+
+    let venv_dir = support_dir.join("lidar-venv");
+    #[cfg(target_os = "windows")]
+    let venv_py = venv_dir.join("Scripts").join("python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let venv_py = venv_dir.join("bin").join("python");
+
+    let venv_py_str = venv_py.to_string_lossy().to_string();
+    if venv_py.is_file() {
+        let check_args = vec![
+            "-c".to_string(),
+            "import laspy, lazrs, numpy, pyproj".to_string(),
+        ];
+        if let Ok((0, _)) = run_cancellable_command(job_id, &venv_py_str, &check_args, None, None) {
+            return Ok((venv_py, script_path));
+        }
+    }
+
+    let (sys_py, prefix) = find_system_python().ok_or_else(|| {
+        "Lidar needs Python 3 (3.9 or newer). Install Python 3 from python.org or the Microsoft Store and try again.".to_string()
+    })?;
+
+    let _ = app.emit(
+        "lidar-progress",
+        LidarProgressEvent {
+            job_id: job_id.to_string(),
+            message: "Setting up Python for lidar (one time, about a minute)…".to_string(),
+        },
+    );
+
+    let mut venv_args = prefix;
+    venv_args.extend([
+        "-m".to_string(),
+        "venv".to_string(),
+        venv_dir.to_string_lossy().to_string(),
+    ]);
+    let (status, out) = run_cancellable_command(job_id, &sys_py, &venv_args, None, None)?;
+    if status != 0 {
+        return Err(format!(
+            "Couldn't create the Python environment: {}",
+            tail_chars(&out, 300)
+        ));
+    }
+
+    let _ = app.emit(
+        "lidar-progress",
+        LidarProgressEvent {
+            job_id: job_id.to_string(),
+            message: "Installing lidar packages (laspy, numpy, pyproj)…".to_string(),
+        },
+    );
+
+    let pip_args = vec![
+        "-m".to_string(),
+        "pip".to_string(),
+        "install".to_string(),
+        "-q".to_string(),
+        "--disable-pip-version-check".to_string(),
+        "laspy[lazrs]".to_string(),
+        "numpy".to_string(),
+        "pyproj".to_string(),
+    ];
+    let (pip_status, pip_out) =
+        run_cancellable_command(job_id, &venv_py_str, &pip_args, None, None)?;
+    if pip_status != 0 {
+        return Err(format!(
+            "Couldn't install the lidar packages: {}",
+            tail_chars(&pip_out, 300)
+        ));
+    }
+
+    Ok((venv_py, script_path))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn run_lidar_analysis(
+    app: tauri::AppHandle,
+    job_id: String,
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+    footprint: Option<Vec<[f64; 2]>>,
+    buildings: Vec<Vec<[f64; 2]>>,
+    lot: Option<Vec<[f64; 2]>>,
+    folder: String,
+) -> Result<serde_json::Value, String> {
+    {
+        let mut map = lidar_jobs().lock().map_err(|_| "Lidar job lock poisoned".to_string())?;
+        map.insert(
+            job_id.clone(),
+            LidarJobEntry {
+                cancelled: Arc::new(AtomicBool::new(false)),
+                child: None,
+            },
+        );
+    }
+
+    let job_for_cleanup = job_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let support_dir = app
+            .path()
+            .app_local_data_dir()
+            .or_else(|_| app.path().app_data_dir())
+            .map_err(|e| format!("Could not resolve app data directory: {e}"))?;
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .unwrap_or_else(|_| support_dir.join("cache"))
+            .join("lidar");
+
+        let (venv_py, script_path) = ensure_lidar_environment(&app, &job_id, &support_dir)?;
+        let input = serde_json::json!({
+            "lat": lat,
+            "lon": lon,
+            "radius": radius_m,
+            "footprint": footprint.unwrap_or_default(),
+            "buildings": buildings,
+            "lot": lot.unwrap_or_default(),
+            "out": folder,
+            "cache": cache_dir.to_string_lossy().to_string(),
+        });
+        let input_bytes =
+            serde_json::to_vec(&input).map_err(|e| format!("Failed encoding lidar input: {e}"))?;
+
+        let mut script_err: Option<String> = None;
+        let mut script_res: Option<serde_json::Value> = None;
+        let args = vec!["-I".to_string(), script_path.to_string_lossy().to_string()];
+        let py_str = venv_py.to_string_lossy().to_string();
+
+        let mut handle_line = |line: &str| {
+            if let Ok(obj) = serde_json::from_str::<serde_json::Value>(line) {
+                if let Some(p) = obj.get("progress").and_then(|v| v.as_str()) {
+                    let _ = app.emit(
+                        "lidar-progress",
+                        LidarProgressEvent {
+                            job_id: job_id.clone(),
+                            message: p.to_string(),
+                        },
+                    );
+                }
+                if let Some(e) = obj.get("error").and_then(|v| v.as_str()) {
+                    script_err = Some(e.to_string());
+                }
+                if let Some(r) = obj.get("result") {
+                    script_res = Some(r.clone());
+                }
+            }
+        };
+
+        let (status, out) = run_cancellable_command(
+            &job_id,
+            &py_str,
+            &args,
+            Some(&input_bytes),
+            Some(&mut handle_line),
+        )?;
+
+        if let Some(err) = script_err {
+            return Err(err);
+        }
+        if status != 0 {
+            return Err(format!(
+                "The lidar analysis stopped: {}",
+                tail_chars(&out, 400)
+            ));
+        }
+        script_res.ok_or_else(|| {
+            format!(
+                "The lidar analysis returned no summary: {}",
+                tail_chars(&out, 400)
+            )
+        })
+    })
+    .await
+    .map_err(|e| format!("Lidar task failed: {e}"));
+
+    if let Ok(mut map) = lidar_jobs().lock() {
+        map.remove(&job_for_cleanup);
+    }
+    res?
+}
+
 #[cfg(target_os = "windows")]
 fn stamp_windows_capture_folder_icon(folder: &Path) {
     use std::os::windows::process::CommandExt;
@@ -566,7 +1021,9 @@ pub fn run() {
             list_directory_entries,
             read_image_data_url,
             get_mcp_helper_path,
-            take_startup_project_path
+            take_startup_project_path,
+            run_lidar_analysis,
+            cancel_lidar_analysis
         ])
         .run(tauri::generate_context!())
         .expect("error while running Groundwork");

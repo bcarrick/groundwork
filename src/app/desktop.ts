@@ -1,5 +1,6 @@
 // Native Windows desktop IPC helpers via Tauri v2 (with clean browser fallbacks for `npm run dev`).
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
@@ -73,7 +74,7 @@ export interface NativeHttpResponse {
 
 export async function nativeFetchBase64(
   url: string,
-  opts?: { method?: string; body?: string; contentType?: string },
+  opts?: { method?: string; body?: string; contentType?: string; timeoutSecs?: number },
 ): Promise<NativeHttpResponse> {
   if (isTauri()) {
     return invoke<NativeHttpResponse>('http_fetch_base64', {
@@ -81,13 +82,22 @@ export async function nativeFetchBase64(
       method: opts?.method ?? 'GET',
       body: opts?.body ?? null,
       contentType: opts?.contentType ?? null,
+      timeoutSecs: opts?.timeoutSecs ?? null,
     });
   }
-  const resp = await fetch(url, {
-    method: opts?.method ?? 'GET',
-    body: opts?.body,
-    headers: opts?.contentType ? { 'Content-Type': opts.contentType } : undefined,
-  });
+  const ctrl = opts?.timeoutSecs ? new AbortController() : undefined;
+  const timer = ctrl && opts?.timeoutSecs ? setTimeout(() => ctrl.abort(), opts.timeoutSecs * 1000) : undefined;
+  let resp: Response;
+  try {
+    resp = await fetch(url, {
+      method: opts?.method ?? 'GET',
+      body: opts?.body,
+      headers: opts?.contentType ? { 'Content-Type': opts.contentType } : undefined,
+      signal: ctrl?.signal,
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   const buf = new Uint8Array(await resp.arrayBuffer());
   let bin = '';
   const chunk = 0x8000;
@@ -101,12 +111,23 @@ export async function nativeFetchBase64(
   };
 }
 
-export async function nativeFetchText(url: string, opts?: { method?: string; body?: string; contentType?: string }): Promise<{ status: number; text: string }> {
+export async function nativeFetchBytes(
+  url: string,
+  opts?: { method?: string; body?: string; contentType?: string; timeoutSecs?: number },
+): Promise<{ status: number; contentType: string; bytes: Uint8Array }> {
   const res = await nativeFetchBase64(url, opts);
   const bin = atob(res.base64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return { status: res.status, text: new TextDecoder('utf-8').decode(bytes) };
+  return { status: res.status, contentType: res.content_type, bytes };
+}
+
+export async function nativeFetchText(
+  url: string,
+  opts?: { method?: string; body?: string; contentType?: string; timeoutSecs?: number },
+): Promise<{ status: number; text: string }> {
+  const res = await nativeFetchBytes(url, opts);
+  return { status: res.status, text: new TextDecoder('utf-8').decode(res.bytes) };
 }
 
 export async function nativeFetchDataUrl(url: string): Promise<{ status: number; dataUrl: string }> {
@@ -247,5 +268,66 @@ export async function onCloseRequestedNative(
     return unlisten;
   } catch {
     return () => {};
+  }
+}
+
+export interface NativeLidarRequest {
+  jobId: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  footprint?: [number, number][];
+  buildings: [number, number][][];
+  lot?: [number, number][];
+  folder: string;
+  onProgress?: (msg: string) => void;
+  signal?: AbortSignal;
+}
+
+export async function cancelLidarAnalysisNative(jobId: string): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await invoke('cancel_lidar_analysis', { jobId });
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function runLidarAnalysisNative<T>(req: NativeLidarRequest): Promise<T> {
+  if (!isTauri()) {
+    throw new Error('USGS LiDAR point-cloud analysis requires the Groundwork desktop app.');
+  }
+  if (req.signal?.aborted) {
+    throw new DOMException('Capture cancelled', 'AbortError');
+  }
+  let unlisten: (() => void) | undefined;
+  const onAbort = () => {
+    void cancelLidarAnalysisNative(req.jobId);
+  };
+  req.signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    unlisten = await listen<{ job_id: string; message: string }>('lidar-progress', (ev) => {
+      if (ev.payload?.job_id === req.jobId && ev.payload.message) {
+        req.onProgress?.(ev.payload.message);
+      }
+    });
+    return await invoke<T>('run_lidar_analysis', {
+      jobId: req.jobId,
+      lat: req.lat,
+      lon: req.lon,
+      radiusM: req.radiusM,
+      footprint: req.footprint ?? null,
+      buildings: req.buildings,
+      lot: req.lot ?? null,
+      folder: req.folder,
+    });
+  } catch (err) {
+    if (req.signal?.aborted) {
+      throw new DOMException('Capture cancelled', 'AbortError');
+    }
+    throw err instanceof Error ? err : new Error(String(err));
+  } finally {
+    req.signal?.removeEventListener('abort', onAbort);
+    unlisten?.();
   }
 }
