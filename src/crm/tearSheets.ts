@@ -310,7 +310,7 @@ export async function generateNurseryOrderPDF(project: Project, site: SiteModel)
 
   addFooters(doc, `Nursery Bid Sheet — ${project.name}`);
   const blob = doc.output('blob');
-  downloadBlob(`${safeName(project.name)}-nursery-order.pdf`, blob);
+  downloadBlob(blob, `${safeName(project.name)}-nursery-order.pdf`);
 }
 
 // =========================================================================
@@ -413,7 +413,7 @@ export async function generateHardscapeCrewPDF(project: Project, site: SiteModel
   }
 
   addFooters(doc, `Crew Build Sheet — ${project.name}`);
-  downloadBlob(`${safeName(project.name)}-crew-build-sheet.pdf`, doc.output('blob'));
+  downloadBlob(doc.output('blob'), `${safeName(project.name)}-crew-build-sheet.pdf`);
 }
 
 // =========================================================================
@@ -550,5 +550,5 @@ export async function generateLightingIrrigationPDF(project: Project, site: Site
   }
 
   addFooters(doc, `Lighting & Irrigation Field Sheet — ${project.name}`);
-  downloadBlob(`${safeName(project.name)}-lighting-irrigation-sheet.pdf`, doc.output('blob'));
+  downloadBlob(doc.output('blob'), `${safeName(project.name)}-lighting-irrigation-sheet.pdf`);
 }

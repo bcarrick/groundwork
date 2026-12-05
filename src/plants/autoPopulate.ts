@@ -359,7 +359,7 @@ function detectBackDirection(
         const weighted = o.type === 'house' ? hit.d * 0.82 : hit.d;
         if (weighted < bestD) {
           bestD = weighted;
-          bestPt = hit.p;
+          bestPt = hit.point;
           bestSource = o.type === 'house' ? 'Auto (tall along house)' : 'Auto (tall along wall/fence)';
         }
       }
