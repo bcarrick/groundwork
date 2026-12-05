@@ -8,7 +8,6 @@ public struct SurveyPoints: Sendable {
 
     /// Reads coordinates in X, Y, Z order, or uses a header to locate named columns.
     public static func parse(_ input: String, metersPerUnit: Double) throws -> SurveyPoints {
-        guard metersPerUnit.isFinite, metersPerUnit > 0 else { throw ToolError("Choose a valid survey unit.") }
         let lines = input.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
         guard let first = lines.first else { throw ToolError("The survey file is empty.") }
         let delimiter: Character = first.contains("\t") ? "\t" : first.contains(";") ? ";" : ","
@@ -17,16 +16,21 @@ public struct SurveyPoints: Sendable {
                 $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"\u{FEFF}")))
             }
         }
-        let header = cells(first).map { $0.lowercased() }
+        return try parse(rows: lines.map(cells), metersPerUnit: metersPerUnit)
+    }
+
+    public static func parse(rows: [[String]], metersPerUnit: Double) throws -> SurveyPoints {
+        guard metersPerUnit.isFinite, metersPerUnit > 0 else { throw ToolError("Choose a valid survey unit.") }
+        guard let first = rows.first else { throw ToolError("The survey is empty.") }
+        let header = first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         let aliases = [["x", "easting", "east"], ["y", "northing", "north"], ["z", "elevation", "height", "elev"]]
         let matches = aliases.compactMap { names in header.firstIndex(where: names.contains) }
         let hasHeader = matches.count == 3
         let indices = hasHeader ? matches : [0, 1, 2]
         let maximum = indices.max() ?? 2
         var unique: [Vec2: (sum: Double, count: Int)] = [:]
-        for (index, row) in lines.enumerated() where !hasHeader || index > 0 {
-            let columns = cells(row)
-            let coordinates = maximum < columns.count ? indices.compactMap { Double(columns[$0]) } : []
+        for (index, columns) in rows.enumerated() where !hasHeader || index > 0 {
+            let coordinates = maximum < columns.count ? indices.compactMap { Double(columns[$0].trimmingCharacters(in: .whitespacesAndNewlines)) } : []
             guard coordinates.count == 3, coordinates.allSatisfy({ $0.isFinite && abs($0 * metersPerUnit) < 100_000_000 }) else {
                 throw ToolError("Survey row \(index + 1) needs numeric X, Y and Z values.")
             }

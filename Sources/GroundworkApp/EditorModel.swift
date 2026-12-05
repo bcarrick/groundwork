@@ -96,11 +96,12 @@ enum Tool: Equatable {
     case calibrate
     case arc(String, Int)
     case stringLights
+    case road
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
         switch self {
-        case .wall, .terrainLine, .calibrate, .stringLights: true
+        case .wall, .terrainLine, .calibrate, .stringLights, .road: true
         case .markup(let k): k.isPolyline
         default: false
         }
@@ -139,6 +140,7 @@ enum Tool: Equatable {
         case .calibrate: "Calibrate Scale"
         case .arc: "Three-Point Arc"
         case .stringLights: "String Lights"
+        case .road: "Road"
         }
     }
 
@@ -158,6 +160,7 @@ enum Tool: Equatable {
         case .calibrate: "ruler"
         case .arc: "arc"
         case .stringLights: "lightbulb"
+        case .road: "road.lanes"
         }
     }
 
@@ -184,6 +187,7 @@ enum Tool: Equatable {
         case .section: "Drag a cross-section line. The view looks to the left of the direction you drag."
         case .calibrate: "Click two points on the background whose real distance you know."
         case .arc: "Click the point the selected edge should pass through."
+        case .road: "Click the road centerline. Double-click or press Return to finish."
         case .stringLights: "Click the supports for the run. Double-click or press Return to finish."
         }
     }

@@ -110,6 +110,8 @@ public struct ProjectEnvironment: Codable, Equatable, Sendable {
     public var plantGrowthYears: Double?
     public var groundVariation: Bool?
     public var snowCover: Double?
+    public var fallingSnow: Double?
+    public var wildlife: String?
     public var importedSky: ImportedSky?
 }
 
@@ -153,6 +155,8 @@ public struct Project: Codable, Equatable, Sendable {
     public var initialCameraID: String?
     public var customEstimateItems: [CustomEstimateItem]?
     public var importedMaterials: [String: ImportedMaterial]?
+    public var designLibraries: [String: DesignLibrary]?
+    public var propertyEvidenceSources: [String]?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
     public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }

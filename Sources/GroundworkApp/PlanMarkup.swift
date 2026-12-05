@@ -194,7 +194,17 @@ extension PlanCanvas {
                     ctx.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
                 }
             case "symbol":
-                if let p = pts.first { label(raw["symbol"]?.stringValue ?? raw["text"]?.stringValue ?? "●", at: toView(p), size: fs * 1.4, color: color, ctx: ctx) }
+                if let p = pts.first {
+                    if let id = raw["symbolID"]?.stringValue, let symbol = project.planSymbols.first(where: { $0.id == id }) {
+                        let width = raw["size"]?.doubleValue ?? 0.9
+                        for path in symbol.paths {
+                            ctx.addPath(cgPath(path.map { Vec2(p.x + width * $0.x, p.y + width * $0.y) }, closed: false))
+                        }
+                        ctx.strokePath()
+                    } else {
+                        label(raw["symbol"]?.stringValue ?? raw["text"]?.stringValue ?? "●", at: toView(p), size: fs * 1.4, color: color, ctx: ctx)
+                    }
+                }
             default: break
             }
             ctx.restoreGState()

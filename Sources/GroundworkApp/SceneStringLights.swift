@@ -21,10 +21,8 @@ extension SceneBuilder {
         var wire = MeshData()
         let bulbs: [PhysicallyBasedMaterial] = palette.map { color in
             var lamp = material(color, roughness: 0.34)
-            if lighting.lightsOn {
-                lamp.emissiveColor = .init(color: NSColor(hex: color))
-                lamp.emissiveIntensity = 4.5
-            }
+            lamp.emissiveColor = .init(color: NSColor(hex: color))
+            lamp.emissiveIntensity = lighting.lightsOn ? 4.5 : 0
             return lamp
         }
 
@@ -52,6 +50,9 @@ extension SceneBuilder {
                 m.position = point((Double(n) + 0.5) / Double(count)) - SIMD3<Float>(0, hanging ? 0.09 : 0.035, 0)
                 if hanging { m.scale = [0.50, 2.2, 0.50] }
                 else if isHoliday { m.scale = [0.83, 1.36, 0.83] }
+                if let program = raw["program"]?.stringValue, ["chase", "twinkle"].contains(program) {
+                    m.components.set(GroundworkMotion(.holiday(program), entity: m, phase: Float(i * 3 + n) * 0.14))
+                }
                 root.addChild(m)
             }
         }

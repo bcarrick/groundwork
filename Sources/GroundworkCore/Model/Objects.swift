@@ -207,6 +207,7 @@ public struct HardscapeObj: Codable, Equatable, Sendable {
     public var grade: Double
     public var railing: Railing
     public var water: WaterFeature?
+    public var road: RoadSpec?
 }
 
 // MARK: - Decks
@@ -341,6 +342,9 @@ public struct CustomObj: Codable, Equatable, Sendable {
     public var material: MatRef
     public var sideMaterial: MatRef?
     public var fire: Bool?
+    public var primitive: SolidPrimitive?
+    public var taper: Double?
+    public var decal: SurfaceDecal?
 }
 
 // MARK: - Pergolas
@@ -490,6 +494,7 @@ public struct PlantObj: Codable, Equatable, Sendable {
     public var tint: String?
     /// Horizontal scale adjustment independent of height, e.g. for a measured crown.
     public var crownScale: Double?
+    public var identifiedBy: String?
     public var estimatedExisting: Bool?
 }
 
@@ -517,6 +522,7 @@ public struct ItemObj: Codable, Equatable, Sendable {
     public var light: ItemLight?
     public var modelAsset: String?
     public var modelSize: [Double]?
+    public var animateModel: Bool?
 }
 
 // MARK: - Terrain shaping, property, labels
@@ -798,7 +804,7 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
         switch self {
         case .house(let o): o.points
         case .wall(let o): o.points
-        case .hardscape(let o): o.points
+        case .hardscape(let o): o.road?.centerline ?? o.points
         case .deck(let o): o.points
         case .planter(let o): o.points
         case .custom(let o): o.points
@@ -813,7 +819,8 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
     /// Whether the path is a closed outline.
     public var isClosed: Bool {
         switch self {
-        case .house, .hardscape, .deck, .planter, .custom, .pergola: true
+        case .house, .deck, .planter, .custom, .pergola: true
+        case .hardscape(let h): h.road == nil
         case .wall(let o): o.closed
         case .terrainLine(let o): o.closed
         case .propertyLine(let o): o.closed
@@ -823,7 +830,10 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
 
     /// Display label for the object type (matches the web app's TYPE_LABELS).
     public var typeLabel: String {
-        if case .hardscape(let basin) = self, let water = basin.water { return water.kind.label }
+        if case .hardscape(let basin) = self {
+            if let water = basin.water { return water.kind.label }
+            if basin.road != nil { return "Road" }
+        }
         return switch type {
         case "house": "House"
         case "wall": "Wall"
@@ -856,7 +866,7 @@ public enum DesignObject: Codable, Equatable, Sendable, Identifiable {
         switch self {
         case .house(var o): o.points = mv(o.points); return .house(o)
         case .wall(var o): o.points = mv(o.points); return .wall(o)
-        case .hardscape(var o): o.points = mv(o.points); o.holes = o.holes.map(mv); return .hardscape(o)
+        case .hardscape(var o): o.points = mv(o.points); o.holes = o.holes.map(mv); if let road = o.road { o.road?.centerline = mv(road.centerline) }; return .hardscape(o)
         case .deck(var o): o.points = mv(o.points); o.holes = o.holes.map(mv); return .deck(o)
         case .planter(var o): o.points = mv(o.points); o.holes = o.holes.map(mv); return .planter(o)
         case .custom(var o): o.points = mv(o.points); o.holes = o.holes.map(mv); return .custom(o)

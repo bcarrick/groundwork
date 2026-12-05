@@ -379,6 +379,10 @@ struct VideoSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rendering = false
+    @State private var cycles = false
+    @State private var cyclesSamples = 24
+    @State private var blender = ExternalRenderProcess.blender
+    @State private var renderTask: Task<Void, Never>?
     @State private var progress = 0.0
     @State private var status = ""
     @State private var cancel = false
@@ -427,7 +431,7 @@ struct VideoSheet: View {
                 .background(.bar)
         }
         .frame(width: 720, height: 650)
-        .onDisappear(perform: stopPreview)
+        .onDisappear { stopPreview(); renderTask?.cancel() }
     }
 
     private var sequence: some View {
@@ -480,6 +484,27 @@ struct VideoSheet: View {
                 }
             }
             HStack {
+                Picker("Renderer", selection: $cycles) {
+                    Text("Realtime").tag(false)
+                    Text("Blender Cycles").tag(true)
+                }
+                if cycles {
+                    Picker("Samples", selection: $cyclesSamples) {
+                        Text("12").tag(12)
+                        Text("24").tag(24)
+                        Text("48").tag(48)
+                    }
+                    Button("Choose Blender…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.applicationBundle]
+                        if panel.runModal() == .OK, let url = panel.url, let executable = Bundle(url: url)?.executableURL {
+                            blender = executable
+                        }
+                    }
+                }
+                Spacer()
+            }
+            HStack {
                 Label(sb.musicName ?? "No soundtrack", systemImage: "music.note")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -513,7 +538,7 @@ struct VideoSheet: View {
                     .help("Play the storyboard in the workspace’s 3D view")
                     .disabled(sb.keys.isEmpty || rendering)
                 if rendering {
-                    Button(cancel ? "Cancelling…" : "Cancel Render") { cancel = true }.disabled(cancel)
+                    Button(cancel ? "Cancelling…" : "Cancel Render") { cancel = true; renderTask?.cancel() }.disabled(cancel)
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(rendering)
                 Button("Render MP4…", action: renderVideo)
@@ -674,16 +699,16 @@ struct VideoSheet: View {
         status = "Preparing the scene…"
         let p = project
         let started = Date()
-        Task {
+        renderTask = Task {
+            defer { renderTask = nil; rendering = false }
             do {
-                try await VideoExport.render(p, to: url, progress: { pr in progress = pr.fraction; status = pr.message }, cancelled: { cancel })
+                try await VideoExport.render(p, to: url, cycles: cycles ? (blender, cyclesSamples) : nil, progress: { pr in progress = pr.fraction; status = pr.message }, cancelled: { cancel })
                 status = String(format: "Saved %@ (%.0f s to render)", url.lastPathComponent, Date().timeIntervalSince(started))
             } catch is CancellationError {
                 status = "Render cancelled."
             } catch {
                 status = error.localizedDescription
             }
-            rendering = false
         }
     }
 }

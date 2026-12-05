@@ -6,7 +6,7 @@ import random
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 
 def material(name, rgba, roughness):
@@ -59,16 +59,96 @@ def make_world(scene, settings):
         light.color = settings["sunColor"]
         sun = bpy.data.objects.new("Sun", light)
         scene.collection.objects.link(sun)
+        sun["groundwork_lighting"] = True
         sun.rotation_euler = Vector(settings["sun"]).to_track_quat("Z", "Y").to_euler()
 
-    for fixture in settings["fixtures"]:
+    for fixture in settings["fixtures"] if settings["lightsOn"] else []:
         light = bpy.data.lights.new("Landscape light", type="POINT")
         light.energy = fixture["power"]
         light.color = fixture["color"]
         light.shadow_soft_size = 0.1
         object_ = bpy.data.objects.new("Landscape light", light)
         scene.collection.objects.link(object_)
+        object_["groundwork_lighting"] = True
         object_.location = fixture["position"]
+
+
+def prepare_motion(specifications):
+    animated = []
+    for spec in specifications:
+        node = bpy.data.objects.get(spec["name"])
+        if node is None:
+            raise RuntimeError(f'Scene animation node {spec["name"]} is missing.')
+        kind = spec["kind"]
+        inputs = []
+        if kind in ("texture", "steam", "twinkle", "chase"):
+            for mesh in (node, *node.children_recursive):
+                for slot in mesh.material_slots:
+                    if slot.material is None or slot.material.node_tree is None:
+                        continue
+                    copied = slot.material.copy()
+                    slot.link = "OBJECT"
+                    slot.material = copied
+                    tree = copied.node_tree
+                    if kind == "texture":
+                        coords = tree.nodes.new("ShaderNodeTexCoord")
+                        offset = tree.nodes.new("ShaderNodeVectorMath")
+                        offset.operation = "ADD"
+                        tree.links.new(coords.outputs["UV"], offset.inputs[0])
+                        for texture in (n for n in tree.nodes if n.type == "TEX_IMAGE"):
+                            tree.links.new(offset.outputs[0], texture.inputs["Vector"])
+                        inputs.append(offset.inputs[1])
+                    else:
+                        shader = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                        if shader is not None:
+                            inputs.append(shader.inputs["Alpha" if kind == "steam" else "Emission Strength"])
+        animated.append((spec, node, node.location.copy(), node.scale.copy(), inputs))
+    return animated
+
+
+def apply_motion(animated, seconds, lights_on):
+    def xyz(x, y, z):
+        return Vector((x, -z, y))
+
+    for spec, node, origin, size, inputs in animated:
+        kind, seed, values = spec["kind"], spec["phase"], spec["values"]
+
+        def phase(speed):
+            return (seconds * speed + seed) % 1.0
+
+        if kind == "texture":
+            for socket in inputs:
+                socket.default_value = (seconds * values[0], -seconds * values[1], 0)
+        elif kind == "jet":
+            x, y, z, dx, dz = values
+            t = phase(0.95)
+            node.location = xyz(x + dx * t, y + 0.07 + 1.7 * t * (1 - t), z + dz * t)
+            node.scale = size * (0.55 + 0.45 * math.sin(math.pi * t))
+        elif kind == "steam":
+            t = phase(0.45)
+            node.location = origin + xyz(0.33 * t + 0.08 * math.sin(seconds + seed * 11), 0.82 * t, 0.08 * math.cos(seconds + seed * 8))
+            node.scale = size * (0.55 + 1.8 * t)
+            for socket in inputs:
+                socket.default_value = 0.17 * math.sin(math.pi * t)
+        elif kind == "snowfall":
+            t = phase(0.06 + 0.04 * seed)
+            node.location = origin + xyz(1.1 * t + 0.26 * math.sin(seconds * 1.2 + seed * 30), 8 * (1 - t), 0.40 * math.sin(seconds + seed * 7))
+        elif kind == "flight":
+            radius, speed = values
+            angle = (seconds * speed + seed) * math.tau
+            node.location = origin + xyz(math.sin(angle) * radius, 0.26 * math.sin(angle * 3), math.cos(angle) * radius)
+            node.rotation_mode = "QUATERNION"
+            node.rotation_quaternion = Quaternion((0, 0, 1), angle + math.pi / 2)
+        elif kind == "wing":
+            side, speed = values
+            angle = math.sin((seconds * speed + seed) * math.tau) * 0.89 * side
+            node.rotation_mode = "QUATERNION"
+            node.rotation_quaternion = Quaternion((0, -1, 0), angle)
+        elif kind in ("twinkle", "chase"):
+            t = phase(1.4 if kind == "twinkle" else 0.72)
+            strength = (4.5 if t > 0.68 else 0.30) if kind == "twinkle" else max(0.38, 4.5 * math.sin(math.pi * t))
+            for socket in inputs:
+                socket.default_value = strength if lights_on else 0
 
 
 def add_grass_detail(scene, settings):
@@ -161,12 +241,100 @@ def stage(settings, folder):
     scene.render.resolution_y = settings["height"]
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
-    scene.render.filepath = str(folder / "render.png")
-    print("Groundwork: rendering", flush=True)
-    bpy.ops.render.render(write_still=True)
+    frames = settings.get("frames")
+    if not frames:
+        scene.render.filepath = str(folder / "render.png")
+        bpy.ops.render.render(write_still=True)
+        return
+    animated = prepare_motion(settings.get("motion", []))
+    scene.render.use_persistent_data = True
+    lighting = (settings["sun"], settings["sunColor"], settings["night"], settings["lightsOn"])
+    for index, pose in enumerate(frames):
+        state = (pose["sun"], pose["sunColor"], pose["night"], pose["lightsOn"])
+        if state != lighting:
+            for object_ in list(scene.objects):
+                if object_.get("groundwork_lighting"):
+                    light = object_.data
+                    bpy.data.objects.remove(object_, do_unlink=True)
+                    if not light.users:
+                        bpy.data.lights.remove(light)
+            old_world = scene.world
+            make_world(scene, dict(settings, **pose))
+            if old_world and not old_world.users:
+                bpy.data.worlds.remove(old_world)
+            lighting = state
+        camera.location = pose["eye"]
+        camera.rotation_euler = (Vector(pose["target"]) - camera.location).to_track_quat("-Z", "Y").to_euler()
+        data.angle_y = math.radians(pose["fov"])
+        apply_motion(animated, pose["seconds"], pose["lightsOn"])
+        scene.render.filepath = str(folder / f"frame-{index:06d}.png")
+        bpy.ops.render.render(write_still=True)
+
+
+
+def convert_model(source, output):
+    import addon_utils
+
+    extension = source.suffix.lower()
+    # Keep installed importers and extension repositories registered, without exporting startup objects.
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    available_addons = {module.__name__ for module in addon_utils.modules()}
+    # Operators may exist as Python attributes even when the corresponding add-on is absent.
+    def importer(*names):
+        for name in names:
+            namespace, operator = name.split(".", 1)
+            candidate = getattr(getattr(bpy.ops, namespace), operator)
+            try:
+                candidate.get_rna_type()
+                return candidate
+            except KeyError:
+                pass
+        return None
+
+    options = {
+        ".obj": ("wm.obj_import", "import_scene.obj"),
+        ".fbx": ("import_scene.fbx", "wm.fbx_import"),
+        ".3ds": ("import_scene.max3ds", "import_scene.autodesk_3ds"),
+        ".skp": ("import_scene.skp", "import_scene.sketchup"),
+        ".glb": ("import_scene.gltf",),
+        ".gltf": ("import_scene.gltf",),
+    }
+    extensions = {
+        ".3ds": ("io_scene_3ds", "autodesk_3ds_format"),
+        ".skp": ("io_import_sketchup", "io_scene_skp", "sketchup_importer"),
+    }
+    candidates = options.get(extension, ())
+    loader = importer(*candidates)
+    if not loader:
+        for module in sorted(available_addons):
+            if module.rsplit(".", 1)[-1] in extensions.get(extension, ()):
+                addon_utils.enable(module, default_set=False, persistent=False)
+                loader = importer(*candidates)
+                if loader:
+                    break
+    if not loader:
+        raise RuntimeError(f"No enabled {extension} importer is available in this Blender installation.")
+    outcome = loader(filepath=str(source))
+    if "FINISHED" not in outcome or not any(obj.type == "MESH" for obj in bpy.context.scene.objects):
+        raise RuntimeError("The source file did not yield any meshes.")
+    exporter = bpy.ops.wm.usd_export
+    properties = exporter.get_rna_type().properties
+    options = {"filepath": str(output), "export_materials": True}
+    if "export_textures_mode" in properties:
+        options["export_textures_mode"] = "NEW"
+    elif "export_textures" in properties:
+        options["export_textures"] = True
+    outcome = exporter(**options)
+    if "FINISHED" not in outcome or not output.is_file():
+        raise RuntimeError("Blender did not write the USDZ model.")
 
 
 if __name__ == "__main__":
-    job = Path(sys.argv[sys.argv.index("--") + 1])
-    with job.open(encoding="utf-8") as handler:
-        stage(json.load(handler), job.parent)
+    arguments = sys.argv[sys.argv.index("--") + 1:]
+    if arguments[0] == "convert-model":
+        convert_model(Path(arguments[1]), Path(arguments[2]))
+    else:
+        job = Path(arguments[0])
+        with job.open(encoding="utf-8") as handler:
+            stage(json.load(handler), job.parent)

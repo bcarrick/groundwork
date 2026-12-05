@@ -14,15 +14,25 @@ This comparison uses Idea Spectrum’s Architect overview, pool and spa page, 20
 | Client presentation | Saved views, photos and effects, storyboard MP4 with captions and music, vector PDF sheets and 3D exports | Layered design over a property photo with catalog cutouts and PNG export, saved-view lighting, equirectangular JPEG export, and Blender Cycles rendering for perspective photos and spherical panoramas |
 | Quantities and quoting | Automatic materials and planting schedules, estimate overrides, and CSV export | Water and irrigation quantities and editable custom estimate lines for labor, delivery, excavation and other charges |
 
-## Remaining parity gaps
+## Advanced workflows
 
-- Idea Spectrum’s exact manufacturer catalogs, plant photo library, CAD symbol collection, and preset library require their own licensed or original asset collections.
-- Pools still need advanced construction features such as custom seats and treads, multi-level profiles, glass walls, and animated steam, spillways, flow and jets. Irrigation coverage is geometric.
-- The advanced road suite, general 3D modeling tools, projection decals, displacement maps, animated wildlife and snowfall, and animated holiday effects remain open.
-- Groundwork’s native import paths cover USDZ, images, PDF, DXF and tabular survey text. DWG, FBX, 3DS, DAE, OBJ, SKP and direct spreadsheet survey imports remain open. Groundwork exports OBJ.
-- Blender Cycles integration covers stills and panoramas. Video Storyboard uses Groundwork’s realtime renderer.
-- Captured geometry combines source measurements with editable estimates. Exact façade geometry, planting species, and property photogrammetry require additional source data.
+| Workflow | Groundwork controls | Scope |
+| --- | --- | --- |
+| Asset collections | **Project Settings → Site → Design Library** | Includes original CAD symbols and editable scene presets. Library packs can embed models, surface materials, plant photos, symbols and presets with attribution. Idea Spectrum's collections require a separately supplied, licensed pack. |
+| Pools and spas | **Draw → Shapes**, then select the basin | Set depth stations and grade direction, glass wall edges, seat and stair placement, width, rise and tread. Preview moving water, steam, spillway flow and jets. Cross sections and volume use the selected depth profile. |
+| Irrigation | **Draw → Irrigation**, fixture inspector and **Smart Data** | Set valve pressure, pipe diameter and roughness, and each sprinkler’s nominal demand and pressure requirement. Snap pipe vertices and fixtures within 0.08 m. The report estimates friction and elevation losses for single-supply branched zones and flags loops, disconnected heads, multiple supplies and low pressure. |
+| Roads and solids | **Draw → Transportation → Road Centerline** and **Draw → Shapes → Custom Shape** | Edit road alignments, lanes, shoulders, sidewalks, curbs, linework and crosswalks. Create boxes, spheres, cylinders, cones and tapered footprint extrusions with cutouts. Engineering-grade road grading and arbitrary mesh editing remain outside these tools. |
+| Materials and motion | **Project Settings → Site**, environment settings, and the string-lights inspector | Project image decals onto site surfaces, and add height-map relief to compatible hardscape. Enable snowfall, birds or butterflies, and set string lights to twinkle or chase. |
+| Drawings, models and surveys | **Project Settings → Site** | Open DXF and convert DWG through LibreDWG. Import USDZ and COLLADA directly. Use Blender for OBJ, FBX and glTF, and a compatible Blender importer for 3DS or SketchUp. Survey Elevations reads CSV, delimited text and the first visible worksheet in XLSX or XLSM files, using saved formula results. |
+| Video | **Present → Video Storyboard → Renderer** | Choose Realtime or Blender Cycles for H.264 MP4 export. Camera moves, lighting, titles, captions and music use the storyboard timeline. Groundwork scene effects can animate in both renderers. |
+| Property evidence | **Project Settings → Site → Surveyed Property Detail** | Apply field measurements and identified plants to a captured design. Place an existing scan at a measured scale or reconstruct overlapping site photographs on a Mac with RealityKit Object Capture support. Captured estimates require measured source data for exact façade and species details. |
 
-## In Groundwork
+## Library and field-survey files
 
-Start with **Draw → Shapes** for water features and **Draw → Irrigation** for layout and coverage. **Project Settings → Site** contains survey, model and material imports. **Present** contains photo composition, panoramas, and path tracing. Path tracing runs locally using Blender. On a captured property, **Present → Saved Views → Property Approach** returns you to the ground-level framing.
+Library packs are JSON documents with a `title` and an `attribution`. Optional `models` and `materials` use Groundwork’s embedded asset format. `plantPhotos` maps catalog plant IDs to base64 image data. `symbols` use normalized plan paths of two or more points. A preset’s `objects` use Groundwork’s design-object format. Placing a preset creates fresh object IDs.
+
+Field survey JSON contains a `source` and optional `facade`, `plants`, and `replaceEstimatedPlants`. Coordinates are in local project meters. The `facade` can specify a `houseID`, `outline`, `wallHeight`, and `openings` using the Groundwork opening format. When replacing an outline, supply the openings together using the new edge indices. Each entry in `plants` has a catalog `species`, a `location` with `x` and `y`, and optional `height` and `spread`. `replaceEstimatedPlants` removes unlocked, unidentified estimates when the survey supplies plants.
+
+## Windows port
+
+Reuse the project data and algorithms in `GroundworkCore` for the new road, pool, irrigation, solid, decal, library and property-evidence fields. Port the SwiftUI and RealityKit editing and preview paths to Windows equivalents. The Blender job script is shared across platforms. Windows needs its own process discovery, H.264 encoder, archive reader, COLLADA conversion and photogrammetry integration.

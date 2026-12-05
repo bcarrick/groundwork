@@ -5,19 +5,40 @@ import AppKit
 import AVFoundation
 import CoreImage
 import GroundworkCore
+import ImageIO
 
 @MainActor
 enum VideoExport {
     struct Progress { var fraction: Double; var message: String }
 
-    static func render(_ project: Project, to url: URL, progress: @escaping (Progress) -> Void, cancelled: @escaping () -> Bool) async throws {
+    static func render(_ project: Project, to url: URL, cycles: (blender: URL, samples: Int)? = nil, progress: @escaping (Progress) -> Void, cancelled: @escaping () -> Bool) async throws {
         let sb = project.storyboardModel
         guard sb.keys.count >= 1, sb.duration > 0 else { throw ToolError("Add at least one view to the storyboard first.") }
         let (w, h) = sb.pixelSize
         let fps = max(12, min(60, sb.fps))
         let frames = max(1, Int((sb.duration * Double(fps)).rounded()))
-        let videoURL = sb.music == nil ? url : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
-        try? FileManager.default.removeItem(at: videoURL)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Video-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let videoURL = dir.appendingPathComponent("video.mp4")
+        let resultURL = dir.appendingPathComponent("result.mp4")
+        let size = CGSize(width: w, height: h)
+        let poses = (0..<frames).compactMap { sb.frame(at: Double($0) / Double(fps)) }
+        func camera(_ fr: Storyboard.Frame) -> Renderers.Camera {
+            .init(eye: SIMD3(fr.position.map(Float.init)), target: SIMD3(fr.target.map(Float.init)), fov: Float(fr.fov))
+        }
+        let scene: OffscreenScene?
+        if let cycles {
+            let keys = poses.enumerated().map { index, pose in
+                PathTraceExport.VideoFrame(camera: camera(pose), hour: pose.time ?? project.env.time, seconds: Double(index) / Double(fps))
+            }
+            try await PathTraceExport.writeFrames(project, frames: keys, size: size, samples: cycles.samples, blender: cycles.blender,
+                                                  directory: dir) { progress(Progress(fraction: 0, message: $0)) }
+            scene = nil
+        } else {
+            progress(Progress(fraction: 0, message: "Preparing the scene…"))
+            scene = try await OffscreenScene(project, size: size)
+        }
 
         let writer = try AVAssetWriter(outputURL: videoURL, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -32,31 +53,60 @@ enum VideoExport {
         guard writer.startWriting() else { throw writer.error ?? ToolError("Couldn't start the video file.") }
         writer.startSession(atSourceTime: .zero)
 
-        progress(Progress(fraction: 0, message: "Preparing the scene…"))
-        let scene = try await OffscreenScene(project, size: CGSize(width: w, height: h))
-        for f in 0..<frames {
-            if cancelled() { writer.cancelWriting(); throw CancellationError() }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        for (f, fr) in poses.enumerated() {
+            try Task.checkCancellation()
+            if cancelled() { throw CancellationError() }
             let t = Double(f) / Double(fps)
-            guard let fr = sb.frame(at: t) else { continue }
-            if let time = fr.time { await scene.setTime(time) }
-            scene.setCamera(Renderers.Camera(eye: SIMD3(fr.position.map(Float.init)), target: SIMD3(fr.target.map(Float.init)), fov: Float(fr.fov)))
-            let img = try await scene.render(settle: f == 0 ? 4 : 1)
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            let img: CGImage
+            if let scene {
+                if let time = fr.time { await scene.setTime(time) }
+                scene.setCamera(camera(fr))
+                img = try await scene.render(settle: f == 0 ? 4 : 1, seconds: t)
+            } else {
+                let file = PathTraceExport.frameURL(f, in: dir)
+                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                      let frame = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    throw ToolError("Blender didn’t produce storyboard frame \(f + 1).")
+                }
+                img = frame
+            }
+            while !input.isReadyForMoreMediaData {
+                if let failure = writer.error { throw failure }
+                try await Task.sleep(for: .milliseconds(5))
+            }
             guard let pool = adaptor.pixelBufferPool else { throw ToolError("The video encoder isn't ready.") }
             var pb: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
-            guard let buffer = pb else { continue }
+            guard let buffer = pb else { throw ToolError("Couldn’t allocate video frame \(f + 1).") }
             draw(img, into: buffer, width: w, height: h, frame: fr, title: sb.titleText, t: t, total: sb.duration)
-            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)))
+            guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps))) else {
+                throw writer.error ?? ToolError("Couldn’t encode storyboard frame \(f + 1).")
+            }
             if f % 5 == 0 { progress(Progress(fraction: Double(f) / Double(frames) * 0.9, message: "Rendering frame \(f + 1) of \(frames)…")) }
         }
         input.markAsFinished()
         await writer.finishWriting()
         if let e = writer.error { throw e }
+        let completed: URL
         if let music = sb.music {
             progress(Progress(fraction: 0.92, message: "Adding music…"))
-            try await addMusic(music, video: videoURL, to: url, duration: sb.duration)
-            try? FileManager.default.removeItem(at: videoURL)
+            try await addMusic(music, video: videoURL, to: resultURL, duration: Double(poses.count) / Double(fps))
+            completed = resultURL
+        } else {
+            completed = videoURL
+        }
+        try Task.checkCancellation()
+        let manager = FileManager.default
+        let staging = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? manager.removeItem(at: staging) }
+        let replacement = staging.appendingPathComponent("video.mp4")
+        try manager.copyItem(at: completed, to: replacement)
+        try Task.checkCancellation()
+        if manager.fileExists(atPath: url.path) {
+            _ = try manager.replaceItemAt(url, withItemAt: replacement)
+        } else {
+            try manager.moveItem(at: replacement, to: url)
         }
         progress(Progress(fraction: 1, message: "Done"))
     }

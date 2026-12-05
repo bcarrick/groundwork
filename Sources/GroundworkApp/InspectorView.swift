@@ -154,6 +154,9 @@ private struct ProjectInspector: View {
     @State private var showSurvey = false
     @State private var showModelImport = false
     @State private var showMaterialImport = false
+    @State private var showDecalImport = false
+    @State private var showDesignLibrary = false
+    @State private var showSurveyedProperty = false
 
     /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
     static func downhill(_ angle: Double) -> String {
@@ -238,7 +241,7 @@ private struct ProjectInspector: View {
             }
             .sheet(isPresented: $showPlotPlan) { PlotPlanSheet(project: project, model: model, edit: edit) }
             Button { showDXF = true } label: {
-                Label("Import DXF…", systemImage: "doc.badge.plus")
+                Label("Import CAD Drawing…", systemImage: "doc.badge.plus")
             }
             .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
             Button { showSurvey = true } label: { Label("Import Survey Elevations…", systemImage: "mountain.2") }
@@ -247,6 +250,12 @@ private struct ProjectInspector: View {
             .sheet(isPresented: $showModelImport) { ModelImportSheet(project: project, model: model, edit: edit) }
             Button { showMaterialImport = true } label: { Label("Import Surface Material…", systemImage: "square.3.layers.3d") }
             .sheet(isPresented: $showMaterialImport) { MaterialImportSheet(units: project.units, edit: edit) }
+            Button { showDecalImport = true } label: { Label("Import Surface Decal…", systemImage: "square.dashed") }
+            .sheet(isPresented: $showDecalImport) { DecalImportSheet(project: project, model: model, edit: edit) }
+            Button { showDesignLibrary = true } label: { Label("Design Library…", systemImage: "books.vertical") }
+            .sheet(isPresented: $showDesignLibrary) { DesignLibrarySheet(project: project, model: model, edit: edit) }
+            Button { showSurveyedProperty = true } label: { Label("Surveyed Property Detail…", systemImage: "camera.viewfinder") }
+            .sheet(isPresented: $showSurveyedProperty) { SurveyedPropertySheet(project: project, model: model, edit: edit) }
         }
         .buttonStyle(.borderless)
     }
@@ -351,10 +360,22 @@ private struct EnvironmentSection: View {
                 edit("Change Ground Texture Variation") { $0.env.groundVariation = enabled ? true : nil }
             }))
             if env.season == "winter" {
+                ReleaseSlider(title: "Falling snow", format: { "\(Int(($0 * 100).rounded()))%" },
+                              value: env.fallingSnow ?? 0, range: 0...1, step: 0.05) { amount in
+                    edit("Change Falling Snow") { $0.env.fallingSnow = amount == 0 ? nil : amount }
+                }
                 ReleaseSlider(title: "Snow cover", format: { "\(Int(($0 * 100).rounded()))%" },
                               value: env.snowCover ?? 0, range: 0...1, step: 0.1) { cover in
                     edit("Change Snow Cover") { $0.env.snowCover = cover == 0 ? nil : cover }
                 }
+            }
+            Picker("Animated wildlife", selection: Binding(get: { env.wildlife ?? "none" }, set: { value in
+                edit("Change Wildlife") { $0.env.wildlife = value == "none" ? nil : value }
+            })) {
+                Text("None").tag("none")
+                Text("Birds").tag("birds")
+                Text("Butterflies").tag("butterflies")
+                Text("Mixed").tag("mixed")
             }
             Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
                 ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
@@ -494,8 +515,22 @@ struct MarkupInspector: View {
                     LengthField(label: "Coverage radius", value: raw["radius"]?.doubleValue ?? 3, units: units) { v in
                         update("Change Sprinkler Radius") { $0.setting("radius", .number(max(0.1, min(100, v)))) }
                     }
+                    irrigationNumber("Head demand (gpm)", key: "flowGPM", fallback: 2, minimum: 0.01)
+                    irrigationNumber("Minimum head pressure (psi)", key: "minimumPSI", fallback: 30)
                     irrigationAngle("Sweep", key: "sweep", defaultValue: 90, limits: 1...360)
                     irrigationAngle("Bearing from north", key: "bearing", defaultValue: 0, limits: 0...359)
+                }
+                if kind == .irrigationValve {
+                    Toggle("Zone supply", isOn: Binding(get: { raw["supply"] != .bool(false) }, set: { value in
+                        update("Set Irrigation Supply") { $0.setting("supply", .bool(value)) }
+                    }))
+                    if raw["supply"] != .bool(false) { irrigationNumber("Inlet pressure (psi)", key: "pressurePSI", fallback: 55) }
+                }
+                if kind == .irrigationPipe {
+                    LengthField(label: "Inside diameter", value: raw["diameter"]?.doubleValue ?? 0.0254, units: units) { diameter in
+                        update("Change Pipe Diameter") { $0.setting("diameter", .number(max(0.004, diameter))) }
+                    }
+                    irrigationNumber("Hazen–Williams coefficient", key: "coefficient", fallback: 140, minimum: 50)
                 }
                 let pts = Markup.points(raw)
                 if kind.isPolyline || kind == .dimension, pts.count >= 2 {
@@ -504,6 +539,13 @@ struct MarkupInspector: View {
             }
         }
     }
+    private func irrigationNumber(_ label: String, key: String, fallback: Double, minimum: Double = 0) -> some View {
+        TextField(label, value: Binding(get: { raw[key]?.doubleValue ?? fallback }, set: { value in
+            guard value.isFinite else { return }
+            update("Change Irrigation Setting") { $0.setting(key, .number(max(minimum, value))) }
+        }), format: .number)
+    }
+
     private func irrigationAngle(_ label: String, key: String, defaultValue: Double, limits: ClosedRange<Double>) -> some View {
         let value = raw[key]?.doubleValue ?? defaultValue
         return LabeledContent(label) {
@@ -547,6 +589,11 @@ struct ObjectInspector: View {
                 Text("Globe").tag("globe")
                 Text("Holiday Multicolor").tag("holiday")
                 Text("Icicle").tag("icicle")
+            }
+            Picker("Animation", selection: Binding(get: { raw["program"]?.stringValue ?? "steady" }, set: { change("program", .string($0)) })) {
+                Text("Steady").tag("steady")
+                Text("Chase").tag("chase")
+                Text("Twinkle").tag("twinkle")
             }
             ColorPicker("Bulb color", selection: Binding(get: { Color(nsColor: NSColor(hex: raw["color"]?.stringValue ?? "#ffd59a")) },
                                                         set: { change("color", .string(NSColor($0).hexString)) }), supportsOpacity: false)
@@ -727,7 +774,7 @@ struct ObjectInspector: View {
         }
     }
 
-    private func waterBasin(_ basin: HardscapeObj, _ water: WaterFeature) -> some View {
+    @ViewBuilder private func waterBasin(_ basin: HardscapeObj, _ water: WaterFeature) -> some View {
         Section(water.kind.label) {
             len("Rim elevation", basin.height) { v in
                 { if case .hardscape(var b) = $0 { b.height = v; $0 = .hardscape(b) } }
@@ -757,11 +804,121 @@ struct ObjectInspector: View {
             basinEdge("Spillover", value: water.spilloverEdge, basin: basin) { v in changeWater("Change Spillover Edge") { $0.spilloverEdge = v } }
             Toggle("Night lighting", isOn: Binding(get: { water.light }, set: { v in changeWater("Change Water Lighting") { $0.light = v } }))
             Toggle("Fountain jets", isOn: Binding(get: { water.fountain }, set: { v in changeWater("Change Fountain") { $0.fountain = v } }))
+            Toggle("Animate water", isOn: Binding(get: { water.motion == true }, set: { v in changeWater("Change Water Motion") { $0.motion = v } }))
+            Toggle("Steam", isOn: Binding(get: { water.steam == true }, set: { v in changeWater("Change Water Steam") { $0.steam = v } }))
             AreaRow(points: basin.points, units: units)
+        }
+        if water.kind == .pool || water.kind == .spa { poolConstruction(basin, water) }
+    }
+
+    private func poolConstruction(_ basin: HardscapeObj, _ water: WaterFeature) -> some View {
+        Section("Pool Construction") {
+            Stepper("Profile bearing \(Int(water.gradeBearing ?? 0))°", value: Binding(
+                get: { Int(water.gradeBearing ?? 0) },
+                set: { bearing in changeWater("Change Pool Profile Direction") { $0.gradeBearing = Double(bearing) } }
+            ), in: 0...359, step: 5)
+            ForEach(Array((water.grades ?? []).indices), id: \.self) { index in
+                let grade = (water.grades ?? [])[index]
+                HStack {
+                    Stepper("\(Int(grade.fraction * 100))%", value: Binding(
+                        get: { Int(grade.fraction * 100) },
+                        set: { percent in changeWater("Move Pool Depth Station") { $0.grades?[index].fraction = Double(percent) / 100 } }
+                    ), in: 0...100, step: 5)
+                    LengthField(label: "Depth", value: grade.depth, units: units) { value in
+                        changeWater("Set Station Depth") { $0.grades?[index].depth = min(8, max(0.12, value)) }
+                    }
+                    Button("Remove") { changeWater("Remove Depth Station") { $0.grades?.remove(at: index) } }
+                }
+            }
+            Button("Add Depth Station") {
+                changeWater("Add Pool Depth Station") { spec in
+                    var stations = spec.grades ?? []
+                    let candidates = [0.0, 1.0, 0.5, 0.25, 0.75] + (1..<20).map { Double($0) / 20 }
+                    if let next = candidates.first(where: { f in !stations.contains(where: { abs($0.fraction - f) < 0.001 }) }) {
+                        stations.append(BasinGrade(fraction: next, depth: spec.depth))
+                        spec.grades = stations
+                    }
+                }
+            }
+            Menu("Glass Walls") {
+                ForEach(basin.points.indices, id: \.self) { edge in
+                    if abs(basin.points[edge].b ?? 0) < 0.001 {
+                        Toggle("Edge \(edge + 1)", isOn: Binding(get: { water.glassEdges?.contains(edge) == true }, set: { visible in
+                            changeWater("Change Pool Glass") { spec in
+                                var edges = Set(spec.glassEdges ?? [])
+                                if visible { edges.insert(edge) } else { edges.remove(edge) }
+                                spec.glassEdges = edges.sorted()
+                            }
+                        }))
+                    }
+                }
+            }
+            ForEach(water.entries ?? []) { entry in
+                DisclosureGroup(entry.kind == .seat ? "Seat" : "Custom Stairs") {
+                    entryEditor(entry, basin: basin)
+                }
+            }
+            HStack {
+                Button("Add Seat") { addBasinEntry(.seat, basin: basin) }
+                Button("Add Custom Stairs") { addBasinEntry(.stairs, basin: basin) }
+            }
+        }
+    }
+
+    private func addBasinEntry(_ kind: BasinEntry.Kind, basin: HardscapeObj) {
+        guard let edge = basin.points.indices.first(where: { abs(basin.points[$0].b ?? 0) < 0.001 }) else { return }
+        changeWater("Add Basin Entry") { $0.entries = ($0.entries ?? []) + [BasinEntry(kind: kind, edge: edge)] }
+    }
+
+    private func entryEditor(_ entry: BasinEntry, basin: HardscapeObj) -> some View {
+        func change(_ edit: (inout BasinEntry) -> Void) {
+            changeWater("Edit Basin Entry") { spec in
+                guard let index = spec.entries?.firstIndex(where: { $0.id == entry.id }) else { return }
+                if var current = spec.entries?[index] {
+                    edit(&current)
+                    spec.entries?[index] = current
+                }
+            }
+        }
+        return VStack(alignment: .leading) {
+            basinEdge("Edge", value: entry.edge, basin: basin) { edge in if let edge { change { $0.edge = edge } } }
+            ReleaseSlider(title: "Along edge", format: { "\(Int($0 * 100))%" }, value: entry.offset, range: 0...1, step: 0.05) { value in change { $0.offset = value } }
+            LengthField(label: "Width", value: entry.width, units: units) { value in change { $0.width = max(0.12, value) } }
+            LengthField(label: entry.kind == .seat ? "Seat projection" : "Tread", value: entry.tread, units: units) { value in change { $0.tread = max(0.07, value) } }
+            LengthField(label: entry.kind == .seat ? "Drop from rim" : "Rise per step", value: entry.rise, units: units) { value in change { $0.rise = max(0.025, value) } }
+            if entry.kind == .stairs {
+                Stepper("Treads \(entry.count)", value: Binding(get: { entry.count }, set: { count in change { $0.count = count } }), in: 1...30)
+            }
+            Button("Remove", role: .destructive) { changeWater("Remove Basin Entry") { $0.entries?.removeAll { $0.id == entry.id } } }
+        }
+    }
+
+    private func roadSettings(_ h: HardscapeObj, _ road: RoadSpec) -> some View {
+        func commit(_ apply: (inout RoadSpec) -> Void) {
+            update("Change Road") { object in
+                guard case .hardscape(var existing) = object, var config = existing.road else { return }
+                apply(&config)
+                guard let layout = Factory.road(config) else { return }
+                existing.road = config
+                existing.points = layout.points
+                object = .hardscape(existing)
+            }
+        }
+        return Section("Road") {
+            Stepper("Lanes \(road.laneCount)", value: Binding(get: { road.laneCount }, set: { value in commit { $0.laneCount = value } }), in: 1...8)
+            LengthField(label: "Lane width", value: road.laneWidth, units: units) { value in commit { $0.laneWidth = min(8, max(0.7, value)) } }
+            LengthField(label: "Shoulder", value: road.shoulder, units: units) { value in commit { $0.shoulder = min(5, max(0, value)) } }
+            LengthField(label: "Sidewalk", value: road.sidewalk, units: units) { value in commit { $0.sidewalk = min(5, max(0, value)) } }
+            Toggle("Raised curb", isOn: Binding(get: { road.curb }, set: { value in commit { $0.curb = value } }))
+            Picker("Lane marking", selection: Binding(get: { road.marking }, set: { value in commit { $0.marking = value } })) {
+                ForEach(RoadSpec.Marking.allCases, id: \.self) { marking in Text(marking.rawValue.capitalized).tag(marking) }
+            }
+            Toggle("Crosswalk at end", isOn: Binding(get: { road.crosswalk }, set: { value in commit { $0.crosswalk = value } }))
         }
     }
 
     @ViewBuilder private func hardscape(_ h: HardscapeObj) -> some View {
+        if let road = h.road { roadSettings(h, road) }
         Section("Hardscape") {
             Picker("Kind", selection: Binding(get: { h.kind }, set: { v in update("Change Kind") { if case .hardscape(var x) = $0 { x.kind = v; $0 = .hardscape(x) } } })) {
                 ForEach(HardscapeKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -793,11 +950,44 @@ struct ObjectInspector: View {
     }
 
     @ViewBuilder private func custom(_ c: CustomObj) -> some View {
-        Section("Shape") {
-            len("Height", c.height) { v in { if case .custom(var x) = $0 { x.height = max(0.01, v); $0 = .custom(x) } } }
-            len("Elevation", c.elevation) { v in { if case .custom(var x) = $0 { x.elevation = v; $0 = .custom(x) } } }
-            MaterialMenu(label: "Material", ref: c.material) { r in update("Change Material") { if case .custom(var x) = $0 { x.material = r; $0 = .custom(x) } } }
-            Toggle("Fire feature", isOn: Binding(get: { c.fire == true }, set: { v in update("Change Fire") { if case .custom(var x) = $0 { x.fire = v; $0 = .custom(x) } } }))
+        if let decal = c.decal {
+            Section("Surface Decal") {
+                ReleaseSlider(title: "Opacity", format: { "\(Int($0 * 100))%" }, value: decal.opacity, range: 0...1, step: 0.05) { value in
+                    update("Change Decal Opacity") { if case .custom(var x) = $0 { x.decal?.opacity = value; $0 = .custom(x) } }
+                }
+                LengthField(label: "Offset above surface", value: decal.lift, units: units) { value in
+                    update("Lift Decal") { if case .custom(var x) = $0 { x.decal?.lift = max(0.003, min(0.5, value)); $0 = .custom(x) } }
+                }
+            }
+        } else {
+            Section("Shape") {
+                Picker("Primitive", selection: Binding(get: { c.primitive ?? .extrusion }, set: { value in
+                    update("Change Modeling Primitive") { if case .custom(var x) = $0 { x.primitive = value; $0 = .custom(x) } }
+                })) {
+                    ForEach(SolidPrimitive.allCases, id: \.self) { value in Text(value.rawValue.capitalized).tag(value) }
+                }
+                if (c.primitive ?? .extrusion) == .extrusion {
+                    ReleaseSlider(title: "Top scale", format: { "\(Int($0 * 100))%" }, value: c.taper ?? 1, range: 0.10...2, step: 0.05) { value in
+                        update("Taper Solid") { if case .custom(var x) = $0 { x.taper = value; $0 = .custom(x) } }
+                    }
+                    if c.holes.isEmpty {
+                        Button("Add Inset Cutout") {
+                            let outer = PreparedShape(points: c.points).outer
+                            guard let bounds = Rect2(outer) else { return }
+                            let cuts = Offset.polygon(outer, by: -min(bounds.width, bounds.height) * 0.23)
+                            update("Cut Solid") {
+                                if case .custom(var x) = $0 { x.holes = cuts.map { $0.map { PathPoint(x: $0.x, y: $0.y) } }; $0 = .custom(x) }
+                            }
+                        }
+                    } else {
+                        Button("Fill Cutouts") { update("Fill Cutouts") { if case .custom(var x) = $0 { x.holes = []; $0 = .custom(x) } } }
+                    }
+                }
+                len("Height", c.height) { v in { if case .custom(var x) = $0 { x.height = max(0.01, v); $0 = .custom(x) } } }
+                len("Elevation", c.elevation) { v in { if case .custom(var x) = $0 { x.elevation = v; $0 = .custom(x) } } }
+                MaterialMenu(label: "Material", ref: c.material) { r in update("Change Material") { if case .custom(var x) = $0 { x.material = r; $0 = .custom(x) } } }
+                Toggle("Fire feature", isOn: Binding(get: { c.fire == true }, set: { v in update("Change Fire") { if case .custom(var x) = $0 { x.fire = v; $0 = .custom(x) } } }))
+            }
         }
     }
 
@@ -853,6 +1043,8 @@ struct ObjectInspector: View {
         Section("Plant") {
             LabeledContent("Species", value: def?.common ?? p.species)
             if let def { LabeledContent("Botanical", value: def.botanical) }
+            if let source = p.identifiedBy { LabeledContent("Identification source", value: source) }
+            else if p.estimatedExisting == true { LabeledContent("Identification", value: "Estimated") }
             if let def { LabeledContent("Mature size", value: "\(LengthFormat.format(def.height, units: units)) × \(LengthFormat.format(def.spread, units: units))") }
             InspectorSliderRow(title: "Size", valueText: "\(Int((p.scale * 100).rounded()))% of mature",
                                value: Binding(get: { p.scale }, set: { v in update("Change Size") { if case .plant(var x) = $0 { x.scale = v; $0 = .plant(x) } } }), range: 0.05...1.5)
@@ -864,6 +1056,13 @@ struct ObjectInspector: View {
 
     @ViewBuilder private func item(_ i: ItemObj) -> some View {
         let def = Catalog.shared.item(i.item)
+        if i.modelAsset != nil {
+            Section("Model Animation") {
+                Toggle("Loop embedded animation", isOn: Binding(get: { i.animateModel == true }, set: { value in
+                    update("Change Model Playback") { if case .item(var x) = $0 { x.animateModel = value; $0 = .item(x) } }
+                }))
+            }
+        }
         Section("Object") {
             LabeledContent("Object", value: def?.name ?? i.name ?? i.item)
             len("Elevation offset", i.elevation) { v in { if case .item(var x) = $0 { x.elevation = v; $0 = .item(x) } } }

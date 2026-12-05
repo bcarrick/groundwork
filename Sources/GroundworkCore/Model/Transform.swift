@@ -44,6 +44,7 @@ public enum PathOps {
 extension DesignObject {
     /// Plan-space bounding box.
     public var bounds: Rect2? {
+        if case .hardscape(let h) = self, let road = h.road { return Rect2(road.outline(extra: road.sidewalk).flatMap(\.outer)) }
         if let pts = points { return Rect2(PathMath.tessellate(pts, closed: isClosed)) }
         switch self {
         case .plant(let p):
@@ -83,7 +84,11 @@ extension DesignObject {
         switch self {
         case .house(var o): o.points = rp(o.points); return .house(o)
         case .wall(var o): o.points = rp(o.points); return .wall(o)
-        case .hardscape(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .hardscape(o)
+        case .hardscape(var o):
+            o.points = rp(o.points); o.holes = o.holes.map(rp)
+            if let road = o.road { o.road?.centerline = rp(road.centerline) }
+            if let bearing = o.water?.gradeBearing { o.water?.gradeBearing = bearing - angle * 180 / .pi }
+            return .hardscape(o)
         case .deck(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); o.boards.angle += angle * 180 / .pi; return .deck(o)
         case .planter(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .planter(o)
         case .custom(var o): o.points = rp(o.points); o.holes = o.holes.map(rp); return .custom(o)

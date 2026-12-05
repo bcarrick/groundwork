@@ -181,6 +181,10 @@ struct PhotoDesignSheet: View {
     }
 
     private func addSubject(plant: PlantDef?, item: ItemDef?) {
+        if let plant, let photo = project.plantPhoto(plant.id), NSImage(data: photo) != nil {
+            addOverlay(PhotoOverlay(name: plant.common, image: photo))
+            return
+        }
         loading = true
         error = ""
         Task { @MainActor in

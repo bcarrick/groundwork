@@ -98,7 +98,7 @@ public final class SiteModel: @unchecked Sendable {
             case .hardscape(let h): if shape(h.id, h.points, h.holes).contains(p) { top = hardscapeTopAt(h, x, y) }
             case .deck(let d): if shape(d.id, d.points, d.holes).contains(p) { top = deckTop(d) }
             case .planter(let pl): if shape(pl.id, pl.points, pl.holes).contains(p) { top = planterTopAt(pl, x, y) - pl.fillDepth }
-            case .custom(let c): if c.tilt.x == 0, c.tilt.y == 0, shape(c.id, c.points, c.holes).contains(p) { top = customBase(c) + c.height }
+            case .custom(let c) where c.decal == nil: if c.tilt.x == 0, c.tilt.y == 0, shape(c.id, c.points, c.holes).contains(p) { top = customBase(c) + c.height }
             case .house(let h): if shape(h.id, h.points).contains(p) { top = houseFloor(h) }
             case .kitchen(let k):
                 if counters, let fp = kitchenFootprint(k), Polygon.contains(fp, p) { top = kitchenBase(k) + k.height }

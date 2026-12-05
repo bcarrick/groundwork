@@ -100,6 +100,8 @@ final class GroundworkARView: ARView {
     private var built: Project?
     private let world = AnchorEntity(world: .zero)
     private let cameraEntity = PerspectiveCamera()
+    private let motion = SceneMotion()
+    private var motionTimer: Timer?
     private var skyTask: Task<Void, Never>?
     private var lastSkyKey = ""
 
@@ -126,6 +128,20 @@ final class GroundworkARView: ARView {
         let skyKey = "\(project.env.time)|\(project.env.date)|\(project.env.realSun)|\(project.env.sky)|\(project.env.importedSky?.id ?? "")|\(project.site.north)|\(project.site.lat ?? 0)"
         let design = builder.update(project)
         if design.parent == nil { world.addChild(design) }
+        motion.bind(design)
+        if motion.isEmpty {
+            motionTimer?.invalidate()
+            motionTimer = nil
+        } else if motionTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.motion.apply(seconds: ProcessInfo.processInfo.systemUptime, lightsOn: self.builder.lighting.lightsOn)
+                }
+            }
+            motionTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
         updateFog(project)
         continuePendingWork()
         built = project

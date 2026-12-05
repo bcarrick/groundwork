@@ -12,6 +12,7 @@ final class OffscreenScene {
     let renderer: RealityRenderer
     let size: CGSize
     private let world = Entity()
+    private let motion = SceneMotion()
     private var design: Entity
     private let camEntity = PerspectiveCamera()
     private let texture: MTLTexture
@@ -38,6 +39,7 @@ final class OffscreenScene {
             design = built
         }
         world.addChild(design)
+        motion.bind(design)
         renderer.entities.append(world)
         camEntity.camera.far = 3000
         renderer.entities.append(camEntity)
@@ -92,7 +94,8 @@ final class OffscreenScene {
     }
 
     /// Renders a frame. `settle` extra frames let materials and shadows finish loading.
-    func render(settle: Int = 1) async throws -> CGImage {
+    func render(settle: Int = 1, seconds: Double = 0) async throws -> CGImage {
+        motion.apply(seconds: seconds, lightsOn: builder.lighting.lightsOn)
         for _ in 0..<max(1, settle) {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 do {

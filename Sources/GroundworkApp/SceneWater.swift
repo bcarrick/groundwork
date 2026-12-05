@@ -61,47 +61,68 @@ extension SceneBuilder {
         let ring = Mesh.ccw(PathMath.tessellate(basin.points, closed: true))
         guard ring.count > 2 else { return root }
         let rim = site.hardscapeTop(basin)
-        let surface = rim - (water.spilloverEdge == nil ? 0.10 : 0.025)
-        let floor = surface - max(0.12, water.depth)
+        let profile = BasinFloor(outline: ring, rim: rim, water: water)
+        let surface = profile.waterline
         let terrain = site.terrain
         let width = basin.coping.enabled ? max(0.09, basin.coping.width) : 0.09
         let inside = Offset.polygon(ring, by: -width)
         let liner = material(basin.surface)
         let inner = inside.isEmpty ? ring : inside.max { Polygon.area($0) < Polygon.area($1) } ?? ring
-        if let mesh = Mesh.slab([Mesh.shape(inner)], top: { _, _ in floor }, bottom: nil) {
+        let insideShape = Mesh.shape(inner)
+        if let mesh = Mesh.slab([insideShape], top: profile.elevation, bottom: nil, maxEdge: water.grades?.isEmpty == false ? 0.35 : 0) {
             root.addChild(model(mesh, liner))
         }
-        let wall = Mesh.band(ring, inner: width)
-        if let mesh = Mesh.slab(wall, top: { _, _ in rim }, bottom: { x, y in min(floor, terrain.heightAt(x, y) - 0.08) }, maxEdge: 0.5) {
+        let band = Mesh.band(ring, inner: width)
+        let windows = (water.glassEdges ?? []).compactMap { edge in
+            basinEdgeStrip(basin, edge: edge, offset: 0.5, span: nil, start: -0.08, finish: width + 0.07)
+        }
+        let wall = windows.isEmpty ? band : Polygon.group(PolygonBoolean.difference(band.flatMap { [$0.outer] + $0.holes }, windows))
+        if let mesh = Mesh.slab(wall, top: { _, _ in rim }, bottom: { x, y in min(profile.elevation(x, y), terrain.heightAt(x, y) - 0.08) }, maxEdge: 0.5) {
             root.addChild(model(mesh, liner))
+        }
+        if !windows.isEmpty {
+            let shell = Polygon.group(PolygonBoolean.intersection(windows, band.flatMap { [$0.outer] + $0.holes }))
+            if let glassMesh = Mesh.slab(shell, top: { _, _ in rim }, bottom: profile.elevation, maxEdge: 0.5) {
+                var glass = material("#c3e8ee", roughness: 0.12, metallic: 0.05)
+                glass.blending = .transparent(opacity: .init(floatLiteral: 0.34))
+                root.addChild(model(glassMesh, glass, shadows: false))
+            }
         }
         if basin.coping.enabled, let lip = Mesh.slab(wall, top: { _, _ in rim + 0.045 }, bottom: { _, _ in rim }) {
             root.addChild(model(lip, material(basin.coping.material)))
         }
         let waterMat = rippledWater(water.color)
         if let mesh = Mesh.slab([Mesh.shape(inner)], top: { _, _ in surface }, bottom: nil) {
-            root.addChild(model(mesh, waterMat, shadows: false))
+            let sheet = model(mesh, waterMat, shadows: false)
+            if water.motion == true { sheet.components.set(GroundworkMotion(.texture([0.08, 0.055]), entity: sheet)) }
+            root.addChild(sheet)
         }
         if let edge = water.spilloverEdge, let span = straightWaterEdge(basin, edge) {
             let drop = min(0.75, max(0.25, rim - terrain.heightAt(span.center.x, span.center.y) + 0.15))
             let spill = ModelEntity(mesh: Mesh.box([Float(span.width), Float(drop), 0.025]), materials: [waterMat])
             place(spill, span.a, span.b, y: rim + 0.025 - drop / 2)
+            if water.motion == true { spill.components.set(GroundworkMotion(.texture([0, 0.95]), entity: spill)) }
             root.addChild(spill)
         }
-        if let edge = water.entryEdge, let span = straightWaterEdge(basin, edge) {
-            let outline = PreparedShape(points: basin.points).outer
-            let ccw = Polygon.signedArea(basin.points.map(\.vec)) > 0
-            let sign = ccw ? 1.0 : -1.0
-            let normal = Vec2(-(span.b.y - span.a.y) / span.width * sign, (span.b.x - span.a.x) / span.width * sign)
-            let count = min(5, max(1, Int((water.depth / 0.22).rounded(.down))))
+        var entries = water.entries ?? []
+        if let edge = water.entryEdge {
+            var traditional = BasinEntry(kind: .stairs, edge: edge)
+            traditional.width = 1.8
+            traditional.count = min(5, max(1, Int((water.depth / 0.22).rounded(.down))))
+            traditional.rise = 0.22
+            traditional.tread = 0.28
+            entries.insert(traditional, at: 0)
+        }
+        for entry in entries {
+            let count = entry.kind == .seat ? 1 : min(30, max(1, entry.count))
             for step in 0..<count {
-                let start = width + Double(step) * 0.28
-                let end = start + 0.29
-                func at(_ p: Vec2, _ d: Double) -> Vec2 { Vec2(p.x + normal.x * d, p.y + normal.y * d) }
-                let stair = Mesh.ccw([at(span.a, start), at(span.b, start), at(span.b, end), at(span.a, end)])
-                let top = rim - 0.20 - Double(step) * 0.22
-                let clip = Polygon.group(PolygonBoolean.intersection([Mesh.ccw(outline)], [stair]))
-                if top > floor, let mesh = Mesh.slab(clip, top: { _, _ in top }, bottom: { _, _ in floor }) {
+                let distance = width - 0.02 + Double(step) * entry.tread
+                guard let slab = basinEdgeStrip(basin, edge: entry.edge, offset: entry.offset, span: entry.width,
+                                                start: distance, finish: distance + entry.tread + 0.01) else { continue }
+                let top = rim - Double(step + 1) * max(0.02, entry.rise)
+                let clip = Polygon.group(PolygonBoolean.intersection([insideShape.outer], [slab]))
+                if let mesh = Mesh.slab(clip, top: { _, _ in top },
+                                        bottom: { x, y in min(top - 0.005, profile.elevation(x,y)) }) {
                     root.addChild(model(mesh, liner))
                 }
             }
@@ -125,12 +146,54 @@ extension SceneBuilder {
                     let r = 0.50 * t
                     let point = Vec2(candidate.x + cos(angle) * r, candidate.y + sin(angle) * r)
                     guard Polygon.contains(inner, point) else { continue }
-                    jets.addBox(center: Mesh.p3(point, surface + 0.07 + 1.7 * t * (1 - t)), size: [0.025, 0.035, 0.025])
+                    let position = Mesh.p3(point, surface + 0.07 + 1.7 * t * (1 - t))
+                    if water.motion == true {
+                        let droplet = model(Mesh.box([0.025, 0.045, 0.025]), waterMat, shadows: false)
+                        droplet.position = position
+                        droplet.components.set(GroundworkMotion(.jet(center: Mesh.p3(candidate, surface),
+                                                                       direction: [Float(cos(angle) * 0.50), Float(-sin(angle) * 0.50)]),
+                                                                     entity: droplet, phase: Float(t)))
+                        root.addChild(droplet)
+                    } else {
+                        jets.addBox(center: position, size: [0.025, 0.035, 0.025])
+                    }
                 }
             }
             if let mesh = jets.resource() { root.addChild(model(mesh, waterMat, shadows: false)) }
         }
+        if water.steam == true {
+            var rng = SeededRandom(seed: basin.id + "steam")
+            let puff = MeshResource.generateSphere(radius: 0.18)
+            var gray = material("#f2f4f2")
+            gray.blending = .transparent(opacity: .init(floatLiteral: 0.1))
+            for _ in 0..<35 {
+                let point = Vec2(candidate.x + rng.range(-1.4, 1.4), candidate.y + rng.range(-1.4, 1.4))
+                guard Polygon.contains(inner, point) else { continue }
+                let vapor = model(puff, gray, shadows: false)
+                vapor.position = Mesh.p3(point, surface)
+                vapor.components.set(GroundworkMotion(.steam, entity: vapor, phase: Float(rng.next())))
+                root.addChild(vapor)
+            }
+        }
         return root
+    }
+
+    private func basinEdgeStrip(_ basin: HardscapeObj, edge: Int, offset: Double, span: Double?,
+                                start: Double, finish: Double) -> [Vec2]? {
+        guard basin.points.indices.contains(edge), abs(basin.points[edge].b ?? 0) < 0.001, start < finish else { return nil }
+        let a = basin.points[edge].vec, b = basin.points[(edge + 1) % basin.points.count].vec
+        let length = hypot(b.x - a.x, b.y - a.y)
+        guard length > 0.12 else { return nil }
+        let u = Vec2((b.x - a.x) / length, (b.y - a.y) / length)
+        let side = Polygon.signedArea(basin.points.map(\.vec)) > 0 ? 1.0 : -1.0
+        let n = Vec2(-u.y * side, u.x * side)
+        let half = min((length - 0.08) / 2, max(0.04, (span ?? length) / 2))
+        let middle = min(length - half - 0.02, max(half + 0.02, length * offset))
+        func point(_ along: Double, _ inward: Double) -> Vec2 {
+            Vec2(a.x + u.x * along + n.x * inward, a.y + u.y * along + n.y * inward)
+        }
+        return Mesh.ccw([point(middle-half, start), point(middle+half, start),
+                         point(middle+half, finish), point(middle-half, finish)])
     }
 
     private func straightWaterEdge(_ basin: HardscapeObj, _ i: Int) -> (a: Vec2, b: Vec2, center: Vec2, width: Double)? {

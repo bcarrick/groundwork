@@ -89,8 +89,10 @@ enum ARExport {
 
     /// Writes the USDZ file and returns its size in bytes.
     @discardableResult
-    static func write(_ project: Project, to url: URL, options: ARExportOptions = .init(), format: ModelFormat = .usdz) async throws -> Int {
+    static func write(_ project: Project, to url: URL, options: ARExportOptions = .init(), format: ModelFormat = .usdz,
+                      prepare: ((Entity) -> Void)? = nil) async throws -> Int {
         let e = entity(project, options: options)
+        prepare?(e)
         let scene = await USDExtractor().scene(from: e, name: project.name.isEmpty ? "Design" : project.name)
         try Task.checkCancellation()
         switch format {

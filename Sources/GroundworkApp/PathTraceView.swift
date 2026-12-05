@@ -1,13 +1,38 @@
 import AppKit
 import GroundworkCore
+import RealityKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
 enum PathTraceExport {
-    static let standardBlender = URL(fileURLWithPath: "/Applications/Blender.app/Contents/MacOS/Blender")
+    static let standardBlender = ExternalRenderProcess.blender
+
+    struct VideoFrame {
+        let camera: Renderers.Camera
+        let hour: Double
+        let seconds: Double
+    }
+
+    private struct Motion: Encodable {
+        let name: String
+        let kind: String
+        let phase: Float
+        let values: [Float]
+    }
 
     private struct Job: Encodable {
+        struct Pose: Encodable {
+            var eye: [Double]
+            var target: [Double]
+            var fov: Float
+            var sun: [Double]
+            var sunColor: [Double]
+            var night: Double
+            var lightsOn: Bool
+            var seconds: Double
+        }
+
         struct Fixture: Encodable {
             var position: [Double]
             var color: [Double]
@@ -24,21 +49,46 @@ enum PathTraceExport {
         var sun: [Double]
         var sunColor: [Double]
         var night: Double
+        var lightsOn: Bool
         var exposure: Double
         var fixtures: [Fixture]
         var width: Int
         var height: Int
         var samples: Int
         var panorama: Bool
+        var frames: [Pose]?
+        var motion: [Motion]?
     }
 
     static func write(_ project: Project, camera: Renderers.Camera, size: CGSize, samples: Int, panorama: Bool, blender: URL,
                       to destination: URL, status: (String) -> Void) async throws {
-        guard FileManager.default.isExecutableFile(atPath: blender.path) else { throw ToolError("Choose the Blender application to render with.") }
-        guard let script = GroundworkResources.pathTraceScript else { throw ToolError("Groundwork’s Blender render script is missing.") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Render-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
+        try await render(project, camera: camera, size: size, samples: samples, panorama: panorama, blender: blender,
+                         directory: dir, frames: [], status: status)
+        let result = dir.appendingPathComponent("render.png")
+        guard FileManager.default.fileExists(atPath: result.path) else { throw ToolError("Blender didn’t write the render.") }
+        try Data(contentsOf: result).write(to: destination, options: .atomic)
+    }
+
+    static func writeFrames(_ project: Project, frames: [VideoFrame], size: CGSize, samples: Int, blender: URL,
+                            directory: URL, status: (String) -> Void) async throws {
+        guard let first = frames.first else { throw ToolError("Add a camera view before rendering.") }
+        var initial = project
+        initial.env.time = first.hour
+        try await render(initial, camera: first.camera, size: size, samples: samples, panorama: false, blender: blender,
+                         directory: directory, frames: frames, status: status)
+    }
+
+    static func frameURL(_ index: Int, in directory: URL) -> URL {
+        directory.appendingPathComponent(String(format: "frame-%06d.png", index))
+    }
+
+    private static func render(_ project: Project, camera: Renderers.Camera, size: CGSize, samples: Int, panorama: Bool,
+                               blender: URL, directory dir: URL, frames: [VideoFrame], status: (String) -> Void) async throws {
+        guard FileManager.default.isExecutableFile(atPath: blender.path) else { throw ToolError("Choose the Blender application to render with.") }
+        guard let script = GroundworkResources.pathTraceScript else { throw ToolError("Groundwork’s Blender render script is missing.") }
         status("Preparing terrain, materials and plants…")
         let state = LightingState(project)
         let terrain = SiteModel(project)
@@ -51,7 +101,7 @@ enum PathTraceExport {
             func convert(_ value: CGFloat) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
             return [convert(c.redComponent), convert(c.greenComponent), convert(c.blueComponent)]
         }
-        let fixtures: [Job.Fixture] = state.lightsOn ? project.objects.compactMap { object in
+        let fixtures: [Job.Fixture] = (state.lightsOn || !frames.isEmpty) ? project.objects.compactMap { object in
             guard case .item(let item) = object, !object.isHidden, item.light?.on != false,
                   let light = Catalog.shared.item(item.item)?.light else { return nil }
             let z = item.elevation + (item.autoElevate ? terrain.surfaceAt(item.x, item.y, excluding: item.id) : 0)
@@ -63,50 +113,63 @@ enum PathTraceExport {
                                color: linear(color), power: (item.light?.intensity ?? light["intensity"]?.doubleValue ?? 4) * 9)
         } : []
         let sun = state.sunDirection
-        let job = Job(eye: position(camera.eye), target: position(camera.target), fov: camera.fov,
+        let poses = frames.map { frame -> Job.Pose in
+            var timed = project
+            timed.env.time = frame.hour
+            let light = LightingState(timed)
+            let direction = light.sunDirection
+            return Job.Pose(eye: position(frame.camera.eye), target: position(frame.camera.target), fov: frame.camera.fov,
+                            sun: [Double(direction.x), -Double(direction.z), Double(direction.y)], sunColor: linear(light.sunColor),
+                            night: light.night, lightsOn: light.lightsOn, seconds: frame.seconds)
+        }
+        var job = Job(eye: position(camera.eye), target: position(camera.target), fov: camera.fov,
                       ground: terrain.terrain.minMax().0 - origin - 0.12,
                       groundColor: linear(NSColor(hex: Catalog.shared.color(of: project.terrain.material))),
                       grassDetail: (Catalog.shared.material(project.terrain.material.id)?.category == "grass")
                           && project.background?.show3d != true && (project.env.season != "winter" || (project.env.snowCover ?? 0) < 0.3),
                       sky: project.env.sky, sun: [Double(sun.x), -Double(sun.z), Double(sun.y)], sunColor: linear(state.sunColor),
-                      night: state.night, exposure: log2(max(0.05, project.env.exposure)), fixtures: fixtures,
-                      width: Int(size.width), height: Int(size.height), samples: samples, panorama: panorama)
-        let jobURL = dir.appendingPathComponent("job.json")
-        try JSONEncoder().encode(job).write(to: jobURL)
+                      night: state.night, lightsOn: state.lightsOn, exposure: log2(max(0.05, project.env.exposure)), fixtures: fixtures,
+                      width: Int(size.width), height: Int(size.height), samples: samples, panorama: panorama, frames: poses.isEmpty ? nil : poses)
         var options = ARExportOptions()
         options.includeSurroundings = true
-        try await ARExport.write(project, to: dir.appendingPathComponent("scene.glb"), options: options, format: .glb)
+        var motion: [Motion] = []
+        try await ARExport.write(project, to: dir.appendingPathComponent("scene.glb"), options: options, format: .glb) { root in
+            if !frames.isEmpty { collectMotion(in: root, into: &motion) }
+            else {
+                let snapshot = SceneMotion()
+                snapshot.bind(root)
+                snapshot.apply(seconds: 0, lightsOn: state.lightsOn)
+            }
+        }
+        if !motion.isEmpty { job.motion = motion }
+        let jobURL = dir.appendingPathComponent("job.json")
+        try JSONEncoder().encode(job).write(to: jobURL)
         try Task.checkCancellation()
 
-        status("Rendering with Blender Cycles…")
-        let process = Process()
-        process.executableURL = blender
-        process.arguments = ["--background", "--factory-startup", "--disable-autoexec", "--threads",
-                             String(max(2, min(12, ProcessInfo.processInfo.processorCount))),
-                             "--python-exit-code", "5", "--python", script.path, "--", jobURL.path]
-        let logfile = dir.appendingPathComponent("blender.log")
-        FileManager.default.createFile(atPath: logfile.path, contents: nil)
-        let log = try FileHandle(forWritingTo: logfile)
-        defer { try? log.close() }
-        process.standardOutput = log
-        process.standardError = log
-        try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                process.terminationHandler = { _ in continuation.resume() }
-                do { try process.run() } catch { continuation.resume(throwing: error) }
-                if Task.isCancelled, process.isRunning { process.terminate() }
+        status(frames.isEmpty ? "Rendering with Blender Cycles…" : "Rendering \(frames.count) frames in Blender Cycles…")
+        try await ExternalRenderProcess.runBlender(blender, script: script, arguments: [jobURL.path], directory: dir)
+    }
+
+    private static func collectMotion(in entity: Entity, into motions: inout [Motion]) {
+        if let motion = entity.components[GroundworkMotion.self] {
+            let name = "GroundworkMotion\(motions.count)"
+            let kind: String, values: [Float]
+            switch motion.effect {
+            case .texture(let speed): kind = "texture"; values = [speed.x, speed.y]
+            case .jet(let center, let direction): kind = "jet"; values = [center.x, center.y, center.z, direction.x, direction.y]
+            case .steam: kind = "steam"; values = []
+            case .snowfall: kind = "snowfall"; values = []
+            case .holiday(let program):
+                kind = program
+                values = []
+                SceneMotion.setEmission(entity, intensity: 1)
+            case .flight(let radius, let speed): kind = "flight"; values = [radius, speed]
+            case .wing(let side, let speed): kind = "wing"; values = [side, speed]
             }
-        }, onCancel: {
-            if process.isRunning { process.terminate() }
-        })
-        try Task.checkCancellation()
-        let result = dir.appendingPathComponent("render.png")
-        guard process.terminationStatus == 0, FileManager.default.fileExists(atPath: result.path) else {
-            let text = (try? String(contentsOf: logfile, encoding: .utf8)) ?? ""
-            let diagnostics = text.split(whereSeparator: \.isNewline).filter { $0.contains("Error") || $0.contains("failed") }.suffix(3).joined(separator: "\n")
-            throw ToolError(diagnostics.isEmpty ? "Blender ended without writing an image (exit code \(process.terminationStatus))." : diagnostics)
+            entity.name = name
+            motions.append(Motion(name: name, kind: kind, phase: motion.phase, values: values))
         }
-        try Data(contentsOf: result).write(to: destination, options: .atomic)
+        for child in entity.children { collectMotion(in: child, into: &motions) }
     }
 }
 

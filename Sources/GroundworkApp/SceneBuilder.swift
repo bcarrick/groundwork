@@ -175,6 +175,8 @@ final class SceneBuilder {
                 root.addChild(e)
             }
         }
+        if let snow = fallingSnow(project) { root.addChild(snow) }
+        if let wildlife = animatedWildlife(project) { root.addChild(wildlife) }
         return root
     }
 
@@ -273,6 +275,8 @@ final class SceneBuilder {
             g.name = "world"
             var t0 = Date()
             g.addChild(ground(project))
+            if let snow = fallingSnow(project) { g.addChild(snow) }
+            if let wildlife = animatedWildlife(project) { g.addChild(wildlife) }
             Self.debugTimes["ground", default: 0] += Date().timeIntervalSince(t0)
             for o in key.objects where !o.isHidden {
                 t0 = Date()
@@ -387,7 +391,7 @@ final class SceneBuilder {
         switch o {
         case .house(let h): site.houseGround(h)
         case .hardscape, .deck, .planter: 0 // built at absolute heights
-        case .custom(let c): site.ref(c.id, c.points, holes: c.holes, mode: c.elevationMode)
+        case .custom(let c): c.decal == nil ? site.ref(c.id, c.points, holes: c.holes, mode: c.elevationMode) : 0
         case .pergola(let g): site.ref(g.id, g.points, mode: g.elevationMode)
         case .stairs(let s): site.stairsTop(s) - s.topElevation
         case .kitchen(let k): site.kitchenBase(k) - k.baseElevation
@@ -458,7 +462,7 @@ final class SceneBuilder {
     private func entity(for o: DesignObject, project: Project) -> Entity? {
         switch o {
         case .house(let h): house(h)
-        case .hardscape(let h): h.water.map { waterBasin(h, water: $0) } ?? hardscapeSlab(h)
+        case .hardscape(let h): h.water.map { waterBasin(h, water: $0) } ?? h.road.map { roadSurface(h, $0) } ?? hardscapeSlab(h)
         case .deck(let d): deckFull(d, stairsAndRailing: deck(d))
         case .planter(let p): planterSlab(p)
         case .custom(let c): custom(c)
@@ -546,11 +550,15 @@ final class SceneBuilder {
     }
 
     private func custom(_ c: CustomObj) -> Entity? {
-        let outline = PathMath.tessellate(c.points, closed: true)
-        guard let mesh = Mesh.prism(outline, bottom: c.elevation, top: c.elevation + c.height) else { return nil }
-        let e = model(mesh, material(c.material))
-        if c.fire == true { e.addChild(fireGlow(at: Polygon.centroid(outline), y: c.elevation + c.height, size: 0.4)) }
-        return e
+        if let decal = c.decal { return projectedDecal(c, decal: decal) }
+        guard let model = modeledSolid(c) else { return nil }
+        if c.fire == true {
+            let root = Entity()
+            root.addChild(model)
+            root.addChild(fireGlow(at: PreparedShape(points: c.points).centroid, y: c.elevation + c.height, size: 0.4))
+            return root
+        }
+        return model
     }
 
     private func pergola(_ g: PergolaObj) -> Entity {
@@ -690,6 +698,13 @@ final class SceneBuilder {
             ? (i.light?.color ?? def?.light?.objectValue?["color"]?.stringValue ?? "#ffd8a8") : nil
         let e = Entity()
         if let id = i.modelAsset, let model = importedModel(id) {
+            if i.animateModel == true {
+                func play(_ node: Entity) {
+                    if let animation = node.availableAnimations.first { node.playAnimation(animation.repeat()) }
+                    else { node.children.forEach(play) }
+                }
+                play(model)
+            }
             let bounds = model.visualBounds(relativeTo: nil)
             model.position -= [bounds.center.x, bounds.min.y, bounds.center.z]
             let group = Entity()

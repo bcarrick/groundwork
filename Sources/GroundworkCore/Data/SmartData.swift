@@ -183,9 +183,12 @@ public enum SmartData {
             guard let water = basin.water else { continue }
             let area = PathOps.area(basin.points, holes: basin.holes)
             let perimeter = PathMath.length(basin.points, closed: true)
+            let shape = PreparedShape(points: basin.points, holes: basin.holes)
+            let floor = BasinFloor(outline: shape.outer, rim: site.hardscapeTop(basin), water: water)
+            let volume = floor.volume(in: Shape2D(outer: shape.outer, holes: shape.holes))
             waterRows.append(DataRow(id: basin.id, label: basin.name ?? water.kind.label, ids: [basin.id], ref: basin.surface.id,
                                      values: ["area": .area(area), "perimeter": .length(perimeter), "depth": .length(water.depth),
-                                              "volume": .volume(area * water.depth), "coping": .length(basin.coping.enabled ? perimeter : 0)]))
+                                              "volume": .volume(volume), "coping": .length(basin.coping.enabled ? perimeter : 0)]))
         }
         cats.append(category("water", "Water Features", [("area", "Basin area"), ("perimeter", "Perimeter"), ("depth", "Depth"),
                              ("volume", "Approx. volume"), ("coping", "Coping")], waterRows, ["area", "perimeter", "volume", "coping"]))
@@ -382,6 +385,22 @@ public enum SmartData {
         }
         cats.append(category("irrigation", "Irrigation", [("qty", "Quantity"), ("length", "Pipe length")],
                              irrigation.values.sorted { $0.label < $1.label }, ["qty", "length"]))
+
+        if only == nil {
+            let heads = IrrigationHydraulics.compute(project) { point in site.terrain.heightAt(point.x, point.y) }
+            let hydraulics = heads.enumerated().map { index, head in
+                let pressure = head.pressurePSI.map { String(format: "%.1f psi", $0) } ?? "—"
+                return DataRow(id: head.id, label: "Head \(index + 1)", ids: [head.id], values: [
+                    "flow": .text(String(format: "%.2f gpm", head.flowGPM)),
+                    "pressure": .text(pressure),
+                    "minimum": .text(String(format: "%.1f psi", head.minimumPSI)),
+                    "status": .text(head.issue ?? "Meets minimum")
+                ], warning: head.issue)
+            }
+            cats.append(category("irrigation-hydraulics", "Irrigation Pressure Estimate",
+                                 [("flow", "Demand"), ("pressure", "Estimated pressure"), ("minimum", "Minimum"), ("status", "Status")],
+                                 hydraulics, []))
+        }
 
         // Terrain (whole project only)
         if only == nil {

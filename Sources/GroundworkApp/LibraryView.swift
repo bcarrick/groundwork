@@ -224,6 +224,10 @@ struct LibraryView: View {
                 }
             }
 
+            toolGroup("Transportation") {
+                toolRow("Road Centerline", "road.lanes", .road)
+            }
+
             toolGroup("Boundaries") {
                 toolRow("Wall", "rectangle.split.1x2", .wall(.wall))
                 toolRow("Retaining Wall", "square.stack.3d.down.right", .wall(.retaining))

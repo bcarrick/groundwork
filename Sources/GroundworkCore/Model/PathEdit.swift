@@ -10,7 +10,14 @@ extension DesignObject {
         switch self {
         case .house(var o): o.points = pts; return .house(o)
         case .wall(var o): o.points = pts; return .wall(o)
-        case .hardscape(var o): o.points = pts; return .hardscape(o)
+        case .hardscape(var o):
+            if var road = o.road {
+                road.centerline = pts
+                guard let rebuilt = Factory.road(road) else { return self }
+                o.road = road
+                o.points = rebuilt.points
+            } else { o.points = pts }
+            return .hardscape(o)
         case .deck(var o): o.points = pts; return .deck(o)
         case .planter(var o): o.points = pts; return .planter(o)
         case .custom(var o): o.points = pts; return .custom(o)
@@ -151,6 +158,18 @@ public enum PathEdit {
             func split(_ index: Int) -> Int { index > edge ? index + 1 : index }
             water.entryEdge = water.entryEdge.map(split)
             water.spilloverEdge = water.spilloverEdge.map(split)
+            water.glassEdges = water.glassEdges?.flatMap { $0 == edge ? [edge, edge + 1] : [split($0)] }
+            let fraction = firstLength / max(1e-8, firstLength + hypot(b.x - q.x, b.y - q.y))
+            water.entries = water.entries?.map { original in
+                var entry = original
+                if entry.edge == edge && entry.offset > fraction {
+                    entry.edge += 1
+                    entry.offset = (entry.offset - fraction) / max(1e-8, 1 - fraction)
+                } else if entry.edge == edge {
+                    entry.offset /= max(1e-8, fraction)
+                } else { entry.edge = split(entry.edge) }
+                return entry
+            }
             basin.water = water
             out = .hardscape(basin)
         }
@@ -195,6 +214,12 @@ public enum PathEdit {
             }
             water.entryEdge = water.entryEdge.map(merge)
             water.spilloverEdge = water.spilloverEdge.map(merge)
+            water.glassEdges = water.glassEdges.map { Array(Set($0.map(merge))).sorted() }
+            water.entries = water.entries?.map { original in
+                var entry = original
+                entry.edge = merge(entry.edge)
+                return entry
+            }
             basin.water = water
             out = .hardscape(basin)
         }

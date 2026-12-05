@@ -375,6 +375,13 @@ final class PlanCanvas: NSView {
                 for p in pts { ctx.move(to: toView(p)); ctx.addLine(to: c) }
                 ctx.strokePath()
             }
+        case .hardscape(let h) where h.road != nil:
+            guard let road = h.road else { break }
+            for shape in road.outline(extra: road.sidewalk) {
+                fillStroke(ctx, cgPath(shape.outer, closed: true), fill: NSColor(hex: "#b8b4a9"))
+            }
+            for shape in road.outline() { fillStroke(ctx, cgPath(shape.outer, closed: true), fill: planMaterial(h.surface)) }
+            for ring in road.markings() { fillStroke(ctx, cgPath(ring, closed: true), fill: NSColor(hex: "#e5ce71"), stroke: .clear) }
         case .hardscape(let h) where h.water != nil:
             let ring = PathMath.tessellate(h.points, closed: true)
             let path = cgPath(ring, closed: true)
@@ -399,6 +406,14 @@ final class PlanCanvas: NSView {
             let pts = PathMath.tessellate(p.points, closed: true)
             fillStroke(ctx, cgPath(pts, closed: true), fill: planMaterial(p.wall))
             fillStroke(ctx, cgPath(inset(pts, by: p.wallThickness), closed: true), fill: planMaterial(p.fill), stroke: .clear)
+        case .custom(let c) where c.decal != nil:
+            let ring = PathMath.tessellate(c.points, closed: true)
+            ctx.saveGState()
+            ctx.addPath(cgPath(ring, closed: true))
+            ctx.setStrokeColor(planInk(NSColor.systemPurple).cgColor)
+            ctx.setLineDash(phase: 0, lengths: [5, 4])
+            ctx.strokePath()
+            ctx.restoreGState()
         case .custom(let c):
             fillStroke(ctx, cgPath(PathMath.tessellate(c.points, closed: true), closed: true), fill: planMaterial(c.material))
         case .pergola(let g):
@@ -731,6 +746,10 @@ final class PlanCanvas: NSView {
                 if Polygon.distanceToPolyline(p, pts, closed: w.closed) <= w.thickness / 2 + tol { return o.id }
             case .propertyLine, .terrainLine:
                 if let pts = o.points, Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol { return o.id }
+            case .hardscape(let h) where h.road != nil:
+                if let road = h.road, road.outline(extra: road.sidewalk).contains(where: { shape in
+                    Polygon.contains(shape.outer, p) && !shape.holes.contains(where: { Polygon.contains($0, p) })
+                }) { return o.id }
             case .other(let type, let raw):
                 guard ["markup", "section", "stringLights"].contains(type) else { continue }
                 let pts = Markup.points(raw)
@@ -766,6 +785,8 @@ final class PlanCanvas: NSView {
                 edit?("Create Three-Point Arc") { pr in if let i = pr.index(of: id) { pr.objects[i] = PathEdit.setBulge(pr.objects[i], edge: edge, bulge) } }
             } else { NSSound.beep() }
             model?.tool = .select
+        case .road:
+            if event.clickCount >= 2 { finishRoad() } else { wallPoints.append(snap(p)) }
         case .stringLights:
             if event.clickCount >= 2 { finishStringLights() } else { wallPoints.append(snap(p)) }
         case .select:
@@ -954,6 +975,15 @@ final class PlanCanvas: NSView {
         guard tool.isPolyline || drawingPolygon else { return }
         hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
         needsDisplay = true
+    }
+
+    private func finishRoad() {
+        let points = wallPoints.map { PathPoint(x: $0.x, y: $0.y) }
+        wallPoints.removeAll()
+        guard let road = Factory.road(RoadSpec(centerline: points)) else { return }
+        edit?("Add Road") { $0.objects.append(.hardscape(road)) }
+        model?.selection = road.id
+        model?.tool = .select
     }
 
     private func finishStringLights() {
@@ -1235,6 +1265,7 @@ final class PlanCanvas: NSView {
             if case .wall(let kind) = tool { finishWall(kind) }
             if tool == .terrainLine { finishTerrainLine() }
             if tool == .stringLights { finishStringLights() }
+            if tool == .road { finishRoad() }
             if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
             if case .rectangle(let kind) = tool { finishPolygon(kind) }
         default:

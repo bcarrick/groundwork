@@ -125,18 +125,21 @@ struct DXFImportSheet: View {
     @State private var drawing: DXF.Drawing?
     @State private var units: DXF.ImportUnits = .feet
     @State private var asHardscape = false
+    @State private var converter: URL?
+    @State private var reading = false
     @State private var error = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import DXF").font(.title2.bold())
+            Text("Import CAD Drawing").font(.title2.bold())
             Text("Bring in CAD linework from a survey or another program. Lines, polylines, arcs, circles and text are imported; the drawing is centered on the site.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Choose DXF…", action: choose)
+                Button("Choose DXF or DWG…", action: choose).disabled(reading)
                 if let url { Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle) }
             }
+            if reading { ProgressView("Reading the drawing…") }
             if let d = drawing {
                 Form {
                     LabeledContent("Found", value: "\(d.shapes.count) shapes, \(d.texts.count) text")
@@ -165,27 +168,53 @@ struct DXFImportSheet: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "dxf") ?? .data]
+        panel.allowedContentTypes = ["dxf", "dwg"].compactMap { UTType(filenameExtension: $0) }
         guard panel.runModal() == .OK, let u = panel.url else { return }
         url = u
         error = ""
-        do {
-            guard let data = try? Data(contentsOf: u) else { throw DXF.ParseError(description: "Couldn't read the file.") }
-            let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
-            let d = try DXF.parse(text)
-            drawing = d
-            units = d.units ?? (project.units == .metric ? .meters : .feet)
-        } catch {
-            drawing = nil
-            self.error = String(describing: error)
+        drawing = nil
+        reading = true
+        Task {
+            defer { reading = false }
+            do {
+                let d: DXF.Drawing
+                if u.pathExtension.lowercased() == "dwg" {
+                    let known = ["/opt/homebrew/bin/dwg2dxf", "/usr/local/bin/dwg2dxf"].first { FileManager.default.isExecutableFile(atPath: $0) }
+                    if converter == nil { converter = known.map { URL(fileURLWithPath: $0) } }
+                    if converter == nil {
+                        let executable = NSOpenPanel()
+                        executable.message = "Choose the LibreDWG dwg2dxf executable to read this drawing."
+                        if executable.runModal() == .OK { converter = executable.url }
+                    }
+                    guard let converter else { throw ToolError("DWG import needs LibreDWG’s dwg2dxf converter.") }
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-CAD-" + UUID().uuidString)
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    defer { try? FileManager.default.removeItem(at: dir) }
+                    let output = dir.appendingPathComponent("drawing.dxf")
+                    try await ExternalRenderProcess.run(converter, arguments: ["-o", output.path, u.path], logAt: dir.appendingPathComponent("converter.log"))
+                    d = try readDXF(output)
+                } else {
+                    d = try readDXF(u)
+                }
+                drawing = d
+                units = d.units ?? (project.units == .metric ? .meters : .feet)
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
+    }
+
+    private func readDXF(_ file: URL) throws -> DXF.Drawing {
+        let data = try Data(contentsOf: file)
+        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+        return try DXF.parse(text)
     }
 
     private func place() {
         guard let d = drawing else { return }
         let s = project.site
         let objs = DXF.objects(d, units: units, center: Vec2(s.x + s.width / 2, s.y + s.depth / 2), asHardscape: asHardscape)
-        edit("Import DXF") { $0.objects += objs }
+        edit("Import CAD Drawing") { $0.objects += objs }
         dismiss()
     }
 }
@@ -213,6 +242,8 @@ struct SurveyImportSheet: View {
     let edit: (String, (inout Project) -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var source: String?
+    @State private var workbookRows: [[String]]?
+    @State private var loading = false
     @State private var name = ""
     @State private var units: DXF.ImportUnits = .feet
     @State private var fit = false
@@ -224,11 +255,12 @@ struct SurveyImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Import Survey Elevations").font(.title2.bold())
-            Text("Choose a CSV or tab-delimited file with X, Y and Z columns. Headers can also use Easting, Northing and Elevation.").fixedSize(horizontal: false, vertical: true)
+            Text("Choose an Excel workbook, a CSV file or a tab-delimited file with X, Y and Z columns. Headers can also use Easting, Northing and Elevation.").fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Choose File…", action: choose)
+                Button("Choose File…", action: choose).disabled(loading)
                 Text(name).lineLimit(1)
             }
+            if loading { ProgressView("Reading the workbook…") }
             Form {
                 Picker("Survey units", selection: $units) {
                     ForEach(DXF.ImportUnits.allCases, id: \.self) { unit in Text(unit.rawValue.capitalized).tag(unit) }
@@ -260,8 +292,24 @@ struct SurveyImportSheet: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText, .tabSeparatedText, .plainText]
+        panel.allowedContentTypes = [.commaSeparatedText, .tabSeparatedText, .plainText] + ["xlsx", "xlsm"].compactMap { UTType(filenameExtension: $0) }
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        workbookRows = nil
+        source = nil
+        points = nil
+        error = ""
+        name = url.lastPathComponent
+        if ["xlsx", "xlsm"].contains(url.pathExtension.lowercased()) {
+            loading = true
+            Task {
+                defer { loading = false }
+                do {
+                    workbookRows = try await Task.detached(priority: .userInitiated) { try SurveyWorkbook.rows(url) }.value
+                    parse()
+                } catch { self.error = error.localizedDescription }
+            }
+            return
+        }
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
             source = content
@@ -271,9 +319,10 @@ struct SurveyImportSheet: View {
     }
 
     private func parse() {
-        guard let source else { return }
         do {
-            points = try SurveyPoints.parse(source, metersPerUnit: units.meters)
+            if let workbookRows { points = try SurveyPoints.parse(rows: workbookRows, metersPerUnit: units.meters) }
+            else if let source { points = try SurveyPoints.parse(source, metersPerUnit: units.meters) }
+            else { return }
             error = ""
         } catch {
             points = nil

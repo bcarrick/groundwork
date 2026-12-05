@@ -63,6 +63,14 @@ public enum DXF {
             case .label(let l): text("TEXT", Vec2(l.x, l.y), l.size, l.text)
             case .stairs:
                 if let b = o.bounds { poly("HARDSCAPE", [Vec2(b.minX, b.minY), Vec2(b.maxX, b.minY), Vec2(b.maxX, b.maxY), Vec2(b.minX, b.maxY)], closed: true) }
+            case .hardscape(let h) where h.road != nil:
+                guard let road = h.road else { continue }
+                poly("ROAD_CENTERLINE", road.centerline, closed: false)
+                for shape in road.outline() {
+                    poly("ROAD_PAVEMENT", shape.outer, closed: true)
+                    for hole in shape.holes { poly("ROAD_PAVEMENT", hole, closed: true) }
+                }
+                for marking in road.markings() { poly("ROAD_MARKINGS", marking, closed: true) }
             case .other(let type, let raw):
                 let pts = Markup.points(raw)
                 if type == "section", pts.count == 2 {
@@ -81,6 +89,11 @@ public enum DXF {
                     poly("IRR_COVERAGE", Markup.sprinklerCoverage(raw, north: project.site.north), closed: true)
                 case "irrigationValve":
                     if let valve = pts.first { text("IRRIGATION", valve, 0.18, "V") }
+                case "symbol" where raw["symbolID"]?.stringValue != nil:
+                    if let center = pts.first, let symbol = project.planSymbols.first(where: { $0.id == raw["symbolID"]?.stringValue }) {
+                        let size = raw["size"]?.doubleValue ?? 0.9
+                        for path in symbol.paths { poly("SYMBOLS", path.map { Vec2(center.x + size * $0.x, center.y + size * $0.y) }, closed: false) }
+                    }
                 case "text", "symbol": if let p = pts.first { text("TEXT", p, fs, raw["text"]?.stringValue ?? raw["symbol"]?.stringValue ?? "") }
                 case "dimension" where pts.count >= 2:
                     line("DIMENSIONS", pts[0], pts[1])

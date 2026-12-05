@@ -20,6 +20,8 @@ public struct ImportedMaterial: Codable, Equatable, Sendable, Identifiable {
     public var albedo: Data
     public var normal: Data?
     public var roughness: Data?
+    public var displacement: Data?
+    public var displacementHeight: Double?
     public var tileSize: Double
     public var swatch: String
 

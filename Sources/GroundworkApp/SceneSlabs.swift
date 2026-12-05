@@ -16,10 +16,14 @@ extension SceneBuilder {
         let follow = h.followTerrain && !t.isFlat
         let level = site.hardscapeTop(h)
         let lift = max(0.012, h.height)
-        let top: Mesh.HeightFn = follow ? { t.heightAt($0, $1) + lift } : { _, _ in level }
+        let displacement = surfaceDisplacement(h.surface)
+        let top: Mesh.HeightFn = { x, y in
+            let underlying = follow ? t.heightAt(x, y) + lift : level
+            return underlying + (displacement?(x, y) ?? 0)
+        }
         let thick = max(0.05, h.thickness)
         let bottom: Mesh.HeightFn = { x, y in min(top(x, y) - thick, t.heightAt(x, y) - 0.04) }
-        let edge = follow ? 0.8 : 0
+        let edge = displacement != nil ? 0.09 : follow ? 0.8 : 0
         let shapes = WaterCutouts(site.project).subtract(from: Shape2D(outer: pr.outer, holes: pr.holes))
         if let m = Mesh.slab(shapes, top: top, bottom: bottom, maxEdge: edge) { e.addChild(model(m, material(h.surface))) }
         if h.coping.enabled, h.coping.width > 0.005 {

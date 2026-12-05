@@ -103,6 +103,22 @@ public enum USDZ {
         return zip(files)
     }
 
+    /// Wraps a Y-up, meter-scale binary stage and keeps its relative asset paths intact.
+    public static func package(stage: Data, assets: [(path: String, data: Data)]) -> Data {
+        let root = """
+        #usda 1.0
+        (
+            defaultPrim = "Model"
+            metersPerUnit = 1
+            upAxis = "Y"
+        )
+        def Xform "Model" (
+            prepend references = @scene.usdc@
+        ) {}
+        """
+        return zip([(path: "model.usda", data: Data(root.utf8)), (path: "scene.usdc", data: stage)] + assets)
+    }
+
     /// An uncompressed zip whose file contents all start on 64-byte boundaries.
     static func zip(_ files: [(path: String, data: Data)]) -> Data {
         var out = Data()

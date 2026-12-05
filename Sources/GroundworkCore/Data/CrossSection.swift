@@ -72,14 +72,15 @@ public struct SectionProfile: Sendable {
         let ux = (b.x - a.x) / L, uy = (b.y - a.y) / L
         func at(_ s: Double) -> Vec2 { Vec2(a.x + ux * s, a.y + uy * s) }
         let N = max(60, Int((L / 0.1).rounded(.up)))
-        let water = project.objects.compactMap { object -> (PreparedShape, Double)? in
+        let water = project.objects.compactMap { object -> (PreparedShape, BasinFloor)? in
             guard !object.isHidden, case .hardscape(let basin) = object, let spec = basin.water else { return nil }
-            return (PreparedShape(points: basin.points, holes: basin.holes), site.hardscapeTop(basin) - (spec.spilloverEdge == nil ? 0.10 : 0.025) - spec.depth)
+            let shape = PreparedShape(points: basin.points, holes: basin.holes)
+            return (shape, BasinFloor(outline: shape.outer, rim: site.hardscapeTop(basin), water: spec))
         }
         let ground = { (s: Double) -> Double in
             let p = at(s)
             let grade = site.terrain.heightAt(p.x, p.y)
-            return water.reduce(grade) { $1.0.contains(p) ? min($0, $1.1) : $0 }
+            return water.reduce(grade) { $1.0.contains(p) ? min($0, $1.1.elevation(p.x, p.y)) : $0 }
         }
         let terr = (0...N).map { ground(L * Double($0) / Double(N)) }
 
@@ -114,9 +115,9 @@ public struct SectionProfile: Sendable {
             case .hardscape(let basin) where basin.water != nil:
                 guard let spec = basin.water else { break }
                 shape = PreparedShape(points: basin.points, holes: basin.holes)
-                let waterline = site.hardscapeTop(basin) - (spec.spilloverEdge == nil ? 0.10 : 0.025)
-                top = { _ in waterline }
-                bottom = { _ in waterline - spec.depth }
+                let floor = BasinFloor(outline: shape?.outer ?? [], rim: site.hardscapeTop(basin), water: spec)
+                top = { _ in floor.waterline }
+                bottom = { s in let point = at(s); return floor.elevation(point.x, point.y) }
                 color = spec.color
                 label = spec.kind.label
             case .hardscape(let h):
