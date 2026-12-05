@@ -85,14 +85,14 @@ enum AgentHost {
         }
         guard let editor else { throw ToolError("Couldn't open a new project window.") }
         try Task.checkCancellation()
-        if client == .claude {
-            EditorRegistry.shared.pin(editor)
-        } else {
+        if client == .chatGPT {
             editor.window?.makeKeyAndOrderFront(nil)
             didCreateProject(editor)
+        } else {
+            EditorRegistry.shared.pin(editor)
         }
         let project = p
-        editor.apply(client == .claude ? "New Project" : "ChatGPT: New Project") { $0 = project }
+        editor.apply(client == .claude ? "New Project" : "\(client.name): New Project") { $0 = project }
         var summary = p
         let design = try AgentTools.run("get_design", args: .object([:]), project: &summary)
         let site = (try? JSONDecoder().decode(JSONValue.self, from: Data(design.text.utf8)))?["site"] ?? .null

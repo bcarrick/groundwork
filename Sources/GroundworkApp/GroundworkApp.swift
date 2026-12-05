@@ -6,7 +6,10 @@ import SwiftUI
 @main
 struct GroundworkApp: App {
     init() {
-        MainActor.assumeIsolated { AssistantBridge.claude.start() }
+        MainActor.assumeIsolated {
+            AssistantBridge.claude.start()
+            AssistantBridge.gemini.start()
+        }
     }
 
     var body: some Scene {
@@ -18,6 +21,7 @@ struct GroundworkApp: App {
             EditorCommands()
             PropertyCaptureCommands()
             CommandGroup(after: .appInfo) {
+                Button("Add Connector to Antigravity (Gemini)…") { AntigravitySetup.install() }
                 Button("Add Connector to Claude Desktop…") { ClaudeDesktopSetup.install() }
             }
         }

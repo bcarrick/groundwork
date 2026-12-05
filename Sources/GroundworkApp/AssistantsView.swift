@@ -5,9 +5,14 @@ struct AssistantsButton: View {
     let openChatGPT: () -> Void
     private let claude = AssistantBridge.claude
     private let chatGPT = AssistantBridge.chatGPT
+    private let gemini = AssistantBridge.gemini
 
     var body: some View {
         Menu {
+            Button(gemini.enabled ? "Disconnect Gemini (Antigravity)" : "Connect Gemini (Antigravity)", systemImage: "sparkles") {
+                gemini.setPersistentEnabled(!gemini.enabled)
+            }
+            Divider()
             Button("ChatGPT…", systemImage: "bubble.left.and.bubble.right", action: openChatGPT)
             if chatGPT.enabled {
                 Button("Stop Sharing with ChatGPT", systemImage: "stop.circle") { chatGPT.stopSharing() }
@@ -23,9 +28,19 @@ struct AssistantsButton: View {
         .help(help)
     }
 
-    private var hasConnection: Bool { claude.status == .connected || chatGPT.status == .connected }
+    private var hasConnection: Bool {
+        claude.status == .connected || chatGPT.status == .connected || gemini.status == .connected
+    }
 
     private var help: String {
+        let geminiStatus: String
+        switch gemini.status {
+        case .off: geminiStatus = "Gemini off"
+        case .connecting: geminiStatus = "Waiting for Gemini (Antigravity)"
+        case .connected:
+            let tool = gemini.lastTool?.replacingOccurrences(of: "_", with: " ")
+            geminiStatus = tool.map { "Gemini last request · \($0)" } ?? "Gemini connected"
+        }
         let claudeStatus: String
         switch claude.status {
         case .off: claudeStatus = "Claude off"
@@ -35,7 +50,7 @@ struct AssistantsButton: View {
             claudeStatus = tool.map { "Claude last request · \($0)" } ?? "Claude connected"
         }
         let chatGPTStatus = chatGPT.sharedProjectName.map { "Sharing \($0) with ChatGPT" } ?? "ChatGPT off"
-        return "\(chatGPTStatus) · \(claudeStatus)"
+        return "\(geminiStatus) · \(chatGPTStatus) · \(claudeStatus)"
     }
 }
 
