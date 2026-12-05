@@ -4,19 +4,10 @@ version = "0.1.0"
 description = "Groundwork 3D landscape design app for Windows"
 authors = ["Brett Carrick"]
 edition = "2021"
-default-run = "groundwork-windows"
 
 [lib]
 name = "groundwork_windows_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
-
-[[bin]]
-name = "groundwork-windows"
-path = "src/main.rs"
-
-[[bin]]
-name = "groundwork-mcp"
-path = "src/bin/groundwork_mcp.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,4 +19,3 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
 base64 = "0.22"
-tungstenite = { version = "0.24", default-features = false }
