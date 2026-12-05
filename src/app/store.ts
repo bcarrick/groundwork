@@ -105,10 +105,14 @@ export interface AppState {
   fastEdit: boolean;
   slopeMap: boolean;
   showContours: boolean;
+  showSetbacks: boolean;
+  showDrainage: boolean;
+  showSunMap: boolean;
+  sunMapSeason: 'summer' | 'equinox' | 'winter';
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
-  library: { tab: 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
+  library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
   presentation: boolean;
@@ -123,6 +127,10 @@ export interface AppState {
   overlayTick: number;
   materialBrush: string | null;
   hiddenTypes: string[];
+  /** object types hidden only in the 2D plan view (makes editing under trees/pergolas easy in split view) */
+  hidden2dTypes: string[];
+  /** overlapping objects under the last 2D click for quick layer cycling */
+  overlapStack: { ids: string[]; index: number; p: { x: number; y: number } } | null;
 }
 
 const CONFIG_KEY = 'groundwork.config.v1';
@@ -140,7 +148,7 @@ function loadConfig(): Config {
     company: '',
     designer: '',
     logo: '',
-    theme: 'light',
+    theme: 'dark',
   };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
@@ -172,7 +180,7 @@ class Store {
       screen: 'home',
       project,
       stage: 'project',
-      view: '2d',
+      view: 'split',
       tool: 'select',
       create: null,
       placing: null,
@@ -185,10 +193,14 @@ class Store {
       fastEdit: false,
       slopeMap: false,
       showContours: true,
+      showSetbacks: false,
+      showDrainage: false,
+      showSunMap: false,
+      sunMapSeason: 'summer',
       config,
       dirty: false,
       lastSaved: null,
-      library: { tab: 'plants', search: '', category: '' },
+      library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
       presentation: false,
@@ -202,6 +214,8 @@ class Store {
       overlayTick: 0,
       materialBrush: null,
       hiddenTypes: [],
+      hidden2dTypes: [],
+      overlapStack: null,
     };
   }
 
@@ -250,6 +264,7 @@ class Store {
       project: p,
       selection: [],
       sub: null,
+      overlapStack: null,
       dirty: false,
       canUndo: false,
       canRedo: false,

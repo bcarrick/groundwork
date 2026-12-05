@@ -1,9 +1,16 @@
 #!/usr/bin/env node
-// Groundwork MCP server: lets Claude design landscapes in the Groundwork app.
+// Groundwork MCP server: lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design landscapes in the
+// Groundwork app.
 //
-// Claude Desktop / Claude Code launch this over stdio. It also listens on ws://127.0.0.1:<port>
-// (default 7520) for the Groundwork app, which connects when you turn on "Connect to Claude".
-// Every tool call is forwarded to the app and runs in the live editor.
+// The assistant launches this over stdio. It also listens on ws://127.0.0.1:<port> for the Groundwork
+// app, which connects when you turn that assistant on in the app's Assistants menu. Every tool call is
+// forwarded to the app and runs in the live editor.
+//
+//   node server.mjs                    Claude  (port 7520)
+//   node server.mjs --client chatgpt   ChatGPT (port 7531)
+//   node server.mjs --client gemini    Gemini  (port 7541)
+//
+// The ports match the channels the app (and Groundwork Windows) looks for. GROUNDWORK_PORT overrides.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebSocketServer } from 'ws';
@@ -14,11 +21,29 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PORT = Number(process.env.GROUNDWORK_PORT || 7520);
+const CLIENTS = {
+  claude: { label: 'Claude', port: 7520, menu: 'Connect Claude' },
+  chatgpt: { label: 'ChatGPT', port: 7531, menu: 'Share This Project (ChatGPT)' },
+  gemini: { label: 'Gemini', port: 7541, menu: 'Connect Gemini' },
+};
+const clientArg = (() => {
+  const i = process.argv.indexOf('--client');
+  return i >= 0 ? String(process.argv[i + 1] || '').toLowerCase() : 'claude';
+})();
+if (!CLIENTS[clientArg]) {
+  console.error(`[groundwork-mcp] Unknown --client "${clientArg}". Use claude, chatgpt or gemini.`);
+  process.exit(2);
+}
+const CLIENT = CLIENTS[clientArg];
+// The app scans five ports per assistant, so if the first is taken (say by Groundwork Native's helper)
+// the connector moves to the next free one. An explicit GROUNDWORK_PORT is used as-is.
+const FIXED_PORT = process.env.GROUNDWORK_PORT ? Number(process.env.GROUNDWORK_PORT) : null;
+let PORT = FIXED_PORT ?? CLIENT.port;
 const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
+// Any connector may serve the app, so a page from one connector's port can reach another's socket.
+const APP_PORTS = new Set([PORT, ...Object.values(CLIENTS).flatMap((c) => [0, 1, 2, 3, 4].map((i) => c.port + i))]);
 const ALLOWED_ORIGINS = new Set([
-  `http://localhost:${PORT}`,
-  `http://127.0.0.1:${PORT}`,
+  ...[...APP_PORTS].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   'http://localhost:5178',
   'http://127.0.0.1:5178',
   'https://groundwork-3d.web.app',
@@ -59,8 +84,17 @@ const http = createServer(async (req, res) => {
     res.writeHead(500).end(String(e));
   }
 });
-http.on('error', (e) => log(`HTTP server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (port ${PORT} is in use; set GROUNDWORK_PORT)` : ''}`));
-http.listen(PORT, '127.0.0.1', () => log(`Groundwork app: http://localhost:${PORT}`));
+http.on('error', (e) => {
+  if (e.code === 'EADDRINUSE' && FIXED_PORT == null && PORT < CLIENT.port + 4) {
+    log(`port ${PORT} is in use; trying ${PORT + 1}`);
+    PORT += 1;
+    http.listen(PORT, '127.0.0.1');
+    return;
+  }
+  log(`HTTP server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (ports ${CLIENT.port}-${CLIENT.port + 4} are in use; set GROUNDWORK_PORT)` : ''}`);
+});
+http.on('listening', () => log(`Groundwork app: http://localhost:${PORT} (${CLIENT.label} channel)`));
+http.listen(PORT, '127.0.0.1');
 
 const wss = new WebSocketServer({
   server: http,
@@ -73,7 +107,7 @@ const wss = new WebSocketServer({
     }
   },
 });
-wss.on('error', (e) => log(`WebSocket server error: ${e.message}`));
+wss.on('error', (e) => e.code !== 'EADDRINUSE' && log(`WebSocket server error: ${e.message}`)); // port clashes are handled above
 wss.on('connection', (sock) => {
   if (app) app.close(4000, 'replaced by a newer Groundwork tab');
   app = sock;
@@ -104,7 +138,7 @@ function callApp(tool, args, timeoutMs = 60000) {
     if (!app || app.readyState !== 1) {
       reject(
         new Error(
-          `The Groundwork app is not connected. Ask the user to open http://localhost:${PORT} in their browser and click "Connect to Claude" in the top bar.`,
+          `The Groundwork app is not connected. Ask the user to open Groundwork (http://localhost:7520, or the hosted app) and choose "${CLIENT.menu}" in the Assistants menu in the top bar.`,
         ),
       );
       return;
@@ -233,11 +267,14 @@ tool(
 
 tool(
   'add_object',
-  'Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text).',
+  'Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text). Water: pool, spa, pond (shape; water depth, coping and tint are editable with properties), stream (a path). Irrigation (markup layer): irrigation_pipe (points), sprinkler (position; properties.radius in project units, properties.bearing and properties.sweep in degrees), irrigation_valve (position; text = zone name).',
   {
-    type: z.enum(['house', 'hardscape', 'deck', 'wall', 'fence', 'planter', 'custom', 'pergola', 'kitchen', 'steps', 'string_lights', 'terrain_line', 'property_line', 'label']),
+    type: z.enum([
+      'house', 'hardscape', 'pool', 'spa', 'pond', 'stream', 'deck', 'wall', 'fence', 'planter', 'custom', 'pergola', 'kitchen',
+      'steps', 'string_lights', 'terrain_line', 'property_line', 'label', 'irrigation_pipe', 'sprinkler', 'irrigation_valve',
+    ]),
     shape: shape.optional(),
-    position: point.optional().describe('steps: top edge center; label: location'),
+    position: point.optional().describe('steps: top edge center; label, sprinkler, irrigation_valve: location'),
     direction_deg: z.number().optional().describe('steps: direction they go down (0 east, 90 north, 180 west, 270 south)'),
     width: len.optional().describe('steps width'),
     elevation_value: len.optional().describe('terrain_line elevation'),
@@ -257,6 +294,7 @@ tool(
     width: len.optional(),
     height: len.optional(),
     sill: len.optional().describe('bottom of the opening above the floor'),
+    recess: len.optional().describe('how far the opening is set back into the wall (deep-set windows and doors)'),
     color: z.string().optional(),
   },
 );
@@ -326,6 +364,13 @@ tool('render_plan', 'Render the 2D site plan (north up, with grid and dimensions
 tool('get_quantities', 'Quantities for the design (areas, volumes, wall faces and blocks, deck boards, fence posts, plant schedule, lighting count, cut/fill) plus a rough installed-cost estimate.', {}, { annotations: RO });
 
 tool('save_project', "Save the design in the app's browser storage (it appears under Recent projects).", {});
+
+tool(
+  'export_ar',
+  "Export the design as a 3D model the user's browser downloads: glb (default) for Blender, Unity, Android AR and the web; usdz for AR Quick Look on iPhone, iPad and Vision Pro; obj for other 3D apps.",
+  { format: z.enum(['glb', 'usdz', 'obj']).optional(), include_terrain: z.boolean().optional().describe('include the ground (default true for glb/obj, false for usdz)') },
+  { timeout: 120000 },
+);
 
 tool('undo', 'Undo the last change(s) in the app.', { steps: z.number().optional() });
 

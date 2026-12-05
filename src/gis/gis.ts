@@ -4,6 +4,8 @@ import type { PathPoint, Project } from '../model/types';
 import { newHouse } from '../model/defaults';
 import { encodeF32 } from '../terrain/terrain';
 import { ensureCCWPath } from '../geom/path';
+import { isTauri, nativeFetchDataUrl, nativeFetchText } from '../app/desktop';
+import { queryOverpass } from './overpass';
 
 export interface GeoResult {
   lat: number;
@@ -18,6 +20,12 @@ export const IMAGERY_SOURCES = [
 
 export async function geocode(q: string): Promise<GeoResult[]> {
   const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`;
+  if (isTauri()) {
+    const r = await nativeFetchText(url);
+    if (r.status < 200 || r.status >= 300) throw new Error('Address lookup failed (' + r.status + ')');
+    const data = JSON.parse(r.text) as { lat: string; lon: string; display_name: string }[];
+    return data.map((d) => ({ lat: Number(d.lat), lon: Number(d.lon), label: d.display_name }));
+  }
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error('Address lookup failed (' + r.status + ')');
   const data = (await r.json()) as { lat: string; lon: string; display_name: string }[];
@@ -43,13 +51,19 @@ export function toLocal(lat0: number, lon0: number, lat: number, lon: number) {
   return { x, y };
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const src = isTauri()
+    ? await nativeFetchDataUrl(url).then((r) => {
+        if (r.status < 200 || r.status >= 300) throw new Error('tile failed: ' + url);
+        return r.dataUrl;
+      })
+    : url;
   return new Promise((res, rej) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
     img.onload = () => res(img);
     img.onerror = () => rej(new Error('tile failed: ' + url));
-    img.src = url;
+    img.src = src;
   });
 }
 
@@ -139,11 +153,14 @@ export async function fetchElevation(lat: number, lon: number, widthM: number, d
 /** Building footprints near the point as house outlines in local coordinates. */
 export async function fetchBuildings(lat: number, lon: number, radiusM: number): Promise<PathPoint[][]> {
   const q = `[out:json][timeout:20];way["building"](around:${Math.round(radiusM)},${lat},${lon});out geom;`;
-  const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  if (!r.ok) throw new Error('Building lookup failed (' + r.status + ')');
-  const data = (await r.json()) as { elements: { geometry?: { lat: number; lon: number }[] }[] };
+  let elements: { geometry?: { lat: number; lon: number }[] }[];
+  try {
+    elements = (await queryOverpass(q)) as typeof elements;
+  } catch (e) {
+    throw new Error('Building lookup failed: ' + (e instanceof Error ? e.message : String(e)));
+  }
   const out: PathPoint[][] = [];
-  for (const el of data.elements) {
+  for (const el of elements) {
     if (!el.geometry || el.geometry.length < 4) continue;
     const pts = el.geometry.slice(0, -1).map((g) => toLocal(lat, lon, g.lat, g.lon));
     out.push(ensureCCWPath(pts));

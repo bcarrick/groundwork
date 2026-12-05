@@ -19,7 +19,7 @@ export async function exportPDF(pages: Page[], dpi = 200) {
     doc.addImage(img, 'JPEG', 0, 0, w, h);
     await new Promise((r) => setTimeout(r, 0));
   }
-  if (doc) doc.save(`${safeName(project.name)}-plans.pdf`);
+  if (doc) downloadBlob(doc.output('blob'), `${safeName(project.name)}-plans.pdf`);
 }
 
 export function exportPagePNG(page: Page, dpi = 200, type: 'png' | 'jpg' = 'png') {

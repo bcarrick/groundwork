@@ -57,10 +57,14 @@ function inShape(p: Vec2, pr: Prepared): boolean {
 
 const TERRAIN_TYPES = new Set(['house', 'hardscape', 'deck', 'planter', 'terrainLine', 'terrainPoint', 'wall']);
 
+function isWaterHardscape(o: HardscapeObj): boolean {
+  return !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+}
+
 function affectsTerrain(o: AnyObject): boolean {
   if (!TERRAIN_TYPES.has(o.type)) return false;
   if (o.type === 'wall') return o.kind === 'retaining' && o.retain.backfill;
-  if (o.type === 'hardscape') return !o.followTerrain;
+  if (o.type === 'hardscape') return !o.followTerrain || isWaterHardscape(o);
   if (o.type === 'planter') return o.height < 0 || !o.followTerrain;
   return true;
 }
@@ -237,8 +241,19 @@ function buildModifiers(project: Project, field: TerrainField): TerrainInputs {
     } else if (o.type === 'hardscape') {
       const pr = prepared(o);
       const top = refOf(o) + o.height;
-      const atGrade = o.height <= 0.08;
-      modifiers.push({ outer: pr.outer, holes: pr.holes, level: top - 0.03, mode: atGrade ? 'cutfill' : 'cut', grade: o.grade });
+      if (isWaterHardscape(o)) {
+        const depth = Math.max(0.25, o.water?.depth ?? (o.kind === 'pool' ? 1.5 : o.kind === 'spa' ? 0.9 : 0.7));
+        const inner = o.coping.enabled && o.coping.width > 0.02 ? offsetPolygons([pr.outer], -o.coping.width) : [{ outer: pr.outer, holes: pr.holes }];
+        for (const e of inner) {
+          modifiers.push({ outer: e.outer, holes: e.holes, level: top - depth, mode: 'carve', grade: 0 });
+        }
+        if (!o.followTerrain && o.height <= 0.08) {
+          modifiers.push({ outer: pr.outer, holes: inner.map((e) => e.outer), level: top - 0.03, mode: 'cutfill', grade: o.grade });
+        }
+      } else {
+        const atGrade = o.height <= 0.08;
+        modifiers.push({ outer: pr.outer, holes: pr.holes, level: top - 0.03, mode: atGrade ? 'cutfill' : 'cut', grade: o.grade });
+      }
     } else if (o.type === 'planter') {
       const pr = prepared(o);
       if (o.height < 0) {

@@ -70,10 +70,17 @@ class MaterialManager {
     if (mat) return mat;
     const def = getMaterialDef(id);
     const cm = this.custom.get(id);
+    const envBoost =
+      def?.category === 'countertop' || def?.category === 'tile' || def?.category === 'metal' || def?.category === 'glass'
+        ? 1.35
+        : def?.category === 'wood-decking' || def?.category === 'composite-decking' || def?.category === 'pavers' || def?.category === 'natural-stone'
+          ? 0.95
+          : 0.78;
     mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(cm ? '#ffffff' : (def?.color ?? '#9a9a9a')),
       roughness: cm ? cm.roughness : (def?.roughness ?? 0.85),
       metalness: def?.metalness ?? 0,
+      envMapIntensity: envBoost,
       side: opts.side ?? THREE.FrontSide,
     });
     if (def?.transparent) {
@@ -171,7 +178,17 @@ class MaterialManager {
     mat.color.set(mat.userData.tint ?? '#ffffff');
     if (set.normal) {
       mat.normalMap = set.normal;
-      const ns = def?.normalScale ?? 1;
+      const reliefBoost =
+        def?.category === 'pavers' ||
+        def?.category === 'brick' ||
+        def?.category === 'wall-stone' ||
+        def?.category === 'natural-stone' ||
+        def?.category === 'wood-decking' ||
+        def?.category === 'roofing' ||
+        def?.category === 'siding'
+          ? 1.18
+          : 1.0;
+      const ns = (def?.normalScale ?? 1) * reliefBoost;
       mat.normalScale.set(ns, ns);
     }
     if (set.rough) mat.roughnessMap = set.rough;

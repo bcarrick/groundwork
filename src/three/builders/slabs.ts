@@ -8,6 +8,7 @@ import { boolean, clipPolylines, offsetShape, type ExPoly, exRings } from '../..
 import { colorMat, materials, uvScale } from '../materials';
 import { tessellate, tessellateWithSeg, boundsOf, pathCentroid } from '../../geom/path';
 import { buildRailing } from './fence';
+import { createWaterMaterial, createCausticsMaterial, createWaterfallMaterial } from '../effects';
 
 const DENSE = 0.6;
 
@@ -25,6 +26,9 @@ function exSides(multi: Multi, ex: ExPoly[], top: number | HeightFn, bottom: num
 }
 
 export function buildHardscape(o: HardscapeObj, site: SiteModel): THREE.Group {
+  if (o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream') {
+    return buildWaterFeature(o, site);
+  }
   const pr = prepared(o);
   const multi = new Multi();
   const t = site.terrain;
@@ -125,6 +129,186 @@ export function buildHardscape(o: HardscapeObj, site: SiteModel): THREE.Group {
 function offsetRingSafe(ring: Vec2[], d: number): Vec2[] {
   const ex = offsetShape(ring, [], d);
   return ex.length ? ex[0].outer : ring;
+}
+
+function buildWaterFeature(o: HardscapeObj, site: SiteModel): THREE.Group {
+  const pr = prepared(o);
+  const multi = new Multi();
+  const t = site.terrain;
+  const follow = o.followTerrain;
+  const top: HeightFn = (x, y) => site.hardscapeTopAt(o, x, y);
+  const levelTop = follow ? 0 : site.hardscapeTop(o);
+  const T: number | HeightFn = follow ? top : levelTop;
+  const rimAt: HeightFn = (x, y) => (follow ? top(x, y) : levelTop);
+  const base: ExPoly[] = [{ outer: pr.outer, holes: pr.holes }];
+
+  const wf = o.water ?? {
+    kind: (o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream' ? o.kind : 'pool') as 'pool' | 'spa' | 'pond' | 'stream',
+    depth: o.kind === 'pool' ? 1.5 : o.kind === 'spa' ? 0.9 : o.kind === 'pond' ? 0.75 : 0.35,
+  };
+  const depth = Math.max(0.2, wf.depth || 1.2);
+  const waterDrop = Math.min(depth * 0.6, Math.max(0.04, wf.waterLevel ?? 0.14));
+  const linerRef = wf.liner ?? o.surface;
+  const sideRef = o.sides ?? (o.coping.enabled ? o.coping.material : o.surface);
+
+  let basin = base;
+  if (o.coping.enabled && o.coping.width > 0.005) {
+    const inner = offsetShape(pr.outer, pr.holes, -o.coping.width);
+    const outerC = o.coping.lip > 0.001 ? offsetShape(pr.outer, pr.holes, o.coping.lip) : base;
+    const band = boolean(exRings(outerC), exRings(inner), 'difference');
+    const raise = o.coping.raise;
+    const cTop: HeightFn = (x, y) => rimAt(x, y) + raise;
+    const lipThick = 0.055;
+    const cg = multi.mat(o.coping.material);
+    for (const e of band) topFace(cg, e.outer, e.holes, cTop, o.coping.material, follow ? DENSE : 0);
+    for (const e of outerC) {
+      sideBand(cg, e.outer, cTop, (x, y) => rimAt(x, y) + raise - lipThick, o.coping.material);
+      for (const h of e.holes) sideBand(cg, h, cTop, (x, y) => rimAt(x, y) + raise - lipThick, o.coping.material);
+    }
+    if (raise > 0.003) exSides(multi, inner, cTop, T, o.coping.material);
+    if (inner.length) basin = inner;
+  }
+
+  // Outer raised shell walls (e.g. raised spa or above-grade pool) down below terrain
+  const outerBottom: HeightFn = (x, y) => Math.min(t.heightAt(x, y), rimAt(x, y)) - 0.15;
+  exSides(multi, base, T, outerBottom, sideRef);
+
+  // Excavated basin floor & inner liner walls
+  const floorAt: HeightFn = (x, y) => rimAt(x, y) - depth;
+  const linerG = multi.mat(linerRef);
+  for (const e of basin) {
+    topFace(linerG, e.outer, e.holes, floorAt, linerRef, follow ? DENSE : 0);
+    sideBand(linerG, e.outer, rimAt, floorAt, linerRef, true, true);
+    for (const h of e.holes) sideBand(linerG, h, rimAt, floorAt, linerRef, true, true);
+  }
+
+  // Animated translucent reflective water surface (procedural ripples, Fresnel sky reflection, sun sparkle)
+  const waterY: HeightFn = (x, y) => rimAt(x, y) - waterDrop;
+  const waterHex = wf.waterColor ?? (wf.kind === 'pond' || wf.kind === 'stream' ? '#246664' : '#1f9ad4');
+  const waterMat = createWaterMaterial(waterHex, wf.kind);
+  const waterG = multi.geo(waterMat, 'water-surface');
+  for (const e of basin) {
+    topFace(waterG, e.outer, e.holes, waterY, linerRef, follow ? DENSE : 0);
+  }
+
+  // Animated shimmering underwater caustics on pool/spa/pond floor
+  if (wf.kind !== 'stream') {
+    const causticsMat = createCausticsMaterial(wf.lightColor ?? waterHex);
+    const causticsG = multi.geo(causticsMat, 'water-caustics');
+    const causticsY: HeightFn = (x, y) => floorAt(x, y) + 0.012;
+    for (const e of basin) {
+      topFace(causticsG, e.outer, e.holes, causticsY, linerRef, follow ? DENSE : 0);
+    }
+  }
+
+  // Built-in entry stairs along stairsEdge
+  const ring = basin[0]?.outer ?? pr.outer;
+  if (wf.stairs && ring.length >= 3) {
+    const idx = Math.max(0, Math.min(ring.length - 1, wf.stairsEdge ?? 0));
+    const a = ring[idx];
+    const b = ring[(idx + 1) % ring.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const L = Math.hypot(dx, dy);
+    if (L > 0.6) {
+      const ux = dx / L;
+      const uy = dy / L;
+      // inward normal for CCW ring
+      const ix = -uy;
+      const iy = ux;
+      const stairW = Math.min(L * 0.65, 2.2);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const steps = 3;
+      const stepTread = 0.34;
+      const stepDrop = Math.min(depth * 0.75, 0.9) / steps;
+      const baseRim = rimAt(midX, midY);
+      for (let s = 0; s < steps; s++) {
+        const d0 = s * stepTread;
+        const d1 = (s + 1) * stepTread;
+        const sTop = baseRim - waterDrop - 0.12 - s * stepDrop;
+        const sBot = baseRim - depth;
+        const rect: Vec2[] = [
+          { x: midX - (ux * stairW) / 2 + ix * d0, y: midY - (uy * stairW) / 2 + iy * d0 },
+          { x: midX + (ux * stairW) / 2 + ix * d0, y: midY + (uy * stairW) / 2 + iy * d0 },
+          { x: midX + (ux * stairW) / 2 + ix * d1, y: midY + (uy * stairW) / 2 + iy * d1 },
+          { x: midX - (ux * stairW) / 2 + ix * d1, y: midY - (uy * stairW) / 2 + iy * d1 },
+        ];
+        topFace(linerG, rect, [], sTop, linerRef);
+        sideBand(linerG, rect, sTop, sBot, linerRef);
+      }
+    }
+  }
+
+  // Spillover weir & waterfall sheet
+  if (wf.spillover && ring.length >= 3) {
+    const idx = Math.max(0, Math.min(ring.length - 1, wf.spilloverEdge ?? 0));
+    const a = ring[idx];
+    const b = ring[(idx + 1) % ring.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const L = Math.hypot(dx, dy);
+    if (L > 0.4) {
+      const ux = dx / L;
+      const uy = dy / L;
+      const ox = uy;
+      const oy = -ux;
+      const weirW = Math.min(L * 0.5, 1.2);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const rH = rimAt(midX, midY);
+      const fallH = Math.max(0.25, rH - t.heightAt(midX + ox * 0.4, midY + oy * 0.4));
+      const sheetMat = createWaterfallMaterial();
+      const sg = multi.geo(sheetMat, 'spillover');
+      const lipOut = (o.coping.enabled ? o.coping.width + o.coping.lip : 0.15) + 0.05;
+      const p0 = { x: midX - (ux * weirW) / 2 + ox * lipOut, y: midY - (uy * weirW) / 2 + oy * lipOut };
+      const p1 = { x: midX + (ux * weirW) / 2 + ox * lipOut, y: midY + (uy * weirW) / 2 + oy * lipOut };
+      const i0 = sg.vert(p0.x, rH - waterDrop + 0.02, p0.y, 0, 1);
+      const i1 = sg.vert(p1.x, rH - waterDrop + 0.02, p1.y, 1, 1);
+      const i2 = sg.vert(p1.x + ox * 0.14, rH - fallH, p1.y + oy * 0.14, 1, 0);
+      const i3 = sg.vert(p0.x + ox * 0.14, rH - fallH, p0.y + oy * 0.14, 0, 0);
+      sg.quad(i0, i1, i2, i3);
+    }
+  }
+
+  const group = multi.toGroup('hardscape');
+
+  // Underwater lights / spa jets
+  const underwaterLights: { pos: THREE.Vector3; color: string }[] = [];
+  if ((wf.lighting || wf.jets) && ring.length >= 3) {
+    const lightColor = wf.lightColor ?? '#5ee0ff';
+    const lightMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(lightColor),
+      emissive: new THREE.Color(lightColor),
+      emissiveIntensity: 2.0,
+      roughness: 0.2,
+    });
+    const jetMat = colorMat('#c8cfd6', 0.35, 0.7);
+    const step = Math.max(1, Math.floor(ring.length / 4));
+    for (let i = 0; i < ring.length; i += step) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const rH = rimAt(mx, my);
+      if (wf.lighting) {
+        const ly = rH - Math.min(depth * 0.5, 0.55);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), lightMat);
+        lamp.position.set(mx, ly, -my);
+        lamp.userData.glow = true;
+        group.add(lamp);
+        underwaterLights.push({ pos: new THREE.Vector3(mx, ly + 0.18, -my), color: lightColor });
+      }
+      if (wf.jets) {
+        const jet = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), jetMat);
+        jet.position.set(mx, rH - waterDrop - 0.18, -my);
+        group.add(jet);
+      }
+    }
+  }
+  if (underwaterLights.length) group.userData.underwaterLights = underwaterLights;
+
+  return group;
 }
 
 export function buildPlanter(o: PlanterObj, site: SiteModel): THREE.Group {

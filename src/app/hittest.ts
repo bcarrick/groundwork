@@ -2,7 +2,9 @@
 import type { AnyObject, PathPoint, Vec2, StageId } from '../model/types';
 import { closestOnSegment, distToPolyline, pathArea, pointInPolygon, segMid, tessellate, segCount, segAt, dist } from '../geom/path';
 import { isClosedShape, pointRadius, hasPath } from '../model/transform';
-import { stageOf } from '../model/defaults';
+import { stageOf, TYPE_LABELS } from '../model/defaults';
+import { getPlantDef } from '../plants/catalog';
+import { getItemDef } from '../items/catalog';
 import { kitchenFootprint } from '../model/site';
 
 function layerRank(o: AnyObject): number {
@@ -77,9 +79,10 @@ export function hitObject(o: AnyObject, p: Vec2, tol: number): number | null {
       return d <= tol ? d / tol : null;
     }
     case 'markup': {
-      if (o.kind === 'text' || o.kind === 'symbol') {
+      if (o.kind === 'text' || o.kind === 'symbol' || o.kind === 'sprinkler' || o.kind === 'irrigationValve') {
         const q = o.points[0];
-        const r = Math.max(tol, (o.fontSize ?? 0.3) * (o.kind === 'symbol' ? 1.2 : Math.max(1.5, (o.text?.length ?? 4) * 0.35)));
+        if (!q) return null;
+        const r = Math.max(tol, (o.fontSize ?? 0.35) * (o.kind === 'text' ? Math.max(1.5, (o.text?.length ?? 4) * 0.35) : 1.4));
         const d = Math.hypot(p.x - q.x, p.y - q.y);
         return d <= r ? d / r : null;
       }
@@ -108,21 +111,41 @@ export function hitObject(o: AnyObject, p: Vec2, tol: number): number | null {
   return null;
 }
 
-/** Hit test all objects; objects of the current stage win ties. */
-export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string | null {
-  let best: { id: string; score: number } | null = null;
+/** Human-readable name for an object in layer lists, tooltips, and context menus. */
+export function objectDisplayName(o: AnyObject): string {
+  if (o.name && o.name.trim()) return o.name.trim();
+  if (o.type === 'plant') return getPlantDef(o.species)?.common ?? 'Plant';
+  if (o.type === 'item') return getItemDef(o.item)?.name ?? 'Object';
+  if (o.type === 'hardscape') {
+    const k = o.kind.charAt(0).toUpperCase() + o.kind.slice(1);
+    return k;
+  }
+  if (o.type === 'wall') {
+    const k = o.kind.charAt(0).toUpperCase() + o.kind.slice(1);
+    return k === 'Retaining' ? 'Retaining Wall' : k;
+  }
+  return TYPE_LABELS[o.type] ?? o.type;
+}
+
+/** Return ALL visible objects under point `p`, ordered from top layer to bottom layer. */
+export function hitTestAll(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string[] {
+  const hits: { id: string; score: number }[] = [];
   const hidden = new Set(hiddenTypes);
   for (const o of objects) {
     if (o.hidden || hidden.has(o.type)) continue;
-    if ((o.type === 'markup' || o.type === 'section') && stage !== 'construction') continue;
-    if ((o.type === 'terrainLine' || o.type === 'terrainPoint') && stage !== 'terrain') continue;
     const s = hitObject(o, p, tol);
     if (s === null) continue;
     const stageBonus = stageOf(o.type) === stage ? -10 : 0;
     const score = layerRank(o) + s + stageBonus;
-    if (!best || score < best.score) best = { id: o.id, score };
+    hits.push({ id: o.id, score });
   }
-  return best?.id ?? null;
+  hits.sort((a, b) => a.score - b.score);
+  return hits.map((h) => h.id);
+}
+
+/** Hit test all objects; objects of the current stage win ties. */
+export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: StageId, hiddenTypes: string[] = []): string | null {
+  return hitTestAll(objects, p, tol, stage, hiddenTypes)[0] ?? null;
 }
 
 export function objectsInRect(objects: AnyObject[], a: Vec2, b: Vec2, stage: StageId): string[] {
@@ -134,9 +157,6 @@ export function objectsInRect(objects: AnyObject[], a: Vec2, b: Vec2, stage: Sta
   const out: string[] = [];
   for (const o of objects) {
     if (o.hidden || o.locked) continue;
-    if ((o.type === 'markup' || o.type === 'section') && stage !== 'construction') continue;
-    if ((o.type === 'terrainLine' || o.type === 'terrainPoint') && stage !== 'terrain') continue;
-    if (o.type === 'propertyLine' && stage !== 'project') continue;
     let pts: Vec2[] = [];
     if (hasPath(o)) pts = o.points;
     else if ('x' in o) pts = [{ x: (o as any).x, y: (o as any).y }];

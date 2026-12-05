@@ -21,31 +21,47 @@ npm run build
 
 | Stage | What you can do |
 |---|---|
-| Property | Enter client info, lot size, units and USDA zone. Load a lot from an address (GIS: aerial imagery, terrain, building footprints). Draw a property line or enter bearings and distances. Import a plot plan image or DXF and scale it from two points. Add labels and guides. |
+| Property | Enter client info, lot size, units and USDA zone. Load a lot from an address (GIS: aerial imagery, terrain, building footprints), or run Property Capture (below). Import survey elevations from CSV/TSV. Draw a property line or enter bearings and distances. Import a plot plan image or DXF and scale it from two points. Add labels and guides. |
 | House | Draw house footprints. Set wall height (one story, two story, or roof-only patio cover), hip, gable, shed or flat roofs with pitch, overhang and per-side gables, and add doors, windows, sliders and garage doors. |
 | Walls & Fences | Draw walls, retaining walls with backfill, fences in 13 styles, railings and hedges. Add pillars and caps, gates, and presets. Walls step or slope with the terrain. |
 | Terrain | Set a single slope, add elevation points and terrain (contour) lines, sculpt in 3D (raise, lower, smooth, flatten), and paint ground cover. View contours, a slope map, and cut/fill volumes. |
+| Water | Freeform pools, spas, ponds and streams with depth, water level, tint, liner, coping, entry stairs, spillover weir, spa jets and underwater lights. The terrain is carved for the basin. |
 | Hardscape & Decks | Draw patios, walkways, driveways, steps, lawn, bed and gravel areas, coping and borders, concrete score lines, carved holes, and wood decks with real boards, framing, skirt, railings and stairs. Includes steps with a code check and outdoor kitchen islands. |
 | Planters | Raised or sunken planters with curbs and fill volume. |
 | Shapes & Pergolas | Custom extruded shapes (bevel or bullnose edges, per-point heights, tilt upright, fire feature), pergolas and patio covers (solid, louvered, polycarbonate, shade cloth), and string lights. |
-| Plants | Roughly 230 species with zone filtering, container sizes and plan symbols. |
+| Plants | 403 species with USDA zone and "currently used" filters, container sizes, plan symbols, a growth preview by year, Smart Auto-Populate for planting beds, and spacing along a path. |
+| Irrigation | Pipes, valves and sprinkler heads (radius, bearing, sweep, GPM, zone) with coverage arcs in the plan, quantities and a DXF `IRRIGATION` layer. |
 | Objects | 220 objects: furniture, kitchen appliances, fire features, lights, shade structures, decor, play equipment, vehicles, people and more. You can change object colors and add 3D images. |
 | Materials | 270 procedural materials, applied by clicking. Includes tint, rotation, scale, and texture import. |
-| Time & Lights | Day, dusk and night, true sun position by date and location, sky, surroundings, seasons, and automatic night lighting and fire. |
-| Present | Saved camera locations, photos up to 8K with artistic effects and captions, a video storyboard rendered to MP4 with music, presentation mode with walk/fly and ambient sound, WebXR VR/AR, and GLB/USDZ export for AR. |
-| Smart Data | Automatic quantities per category, selected-object data, a plant schedule, and an editable cost estimate with CSV export. |
+| Time & Lights | Day, dusk and night, true sun position by date and location, sky, surroundings, seasons, snow cover, imported 360° skies, and automatic night lighting and fire. |
+| Present | Saved camera locations (each with its own lighting), photos up to 8K with artistic effects and captions, 360° panoramas, layered Photo Design over client photos, a video storyboard rendered to MP4 with music, presentation mode with walk/fly and ambient sound, WebXR VR/AR, and GLB/USDZ/OBJ export. |
+| Smart Data | Automatic quantities per category, selected-object data, a plant schedule, an editable cost estimate with custom line items (labor, delivery, permits) and CSV export, a live budget gauge, site compliance checks, sun and drainage analysis, and a bloom calendar. |
+| Clients & Proposals | A client directory and drag-and-drop project pipeline (lead to done), branded proposal PDFs with Good / Better / Best options, plant tear sheets, a proposal email draft, and CSV export for Jobber, QuickBooks, HubSpot or Excel. |
 | Construction | Markup layers (electrical, plumbing, gas, irrigation), dimensions, callouts, symbols, revision clouds, cross sections, and A/B triangulation. Lay out pages with plan views at engineering scales, title block, north arrow, scale bar, legends, quantity tables and 3D views. Export PDF, PNG/JPG and DXF, or print. |
 
-Projects are saved in the browser (IndexedDB), with autosave revisions. They can be exported or imported as `.groundwork.json` files.
+Projects are saved in the browser (IndexedDB), with autosave revisions. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
-## Design with Claude
+## Property Capture
 
-The `mcp/` folder contains a connector that lets Claude Desktop or Claude Code design in Groundwork. Claude adds houses, patios, plants and more in the live app, and renders views to check its work. See [mcp/README.md](mcp/README.md) for setup.
+**Capture Property** (Home screen, or Site → Capture Property from Address) searches an address, lets you click the right building on the aerial, and collects:
+
+- Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map
+- the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
+- 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
+- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only in your browser)
+- contact sheets, `metadata.json` and a Blender/AI-ready `context.md`
+- a Groundwork design with the aerial, terrain, the house from its outline (with windows and a street-side door), neighbors, and a saved view for each Street View photo
+
+**Open in Groundwork** opens the design right away. **Download ZIP** saves everything as `<address>.groundwork.zip`, the same folder layout Groundwork Windows and Groundwork Native write. The USGS LiDAR point-cloud analysis needs Python on the computer, so it's only in the desktop apps.
+
+## Design with AI assistants
+
+The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
 
 ## Differences from VizTerra
 
 - It runs in the browser instead of as a Windows desktop app.
-- GIS uses free public sources. Parcel lines are not available, so you trace them over the aerial image.
+- GIS uses free public sources. County parcel lines are loaded where the county publishes them; elsewhere you trace them over the aerial image.
 - DWG files must be converted to DXF before import.
 - Lighting uses real-time rasterization rather than ray tracing.
 - AR uses WebXR or exported USDZ/GLB files instead of a native iPad app.
@@ -59,5 +75,8 @@ The `mcp/` folder contains a connector that lets Claude Desktop or Claude Code d
 - `src/plan`: 2D plan renderer and interactive canvas
 - `src/app`: store (undo/redo), tools, snapping, commands, persistence, templates
 - `src/materials`, `src/plants`, `src/items`: procedural libraries
-- `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features
+- `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
+- `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
+- `src/agent`: assistant tools, the connector bridge and the Assistants menu
+- `src/app/desktop.ts`: platform layer (browser implementations of what Groundwork Windows does natively), so shared code stays identical across the two repos
 - `src/ui`: React UI

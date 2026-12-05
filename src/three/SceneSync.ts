@@ -4,6 +4,7 @@ import type { AnyObject, ItemObj, PlantObj, Project, StageId } from '../model/ty
 import type { SiteModel } from '../model/site';
 import type { TerrainField } from '../terrain/terrain';
 import { TerrainMesh } from './builders/terrainMesh';
+import { GrassField } from './builders/grassField';
 import { buildHardscape, buildPlanter, buildCustom, buildKitchen } from './builders/slabs';
 import { buildWall } from './builders/wall';
 import { buildDeck } from './builders/deck';
@@ -64,6 +65,7 @@ function poolTexture(): THREE.Texture {
 export class SceneSync {
   readonly root = new THREE.Group();
   readonly terrainMesh = new TerrainMesh();
+  readonly grassField = new GrassField();
   readonly nodes = new Map<string, NodeRec>();
   private plantTemplates = new Map<string, THREE.Group>();
   private itemTemplates = new Map<string, THREE.Group>();
@@ -74,6 +76,7 @@ export class SceneSync {
   private glowMats = new Set<THREE.MeshStandardMaterial>();
   private lastSeason = '';
   private lastQuality = '';
+  private lastGrowthYears = 0;
   night = 0;
   private lightsOn = false;
   private firesOn = true;
@@ -81,19 +84,31 @@ export class SceneSync {
 
   constructor() {
     this.root.name = 'design';
-    this.root.add(this.terrainMesh.mesh);
+    this.root.add(this.terrainMesh.mesh, this.grassField.group);
     this.root.add(this.fireLayer, this.decalLayer);
   }
 
   sync(project: Project, site: SiteModel, opts: { stage: StageId; season: string; presentation: boolean; hiddenTypes: string[]; quality: string }) {
     materials.setCustomMaterials(project.customMaterials);
-    this.terrainMesh.update(site.terrain, project);
+    try {
+      this.terrainMesh.update(site.terrain, project);
+    } catch (e) {
+      console.warn('terrainMesh update failed', e);
+    }
+    try {
+      this.grassField.update(project, site, opts.quality);
+    } catch (e) {
+      console.warn('grassField update failed', e);
+    }
     if (opts.season !== this.lastSeason || opts.quality !== this.lastQuality) {
       this.lastSeason = opts.season;
       this.lastQuality = opts.quality;
       this.plantTemplates.clear();
       for (const [id, rec] of this.nodes) if (rec.obj.type === 'plant') this.remove(id);
     }
+    const growthYears = project.env.plantGrowthYears ?? 0;
+    const growthChanged = growthYears !== this.lastGrowthYears;
+    this.lastGrowthYears = growthYears;
     const seen = new Set<string>();
     for (const o of project.objects) {
       seen.add(o.id);
@@ -103,14 +118,14 @@ export class SceneSync {
       if (needs) {
         if (rec && (o.type === 'plant' || o.type === 'item') && rec.obj.type === o.type && this.sameTemplate(rec.obj, o)) {
           rec.obj = o;
-          this.place(rec.node, o, site);
+          this.place(rec.node, o, site, growthYears);
           rec.terrain = site.terrain;
           continue;
         }
         if (rec) this.remove(o.id);
         let node: THREE.Object3D | null = null;
         try {
-          node = this.build(o, site, opts.season);
+          node = this.build(o, site, opts.season, growthYears);
         } catch (e) {
           console.warn('build failed for', o.type, o.id, e);
         }
@@ -122,8 +137,10 @@ export class SceneSync {
         this.root.add(node);
         this.nodes.set(o.id, { obj: o, node, terrain: site.terrain, key: '' });
       } else if (rec && (o.type === 'plant' || o.type === 'item')) {
-        // keep elevation in sync with surfaces that may have moved
-        this.place(rec.node, o, site);
+        // keep elevation and plant growth preview in sync
+        if (growthChanged || o.type === 'plant' || o.type === 'item') {
+          this.place(rec.node, o, site, growthYears);
+        }
       }
     }
     for (const id of [...this.nodes.keys()]) if (!seen.has(id)) this.remove(id);
@@ -154,18 +171,27 @@ export class SceneSync {
     this.nodes.delete(id);
   }
 
-  private place(node: THREE.Object3D, o: PlantObj | ItemObj, site: SiteModel) {
+  private place(node: THREE.Object3D, o: PlantObj | ItemObj, site: SiteModel, growthYears = 0) {
     let z: number;
     if (o.type === 'item') {
       const def = getItemDef(o.item);
       z = o.autoElevate ? site.surfaceAt(o.x, o.y, o.id, !!def?.small || def?.category === 'kitchen').h + o.elevation : o.elevation;
-    } else z = site.surfaceAt(o.x, o.y, o.id, false).h + o.elevation;
+      node.position.set(o.x, z, -o.y);
+      node.rotation.set(0, o.rotation, 0);
+      node.scale.setScalar(o.scale);
+      return;
+    }
+    z = site.surfaceAt(o.x, o.y, o.id, false).h + o.elevation;
     node.position.set(o.x, z, -o.y);
     node.rotation.set(0, o.rotation, 0);
-    node.scale.setScalar(o.scale);
+    // Growth preview: 0 = nominal scale; >0 smoothly scales newly planted stock toward mature canopy
+    const growthFactor = growthYears > 0 && !o.estimatedExisting ? 0.45 + 0.55 * (1 - Math.exp(-growthYears / 6)) : 1;
+    const sy = o.scale * growthFactor;
+    const crown = o.crownScale ?? 1;
+    node.scale.set(sy * crown, sy, sy * crown);
   }
 
-  private build(o: AnyObject, site: SiteModel, season: string): THREE.Object3D | null {
+  private build(o: AnyObject, site: SiteModel, season: string, growthYears = 0): THREE.Object3D | null {
     switch (o.type) {
       case 'house':
         return buildHouse(o, site);
@@ -207,12 +233,12 @@ export class SceneSync {
         return buildStringLights(o, site);
       case 'plant': {
         const node = this.plantNode(o, season);
-        this.place(node, o, site);
+        this.place(node, o, site, growthYears);
         return node;
       }
       case 'item': {
         const node = this.itemNode(o);
-        this.place(node, o, site);
+        this.place(node, o, site, growthYears);
         return node;
       }
       default:
@@ -359,6 +385,22 @@ export class SceneSync {
             const center = bb.getCenter(new THREE.Vector3());
             lights.push({ id: id + ':pl', kind: 'point', pos: center, color: new THREE.Color('#ffd8a8'), intensity: 4, distance: 8, angle: 0, penumbra: 0, flicker: false, pool: 0 });
           }
+        });
+      } else if (o.type === 'hardscape' && rec.node.userData.underwaterLights) {
+        const uw = rec.node.userData.underwaterLights as { pos: THREE.Vector3; color: string }[];
+        uw.slice(0, 4).forEach((l, idx) => {
+          lights.push({
+            id: `${id}:uw${idx}`,
+            kind: 'point',
+            pos: l.pos.clone(),
+            color: new THREE.Color(l.color),
+            intensity: 5.5,
+            distance: 9,
+            angle: 0,
+            penumbra: 0,
+            flicker: false,
+            pool: 0,
+          });
         });
       }
     }

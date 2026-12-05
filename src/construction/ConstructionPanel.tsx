@@ -1,6 +1,7 @@
 // Construction stage panel: markup layers & tools, page layout, exports.
 import { Eye, EyeOff, Lock, Unlock, Plus, Trash2, Type, Ruler, MessageSquare, PenLine, Square, Circle, Cloud, Shapes, Scissors, Crosshair, MousePointer2, FileDown, Printer, Image as ImageIcon, FileCode, Box } from 'lucide-react';
-import { store, useStore, type ToolId } from '../app/store';
+import { store, useStore, addObjects, type ToolId } from '../app/store';
+import { newIrrigationPipe, newSprinkler, newIrrigationValve } from '../model/defaults';
 import { startDrawing } from '../app/tools';
 import { Section, Row, Button, Segmented, Select, TextInput, ColorInput, cx, LengthInput, NumberInput, Toggle } from '../ui/kit';
 import { MARKUP_SYMBOLS } from '../plan/render';
@@ -96,6 +97,43 @@ function Markup() {
           <Select value={symbol} onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, symbol: v } }))} options={MARKUP_SYMBOLS.map((s) => ({ value: s.id, label: s.label }))} />
         </Row>
         <div className="tip">Lines drawn on the Electrical, Plumbing, Gas or Irrigation layers get the layer's label and line style and are totaled in Smart Data. A/B layout adds dimensions from two reference points to every corner of the shapes you click.</div>
+      </Section>
+      <Section title="Irrigation layout">
+        <div className="btn-row">
+          <Button
+            small
+            icon={<Plus size={14} />}
+            onClick={() => {
+              const s = store.get().project.site;
+              const cx = s.x + s.width / 2;
+              const cy = s.y + s.depth / 2;
+              addObjects([newIrrigationPipe([{ x: cx - 4, y: cy }, { x: cx + 4, y: cy }])]);
+            }}
+          >
+            Add Pipe
+          </Button>
+          <Button
+            small
+            icon={<Plus size={14} />}
+            onClick={() => {
+              const s = store.get().project.site;
+              addObjects([newSprinkler(s.x + s.width / 2, s.y + s.depth / 2)]);
+            }}
+          >
+            Add Sprinkler
+          </Button>
+          <Button
+            small
+            icon={<Plus size={14} />}
+            onClick={() => {
+              const s = store.get().project.site;
+              addObjects([newIrrigationValve(s.x + s.width / 2, s.y + s.depth / 2)]);
+            }}
+          >
+            Add Valve
+          </Button>
+        </div>
+        <div className="tip">Select a sprinkler head to adjust coverage radius, bearing, sweep angle, and GPM flow. All irrigation items export to the DXF IRRIGATION layer and Smart Data.</div>
       </Section>
     </>
   );

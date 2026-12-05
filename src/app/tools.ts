@@ -2,7 +2,7 @@
 import type { Draft } from 'immer';
 import type { AnyObject, PathPoint, Project, Vec2, HardscapeObj, DeckObj, HouseObj, WallObj, PaintStroke } from '../model/types';
 import { store, getObj, select, addObjects, updateObj, type ToolId } from './store';
-import { hitTest, objectsInRect, snapPoint, type SnapResult } from './hittest';
+import { hitTest, hitTestAll, objectsInRect, snapPoint, type SnapResult } from './hittest';
 import {
   newCustom,
   newDeck,
@@ -66,10 +66,19 @@ export interface Overlay {
   ghost: { kind: 'plant' | 'item'; id: string; p: Vec2; rot: number } | null;
   triA: Vec2 | null;
   triB: Vec2 | null;
+  /** all overlapping object IDs currently under the 2D cursor in select mode */
+  hoverHits: string[];
 }
 
 type Drag =
-  | { kind: 'move'; start: Vec2; originals: Map<string, AnyObject>; moved: boolean; snapRef: Vec2 }
+  | {
+      kind: 'move';
+      start: Vec2;
+      originals: Map<string, AnyObject>;
+      moved: boolean;
+      snapRef: Vec2;
+      pendingCycle?: { ids: string[]; nextIndex: number; p: Vec2 };
+    }
   | { kind: 'handle'; id: string; handle: Handle; original: AnyObject }
   | { kind: 'rotate'; center: Vec2; start: Vec2; originals: Map<string, AnyObject> }
   | { kind: 'marquee'; start: Vec2; additive: boolean }
@@ -88,7 +97,7 @@ function clone<T>(o: T): T {
 }
 
 class ToolController {
-  overlay: Overlay = { draft: null, draftClosed: false, cursor: null, snap: null, marquee: null, measure: null, typed: '', hint: '', brush: null, ghost: null, triA: null, triB: null };
+  overlay: Overlay = { draft: null, draftClosed: false, cursor: null, snap: null, marquee: null, measure: null, typed: '', hint: '', brush: null, ghost: null, triA: null, triB: null, hoverHits: [] };
   private drag: Drag = null;
   private arcPending = false;
   private lastPtr: PtrEvent | null = null;
@@ -116,6 +125,66 @@ class ToolController {
     this.redraw();
   }
 
+  private hiddenFor(view: '2d' | '3d'): string[] {
+    const s = this.state;
+    return view === '2d' ? [...s.hiddenTypes, ...s.hidden2dTypes] : s.hiddenTypes;
+  }
+
+  /** Cycle through overlapping objects at the last click or current hover position. */
+  cycleOverlap(delta: 1 | -1 = 1): boolean {
+    const s = this.state;
+    const stack = s.overlapStack;
+    if (stack && stack.ids.length > 1) {
+      const valid = stack.ids.filter((id) => !!getObj(id));
+      if (valid.length > 1) {
+        const curId = s.selection[0];
+        const curIdx = Math.max(0, valid.indexOf(curId));
+        const nextIdx = (curIdx + delta + valid.length) % valid.length;
+        select([valid[nextIdx]], false);
+        store.set({ overlapStack: { ids: valid, index: nextIdx, p: stack.p } });
+        return true;
+      }
+    }
+    const hh = this.overlay.hoverHits.filter((id) => !!getObj(id));
+    if (hh.length > 1) {
+      const curId = s.selection[0];
+      const curIdx = hh.indexOf(curId);
+      const nextIdx = curIdx >= 0 ? (curIdx + delta + hh.length) % hh.length : 0;
+      select([hh[nextIdx]], false);
+      store.set({ overlapStack: { ids: hh, index: nextIdx, p: this.overlay.cursor ?? { x: 0, y: 0 } } });
+      return true;
+    }
+    return false;
+  }
+
+  /** Finish the active multi-point drawing (same as pressing Enter). */
+  finishCurrent() {
+    const s = this.state;
+    const dr = this.overlay.draft;
+    if (dr && DRAW_TOOLS.includes(s.tool)) {
+      if (this.overlay.typed) {
+        this.commitTyped();
+        return;
+      }
+      const pts = dr.slice(0, -1);
+      this.overlay.draft = null;
+      this.arcPending = false;
+      this.finishPoly(pts, false);
+      this.redraw();
+      return;
+    }
+    store.set({ tool: 'select', create: null, placing: null, materialBrush: null });
+    this.overlay.ghost = null;
+    this.reset();
+  }
+
+  /** Cancel the active drawing/placing tool (same as pressing Escape). */
+  cancelCurrent() {
+    if (this.drag && (this.drag.kind === 'move' || this.drag.kind === 'handle' || this.drag.kind === 'rotate')) store.cancel();
+    this.overlay.ghost = null;
+    this.reset();
+    store.set({ tool: 'select', create: null, placing: null, materialBrush: null });
+  }
   /** Grid size for snapping in meters. */
   gridSize(): number {
     return this.state.config.units === 'metric' ? (this.state.config.gridSize > 0.3 ? 0.5 : 0.25) : this.state.config.gridSize;
@@ -320,8 +389,18 @@ class ToolController {
       }
       this.redraw();
     } else if (tool === 'select') {
-      const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
-      if (hid !== s.hover) store.set({ hover: hid });
+      if (e.view === '2d') {
+        const hits = hitTestAll(s.project.objects, e.p, e.tol, s.stage, this.hiddenFor('2d'));
+        const hid = hits[0] ?? null;
+        this.overlay.cursor = e.p;
+        const prevLen = this.overlay.hoverHits.length;
+        this.overlay.hoverHits = hits;
+        if (hid !== s.hover) store.set({ hover: hid });
+        else if (hits.length > 1 || prevLen > 1) this.redraw();
+      } else {
+        const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
+        if (hid !== s.hover) store.set({ hover: hid });
+      }
     }
   }
 
@@ -333,6 +412,13 @@ class ToolController {
     this.drag = null;
     switch (d.kind) {
       case 'move':
+        store.commit();
+        if (!d.moved && d.pendingCycle) {
+          const pc = d.pendingCycle;
+          select([pc.ids[pc.nextIndex]], false);
+          store.set({ overlapStack: { ids: pc.ids, index: pc.nextIndex, p: pc.p } });
+        }
+        break;
       case 'handle':
       case 'rotate':
         store.commit();
@@ -425,8 +511,9 @@ class ToolController {
   // ------------------------------------------------------------------ select / move
   private selectDown(e: PtrEvent) {
     const s = this.state;
-    if (s.materialBrush && s.stage === 'materials') {
-      const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
+    const hidden = this.hiddenFor(e.view);
+    if (s.materialBrush) {
+      const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, hidden);
       applyMaterial(hid, s.materialBrush, e.shift);
       return;
     }
@@ -448,20 +535,57 @@ class ToolController {
         return;
       }
     }
-    const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
-    if (hid) {
+    const hits = e.hitId !== undefined ? (e.hitId ? [e.hitId] : []) : hitTestAll(s.project.objects, e.p, e.tol, s.stage, hidden);
+    if (hits.length > 0) {
       const additive = e.shift || e.ctrl;
-      if (!s.selection.includes(hid) || additive) select([hid], additive);
+      let hid = hits[0];
+      let pendingCycle: { ids: string[]; nextIndex: number; p: Vec2 } | undefined;
+
+      if (e.view === '2d' && hits.length > 1 && !additive) {
+        const curIdx = s.selection.length === 1 ? hits.indexOf(s.selection[0]) : -1;
+        if (e.alt) {
+          // Alt+click cycles immediately through the overlapping stack without dragging
+          const nextIdx = curIdx >= 0 ? (curIdx + 1) % hits.length : 1 % hits.length;
+          select([hits[nextIdx]], false);
+          store.set({ overlapStack: { ids: hits, index: nextIdx, p: e.p } });
+          return;
+        }
+        if (curIdx >= 0) {
+          // Keep current selection so dragging works; if released without dragging, cycle to next layer underneath
+          hid = hits[curIdx];
+          const nextIdx = (curIdx + 1) % hits.length;
+          pendingCycle = { ids: hits, nextIndex: nextIdx, p: e.p };
+          store.set({ overlapStack: { ids: hits, index: curIdx, p: e.p } });
+        } else {
+          select([hits[0]], false);
+          store.set({ overlapStack: { ids: hits, index: 0, p: e.p } });
+        }
+      } else {
+        if (s.overlapStack) store.set({ overlapStack: null });
+        if (!s.selection.includes(hid) || additive) select([hid], additive);
+      }
+
       const sel = store.get().selection;
       const objs = sel.map((id) => getObj(id)!).filter((o) => o && !o.locked);
       if (objs.length && store.get().selection.includes(hid)) {
         store.begin('move');
         const sp = this.snap(e, null, hid);
-        this.drag = { kind: 'move', start: e.p, originals: new Map(objs.map((o) => [o.id, clone(o)])), moved: false, snapRef: sp.kind && sp.kind !== 'grid' ? e.p : e.p };
+        this.drag = {
+          kind: 'move',
+          start: e.p,
+          originals: new Map(objs.map((o) => [o.id, clone(o)])),
+          moved: false,
+          snapRef: sp.kind && sp.kind !== 'grid' ? e.p : e.p,
+          pendingCycle,
+        };
+      } else if (pendingCycle) {
+        // Locked object at top of stack: cycle immediately on click so user can reach unlocked objects underneath
+        select([pendingCycle.ids[pendingCycle.nextIndex]], false);
+        store.set({ overlapStack: { ids: pendingCycle.ids, index: pendingCycle.nextIndex, p: pendingCycle.p } });
       }
       return;
     }
-    if (!(e.shift || e.ctrl)) store.set({ selection: [], sub: null });
+    if (!(e.shift || e.ctrl)) store.set({ selection: [], sub: null, overlapStack: null });
     if (e.view === '2d') this.drag = { kind: 'marquee', start: e.p, additive: e.shift || e.ctrl };
   }
 

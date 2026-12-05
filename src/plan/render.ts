@@ -13,6 +13,8 @@ import { thumbs } from '../three/thumbs';
 import { fmtArea, fmtLen, fmtBearing, fmtSmall, FT, getUnits } from '../lib/units';
 import { pointRadius, isClosedShape } from '../model/transform';
 import { pergolaPosts } from '../three/builders/structures';
+import { computeSiteCompliance } from '../analysis/siteMetrics';
+import { computeSunMap, computeDrainage, type SunMapSeason } from '../analysis/siteAnalysis';
 
 export interface PlanView {
   cx: number;
@@ -43,6 +45,10 @@ export interface PlanStyle {
   textScale: number;
   gridSize: number;
   sub?: { vertex?: number; edge?: number } | null;
+  showSetbacks?: boolean;
+  showDrainage?: boolean;
+  showSunMap?: boolean;
+  sunMapSeason?: SunMapSeason;
 }
 
 export const W2S = (v: PlanView, x: number, y: number): [number, number] => [(x - v.cx) * v.zoom + v.w / 2, v.h / 2 - (y - v.cy) * v.zoom];
@@ -751,6 +757,74 @@ function drawMarkup(ctx: CanvasRenderingContext2D, v: PlanView, o: MarkupObj, st
       drawSymbol(ctx, o.symbol ?? 'outlet', sx, sy, Math.max(8 * ts, (o.fontSize ?? 0.3) * v.zoom), color);
       break;
     }
+    case 'irrigationPipe': {
+      ctx.beginPath();
+      pathTo(ctx, v, o.points, false);
+      ctx.stroke();
+      const tag = [o.lineLabel ?? 'IR', o.pipeSize].filter(Boolean).join(' ');
+      if (tag) {
+        const flat = tessellate(o.points, false);
+        let acc = 0;
+        const spacing = Math.max(80 * ts, 0);
+        for (let i = 1; i < flat.length; i++) {
+          const [x0, y0] = W2S(v, flat[i - 1].x, flat[i - 1].y),
+            [x1, y1] = W2S(v, flat[i].x, flat[i].y);
+          const L = Math.hypot(x1 - x0, y1 - y0);
+          for (let s = spacing / 2 - acc; s < L; s += spacing) {
+            const f = s / L;
+            ctx.setLineDash([]);
+            label(ctx, tag, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, style, { size: 9, color, bg: '#ffffff', bold: true });
+          }
+          acc = (acc + L) % spacing;
+        }
+      }
+      break;
+    }
+    case 'sprinkler': {
+      if (!o.points.length) break;
+      const [sx, sy] = W2S(v, o.points[0].x, o.points[0].y);
+      const radPx = Math.max(6 * ts, (o.radius ?? 3.6) * v.zoom);
+      const bearing = ((o.bearing ?? 0) * Math.PI) / 180;
+      const sweep = Math.min(360, Math.max(10, o.sweep ?? 360));
+      const sweepRad = (sweep * Math.PI) / 180;
+      ctx.setLineDash([5 * ts, 4 * ts]);
+      ctx.beginPath();
+      if (sweep >= 359) {
+        ctx.arc(sx, sy, radPx, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(sx, sy);
+        // screen y is flipped -> negate angles and draw counter-clockwise
+        ctx.arc(sx, sy, radPx, -bearing, -(bearing + sweepRad), true);
+        ctx.closePath();
+      }
+      if (style.mode !== 'bw') {
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.lineWidth = 1.1 * ts;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(4 * ts, 0.14 * v.zoom), 0, Math.PI * 2);
+      ctx.fillStyle = style.mode === 'bw' ? '#ffffff' : color;
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'irrigationValve': {
+      if (!o.points.length) break;
+      const [sx, sy] = W2S(v, o.points[0].x, o.points[0].y);
+      const sz = Math.max(10 * ts, 0.35 * v.zoom);
+      ctx.setLineDash([]);
+      ctx.fillStyle = style.mode === 'bw' ? '#ffffff' : '#e6f4ea';
+      ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      ctx.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      label(ctx, o.text || o.zone || 'V', sx, sy, style, { size: 9, color, bold: true });
+      break;
+    }
   }
   ctx.restore();
 }
@@ -903,7 +977,14 @@ export function drawSymbol(ctx: CanvasRenderingContext2D, id: string, x: number,
 }
 
 /** Draw the plan. */
-export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Project, site: SiteModel, style: PlanStyle, redraw?: () => void) {
+export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Project, site: SiteModel, rawStyle: PlanStyle, redraw?: () => void) {
+  const appearance = project.planAppearance?.style ?? 'standard';
+  const style: PlanStyle =
+    appearance === 'cad'
+      ? { ...rawStyle, mode: 'bw', textures: false }
+      : appearance === 'color-wash'
+        ? { ...rawStyle, mode: 'color', textures: false }
+        : rawStyle;
   const ts = style.textScale;
   ctx.save();
   // background
@@ -960,6 +1041,14 @@ export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Pr
     const [ox, oy] = W2S(v, g.x0, g.y0 + (g.ny - 1) * g.step);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(c, ox, oy, (g.nx - 1) * g.step * v.zoom, (g.ny - 1) * g.step * v.zoom);
+  }
+  const sunMap = style.showSunMap ? computeSunMap(project, site, style.sunMapSeason ?? 'summer') : null;
+  if (sunMap) {
+    const [ox, oy] = W2S(v, sunMap.x0, sunMap.y0 + sunMap.h);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(sunMap.canvas, ox, oy, sunMap.w * v.zoom, sunMap.h * v.zoom);
+    ctx.restore();
   }
   if (style.grid) drawGrid(ctx, v, style);
   if (style.contours) {
@@ -1057,6 +1146,147 @@ export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Pr
       }
     }
   }
+  // Analytical overlays: Setback Envelope, Drainage Flow Arrows & Sun Conflict Badges
+  if (style.showSetbacks) {
+    const comp = computeSiteCompliance(project);
+    if (comp.setbackRing && comp.setbackRing.length >= 3) {
+      ctx.save();
+      ctx.beginPath();
+      polyTo(ctx, v, comp.setbackRing, true);
+      ctx.fillStyle = 'rgba(245, 159, 0, 0.04)';
+      ctx.fill();
+      ctx.strokeStyle = style.mode === 'bw' ? '#333' : '#f59f00';
+      ctx.lineWidth = 1.6 * ts;
+      ctx.setLineDash([8 * ts, 5 * ts]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Label along top edge of buildable envelope
+      const topPt = comp.setbackRing.reduce((best, p) => (p.y > best.y ? p : best), comp.setbackRing[0]);
+      const [lx, ly] = W2S(v, (comp.setbackRing[0].x + comp.setbackRing[1].x) / 2, topPt.y);
+      label(ctx, 'SETBACK ENVELOPE', lx, ly - 10 * ts, style, {
+        size: 9,
+        bold: true,
+        color: '#b45309',
+        bg: 'rgba(255,251,235,0.9)',
+      });
+      // Highlight encroaching objects in red
+      if (comp.violations.length) {
+        const badIds = new Set(comp.violations.map((vi) => vi.id));
+        for (const o of sorted) {
+          if (!badIds.has(o.id)) continue;
+          if (!('points' in o) || !Array.isArray((o as any).points)) continue;
+          ctx.beginPath();
+          pathTo(ctx, v, (o as any).points, isClosedShape(o));
+          ctx.strokeStyle = '#e03131';
+          ctx.lineWidth = 2.6 * ts;
+          ctx.setLineDash([6 * ts, 4 * ts]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const c = prepared(o as any).centroid;
+          const [vx, vy] = W2S(v, c.x, c.y);
+          label(ctx, 'SETBACK VIOLATION', vx, vy, style, {
+            size: 9.5,
+            bold: true,
+            color: '#fff',
+            bg: 'rgba(224,49,49,0.92)',
+          });
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  if (style.showDrainage) {
+    const drain = computeDrainage(project, site);
+    ctx.save();
+    for (const ar of drain.arrows) {
+      if (ar.pts.length < 2) continue;
+      const pct = ar.slope * 100;
+      const col = pct >= 10 ? '#e8590c' : pct >= 4 ? '#1971c2' : '#0ca678';
+      ctx.beginPath();
+      const [x0, y0] = W2S(v, ar.pts[0].x, ar.pts[0].y);
+      ctx.moveTo(x0, y0);
+      for (let k = 1; k < ar.pts.length; k++) {
+        const [xk, yk] = W2S(v, ar.pts[k].x, ar.pts[k].y);
+        ctx.lineTo(xk, yk);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.min(2.6, 1.3 + pct * 0.08) * ts;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // Arrowhead at end
+      const pPrev = ar.pts[ar.pts.length - 2];
+      const pEnd = ar.pts[ar.pts.length - 1];
+      const [ax0, ay0] = W2S(v, pPrev.x, pPrev.y);
+      const [ax1, ay1] = W2S(v, pEnd.x, pEnd.y);
+      const ang = Math.atan2(ay1 - ay0, ax1 - ax0);
+      const head = 6.5 * ts;
+      ctx.beginPath();
+      ctx.moveTo(ax1, ay1);
+      ctx.lineTo(ax1 - head * Math.cos(ang - 0.45), ay1 - head * Math.sin(ang - 0.45));
+      ctx.lineTo(ax1 - head * Math.cos(ang + 0.45), ay1 - head * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    for (const ls of drain.lowSpots) {
+      const [lx, ly] = W2S(v, ls.x, ls.y);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 12 * ts, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(25, 113, 194, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = '#1971c2';
+      ctx.lineWidth = 1.6 * ts;
+      ctx.setLineDash([4 * ts, 3 * ts]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      label(ctx, 'Low spot', lx, ly - 17 * ts, style, { size: 9, bold: true, color: '#fff', bg: 'rgba(25,113,194,0.9)' });
+    }
+    for (const fw of drain.foundationWarnings) {
+      const [fx, fy] = W2S(v, fw.x, fw.y);
+      const r = 7 * ts;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy - r);
+      ctx.lineTo(fx + r, fy);
+      ctx.lineTo(fx, fy + r);
+      ctx.lineTo(fx - r, fy);
+      ctx.closePath();
+      ctx.fillStyle = '#e03131';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.3 * ts;
+      ctx.stroke();
+      label(ctx, `${fw.slopePct}% → house`, fx, fy - 14 * ts, style, { size: 8.5, bold: true, color: '#fff', bg: 'rgba(224,49,49,0.92)' });
+    }
+    ctx.restore();
+  }
+
+  if (sunMap && sunMap.conflicts.length) {
+    ctx.save();
+    for (const cf of sunMap.conflicts) {
+      const [cx, cy] = W2S(v, cf.x, cf.y);
+      const bg = cf.reason === 'too-shady' ? '#364fc7' : '#d9480f';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8 * ts, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5 * ts;
+      ctx.stroke();
+      label(ctx, '!', cx, cy, style, { size: 10, bold: true, color: '#fff' });
+      if (v.zoom >= 14) {
+        label(ctx, `${cf.actualHours.toFixed(1)}h · ${cf.reason === 'too-shady' ? 'Too shady' : 'Too sunny'}`, cx, cy - 15 * ts, style, {
+          size: 8.5,
+          bold: true,
+          color: '#fff',
+          bg,
+        });
+      }
+    }
+    ctx.restore();
+  }
+
   // selection & hover highlight
   if (style.editor) {
     for (const o of sorted) {
@@ -1110,6 +1340,14 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
   switch (o.type) {
     case 'hardscape': {
       const lawn = o.kind === 'lawn';
+      const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
+      const waterColor = o.water?.waterColor ?? (o.kind === 'pond' || o.kind === 'stream' ? '#3a7f7c' : '#3ba8dc');
+      const fillForSurface = () =>
+        isWater
+          ? style.mode === 'bw'
+            ? '#ffffff'
+            : mixHex(waterColor, '#d8f3ff', 0.28)
+          : materialFill(ctx, v, o.surface, style);
       if (o.coping.enabled) {
         // coping band (outer) then surface inside
         const pr = prepared(o);
@@ -1127,19 +1365,27 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
           ctx.beginPath();
           polyTo(ctx, v, e.outer);
           for (const h of e.holes) polyTo(ctx, v, h);
-          ctx.fillStyle = materialFill(ctx, v, o.surface, style);
+          ctx.fillStyle = fillForSurface();
           ctx.fill('evenodd');
           if (style.mode === 'bw') {
             ctx.beginPath();
             polyTo(ctx, v, e.outer);
             for (const h of e.holes) polyTo(ctx, v, h);
-            hatch(ctx, v, bwHatchFor(o.surface.id), o.surface.rot ?? 0);
+            hatch(ctx, v, isWater ? 'deck' : bwHatchFor(o.surface.id), o.surface.rot ?? 0);
           }
           ctx.beginPath();
           polyTo(ctx, v, e.outer);
           for (const h of e.holes) polyTo(ctx, v, h);
-          strokeOutline(ctx, style, 'rgba(60,60,50,0.6)', 0.8);
+          strokeOutline(ctx, style, isWater ? '#1c6ea4' : 'rgba(60,60,50,0.6)', isWater ? 1.1 : 0.8);
         }
+      } else if (isWater) {
+        ctx.beginPath();
+        pathTo(ctx, v, o.points, true);
+        for (const h of o.holes) pathTo(ctx, v, h, true);
+        ctx.fillStyle = fillForSurface();
+        ctx.fill('evenodd');
+        if (style.mode === 'bw') hatch(ctx, v, 'deck', 0);
+        strokeOutline(ctx, style, '#1c6ea4', 1.4);
       } else drawShapeFill(ctx, v, o.points, o.holes, o.surface, style, lawn ? 'rgba(40,80,30,0.5)' : '#4a4a42', lawn ? 0.8 : 1.2);
       // score lines
       if (o.scoring.lines.length || o.scoring.grid > 0.3) {
@@ -1476,7 +1722,6 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
       break;
     }
     case 'section': {
-      if (style.stage !== 'construction' && style.editor) break;
       const [x0, y0] = W2S(v, o.a.x, o.a.y),
         [x1, y1] = W2S(v, o.b.x, o.b.y);
       ctx.beginPath();

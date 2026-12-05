@@ -1,12 +1,19 @@
 // Modal dialogs.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { store, useStore, addObjects } from '../app/store';
-import { startNewProject } from '../app/commands';
+import { startNewProject, saveNow, type UnsavedActionKind } from '../app/commands';
 import { Row, Button, LengthInput, Segmented, TextInput, Select, Toggle, Kbd } from './kit';
 import { FT, fmtLen, parseLength, getUnits } from '../lib/units';
 import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
 import { MediaViewer } from '../presentation/MediaViewer';
+import { PropertyCaptureDialog } from '../gis/PropertyCaptureDialog';
+import { ChatGPTDialog } from '../agent/AssistantsMenu';
+import { ProposalDialog } from '../crm/ProposalDialog';
+import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
+import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
+import { listClients } from '../crm/clients';
+import { defaultProjectCrm, type ClientRecord } from '../crm/types';
 import { newPropertyLine } from '../model/defaults';
 import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
@@ -50,6 +57,18 @@ export function Dialogs() {
       return <BackgroundScale onClose={close} data={d.data} />;
     case 'dxf-import':
       return <DxfImport onClose={close} />;
+    case 'property-capture':
+      return <PropertyCaptureDialog onClose={close} />;
+    case 'chatgpt':
+      return <ChatGPTDialog onClose={close} />;
+    case 'proposal':
+      return <ProposalDialog onClose={close} />;
+    case 'auto-populate':
+      return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'space-along-path':
+      return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'unsaved-changes':
+      return <UnsavedChangesDialog onClose={close} data={d.data} />;
   }
   return null;
 }
@@ -60,6 +79,22 @@ function NewProject({ onClose }: { onClose: () => void }) {
   const [w, setW] = useState(80 * FT);
   const [dpt, setD] = useState(120 * FT);
   const [address, setAddress] = useState('');
+  const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [clientId, setClientId] = useState('');
+
+  useEffect(() => {
+    void listClients().then(setClients);
+  }, []);
+
+  const pickClient = (id: string) => {
+    setClientId(id);
+    const cli = clients.find((c) => c.id === id);
+    if (cli) {
+      if (name === 'New Backyard') setName(`${cli.name} Backyard`);
+      if (cli.address && !address) setAddress(cli.address);
+    }
+  };
+
   return (
     <Modal
       title="New project"
@@ -70,9 +105,28 @@ function NewProject({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             onClick={() => {
+              const cli = clients.find((c) => c.id === clientId);
               startNewProject(name, w / FT, dpt / FT, units);
-              store.update((p) => void (p.info.address = address), { history: false });
-              store.set({ dialog: address ? { kind: 'gis', data: { address } } : null });
+              store.update(
+                (p) => {
+                  p.info.address = address || cli?.address || '';
+                  if (cli) {
+                    p.info.client = cli.name;
+                    p.info.clientPhone = cli.phone;
+                    p.info.clientEmail = cli.email;
+                    p.crm = {
+                      ...defaultProjectCrm(p.id),
+                      ...(p.crm ?? {}),
+                      clientId: cli.id,
+                      leadSource: cli.leadSource,
+                      budgetRange: cli.budgetRange,
+                    };
+                  }
+                },
+                { history: false },
+              );
+              const finalAddr = address || cli?.address || '';
+              store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
             }}
           >
             Create
@@ -80,6 +134,15 @@ function NewProject({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      {clients.length > 0 && (
+        <Row label="Client (optional)">
+          <Select
+            value={clientId}
+            onChange={pickClient}
+            options={[{ value: '', label: 'None / enter later' }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
+          />
+        </Row>
+      )}
       <Row label="Project name">
         <TextInput value={name} onChange={setName} />
       </Row>
@@ -179,6 +242,8 @@ function Config({ onClose }: { onClose: () => void }) {
 function Help({ onClose }: { onClose: () => void }) {
   const rows: [string, string][] = [
     ['Tab', 'Switch 2D / 3D'],
+    ['C / Shift+C', 'Cycle overlapping layers in 2D'],
+    ['Alt + Click', 'Cycle layer under cursor immediately'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+S', 'Save'],
     ['Ctrl+C / V / D', 'Copy / paste / duplicate'],
@@ -380,6 +445,71 @@ function DxfImport({ onClose }: { onClose: () => void }) {
         <Segmented value={as} onChange={setAs} options={[{ value: 'markup', label: 'Linework (traceable)' }, { value: 'hardscape', label: 'Closed shapes → hardscape' }]} />
       </Row>
       <div className="tip">DWG files must be saved as DXF first (AutoCAD: Save As → DXF).</div>
+    </Modal>
+  );
+}
+
+function UnsavedChangesDialog({
+  onClose,
+  data,
+}: {
+  onClose: () => void;
+  data?: { action?: UnsavedActionKind; proceed?: () => void | Promise<void> };
+}) {
+  const name = useStore((s) => s.project.name) || 'Untitled';
+  const [saving, setSaving] = useState(false);
+  const action = data?.action ?? 'close-app';
+  const verb =
+    action === 'close-app'
+      ? 'closing Groundwork'
+      : action === 'go-home'
+        ? 'returning to Home'
+        : action === 'new-project'
+          ? 'starting a new project'
+          : 'opening another project';
+  const saveLabel = action === 'close-app' ? 'Save & Close' : 'Save & Continue';
+  const discardLabel = action === 'close-app' ? "Don't Save & Close" : "Don't Save";
+
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    const ok = await saveNow();
+    setSaving(false);
+    if (!ok) return;
+    onClose();
+    await data?.proceed?.();
+  };
+
+  const handleDiscard = async () => {
+    if (saving) return;
+    store.set({ dirty: false });
+    onClose();
+    await data?.proceed?.();
+  };
+
+  return (
+    <Modal
+      title="Unsaved changes"
+      onClose={onClose}
+      foot={
+        <>
+          <Button variant="danger" disabled={saving} onClick={handleDiscard}>
+            {discardLabel}
+          </Button>
+          <span className="grow" />
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={saving} onClick={handleSave}>
+            {saving ? 'Saving…' : saveLabel}
+          </Button>
+        </>
+      }
+    >
+      <p style={{ margin: '2px 0 6px', fontSize: 13.5, lineHeight: 1.5 }}>
+        Do you want to save your changes to <strong>{name}</strong> before {verb}?
+      </p>
+      <div className="tip">If you choose Don&apos;t Save, any changes made since your last save will be lost.</div>
     </Modal>
   );
 }

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../lib/random';
 import { ValueNoise2D, Worley2D } from '../../lib/noise';
+import { effectUniforms } from '../../three/effects';
 import type { BarkKind, FlowerKind, LeafKind, ShellKind } from './traits';
 
 const SIZE = 512;
@@ -879,8 +880,9 @@ function atlasTexture(layout: Layout, seed: string, draw: (ctx: Ctx2D, cell: num
 
 // ---------------------------------------------------------------- per-pixel textures
 
-function barkData(kind: BarkKind): Uint8Array {
-  const N = 128;
+function barkData(kind: BarkKind): { color: Uint8Array; normal: Uint8Array; size: number } {
+  const N = 256;
+  const height = new Float32Array(N * N);
   const out = new Uint8Array(N * N * 4);
   const vn = new ValueNoise2D(77);
   const wn = new Worley2D(6, 5);
@@ -892,7 +894,7 @@ function barkData(kind: BarkKind): Uint8Array {
         case 'rough': {
           const n = vn.fbm(u * 8, v * 2, 4, 8);
           const ridge = 1 - Math.abs(n - 0.5) * 2;
-          val = 0.5 + 0.5 * Math.pow(ridge, 0.6) - 0.12 * vn.noise(u * 16, v * 16, 16);
+          val = 0.48 + 0.52 * Math.pow(ridge, 0.6) - 0.14 * vn.noise(u * 18, v * 16, 18);
           break;
         }
         case 'smooth':
@@ -924,12 +926,33 @@ function barkData(kind: BarkKind): Uint8Array {
           val = 0.5 + 0.45 * vn.fbm(u * 24, v * 4, 3, 24) * (0.8 + 0.2 * vn.noise(u * 50, v * 50, 50));
           break;
       }
+      height[y * N + x] = val;
       const c = Math.max(0, Math.min(255, Math.round(val * 255)));
       const k = (y * N + x) * 4;
       out[k] = out[k + 1] = out[k + 2] = c;
       out[k + 3] = 255;
     }
-  return out;
+
+  // Derive tactile bark normal map from height field
+  const norm = new Uint8Array(N * N * 4);
+  const str = kind === 'smooth' || kind === 'birch' ? 1.4 : 3.2;
+  for (let y = 0; y < N; y++) {
+    const ym = (y - 1 + N) % N;
+    const yp = (y + 1) % N;
+    for (let x = 0; x < N; x++) {
+      const xm = (x - 1 + N) % N;
+      const xp = (x + 1) % N;
+      const dx = (height[y * N + xp] - height[y * N + xm]) * str;
+      const dy = (height[yp * N + x] - height[ym * N + x]) * str;
+      const len = Math.hypot(dx, dy, 1);
+      const k = (y * N + x) * 4;
+      norm[k] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      norm[k + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+      norm[k + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
+      norm[k + 3] = 255;
+    }
+  }
+  return { color: out, normal: norm, size: N };
 }
 
 function shellData(kind: ShellKind): Uint8Array {
@@ -986,20 +1009,93 @@ export function flowerTexture(kind: FlowerKind): THREE.Texture {
   );
 }
 
+const barkCache = new Map<BarkKind, { map: THREE.DataTexture; normal: THREE.DataTexture }>();
+function barkTextures(kind: BarkKind): { map: THREE.DataTexture; normal: THREE.DataTexture } {
+  let hit = barkCache.get(kind);
+  if (!hit) {
+    const b = barkData(kind);
+    const map = toTexture(b.color, b.size, b.size, { alpha: false, repeat: true });
+    map.name = 'plant-bark-' + kind;
+    const normal = new THREE.DataTexture(b.normal, b.size, b.size, THREE.RGBAFormat);
+    normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
+    normal.colorSpace = THREE.NoColorSpace;
+    normal.generateMipmaps = true;
+    normal.minFilter = THREE.LinearMipmapLinearFilter;
+    normal.magFilter = THREE.LinearFilter;
+    normal.anisotropy = 4;
+    normal.needsUpdate = true;
+    normal.name = 'plant-bark-norm-' + kind;
+    hit = { map, normal };
+    barkCache.set(kind, hit);
+  }
+  return hit;
+}
+
 export function barkTexture(kind: BarkKind): THREE.Texture {
-  return cachedTex('bark:' + kind, () => toTexture(barkData(kind), 128, 128, { alpha: false, repeat: true }));
+  return barkTextures(kind).map;
 }
 
 export function shellTexture(kind: ShellKind): THREE.Texture {
   return cachedTex('shell:' + kind, () => toTexture(shellData(kind), 256, 256, { alpha: false, repeat: true }));
 }
 
-/** Removes the back-face normal flip so leaf cards keep their outward (canopy) normals on both sides. */
-function patchFoliageNormals(shader: { fragmentShader: string }) {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <normal_fragment_begin>',
-    THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''),
-  );
+/**
+ * Enhances foliage materials with:
+ * 1) Outward canopy normals on both sides (no harsh dark backfaces)
+ * 2) Subtle organic wind sway anchored at ground/trunk
+ * 3) Sun-backlit subsurface translucency so leaves glow warmly in sunlight
+ */
+function patchFoliageShader(shader: THREE.WebGLProgramParametersWithUniforms) {
+  shader.uniforms.uLeafTime = effectUniforms.time;
+  shader.uniforms.uLeafSunDir = effectUniforms.sunDir;
+  shader.uniforms.uLeafSunCol = effectUniforms.sunColor;
+  shader.uniforms.uLeafNight = effectUniforms.night;
+
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      uniform float uLeafTime;
+      varying vec3 vLeafWorld;`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vec4 lWp = modelMatrix * vec4(transformed, 1.0);
+      float swayMask = smoothstep(0.18, 2.4, transformed.y) * (0.35 + 0.65 * clamp(length(transformed.xz) * 0.6, 0.0, 1.2));
+      float phase = modelMatrix[3].x * 0.73 + modelMatrix[3].z * 0.51;
+      float w1 = sin(uLeafTime * 1.45 + phase + lWp.x * 0.45 + lWp.z * 0.32);
+      float w2 = sin(uLeafTime * 2.9 + phase * 1.7 + lWp.y * 1.3) * 0.35;
+      transformed.x += (w1 + w2) * 0.036 * swayMask;
+      transformed.z += (w1 * 0.6 - w2 * 0.5) * 0.028 * swayMask;
+      vLeafWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+    );
+
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      uniform vec3 uLeafSunDir;
+      uniform vec3 uLeafSunCol;
+      uniform float uLeafNight;
+      varying vec3 vLeafWorld;`,
+    )
+    .replace(
+      '#include <normal_fragment_begin>',
+      THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''),
+    )
+    .replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      {
+        // Warm sun-backlit subsurface transmission through thin foliage & flower petals
+        vec3 viewDirW = normalize(cameraPosition - vLeafWorld);
+        float back = pow(clamp(dot(viewDirW, -uLeafSunDir), 0.0, 1.0), 2.8);
+        float sunUp = clamp(uLeafSunDir.y * 2.2, 0.0, 1.0) * (1.0 - uLeafNight);
+        float sss = (0.12 + back * 0.52) * sunUp;
+        reflectedLight.directDiffuse += diffuseColor.rgb * uLeafSunCol * vec3(1.05, 1.15, 0.68) * sss * 0.55;
+      }`,
+    );
 }
 
 /**
@@ -1015,22 +1111,31 @@ export function getPlantMaterial(key: string): THREE.Material {
     m = new THREE.MeshStandardMaterial({
       map: type === 'leaf' ? leafTexture(kind as LeafKind) : flowerTexture(kind as FlowerKind),
       vertexColors: true,
-      alphaTest: 0.5,
+      alphaTest: 0.48,
       transparent: false,
       side: THREE.DoubleSide,
-      roughness: type === 'leaf' ? 0.8 : 0.7,
+      roughness: type === 'leaf' ? 0.64 : 0.58,
       metalness: 0,
+      envMapIntensity: 0.72,
     });
     m.userData.foliageNormals = true;
-    m.onBeforeCompile = patchFoliageNormals;
+    m.onBeforeCompile = patchFoliageShader;
   } else if (type === 'bark') {
-    m = new THREE.MeshStandardMaterial({ map: barkTexture(kind as BarkKind), vertexColors: true, roughness: 0.95, metalness: 0 });
+    const bt = barkTextures(kind as BarkKind);
+    m = new THREE.MeshStandardMaterial({
+      map: bt.map,
+      normalMap: bt.normal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0,
+    });
   } else if (type === 'shell') {
-    m = new THREE.MeshStandardMaterial({ map: shellTexture(kind as ShellKind), vertexColors: true, roughness: 0.9, metalness: 0 });
+    m = new THREE.MeshStandardMaterial({ map: shellTexture(kind as ShellKind), vertexColors: true, roughness: 0.85, metalness: 0 });
   } else {
     m = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.6,
+      roughness: 0.56,
       metalness: 0,
       side: key === 'solid-ds' ? THREE.DoubleSide : THREE.FrontSide,
     });

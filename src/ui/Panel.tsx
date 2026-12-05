@@ -1,245 +1,356 @@
-// Right panel: stage tools plus properties of the selection.
-import React from 'react';
+// Right Mac-style Inspector: Project Settings (Site | Environment | Details), Selection Properties, or Present/Construction/Data panels.
+import React, { useMemo, useState } from 'react';
 import {
-  MousePointer2,
-  Spline,
-  Square,
-  Circle,
-  PenLine,
-  Waves,
-  Scissors,
-  Ruler,
-  DoorOpen,
-  AppWindow,
-  Fence,
-  Footprints,
-  Mountain,
-  ArrowUp,
-  ArrowDown,
-  Brush,
-  Eraser,
+  SlidersHorizontal,
   MapPin,
-  Type,
+  Camera,
   Image as ImageIcon,
-  Lightbulb,
-  Hand,
-  Spline as Curve,
-  Grid3x3,
-  Layers,
-  Crosshair,
+  FileCode,
+  Upload,
+  Compass,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  X,
+  ArrowLeft,
+  Calculator,
+  FileText,
+  Sparkles,
+  Ruler,
+  ShieldAlert,
+  Sun,
+  Droplets,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
-import { store, useStore, type ToolId, type CreateSpec } from '../app/store';
+import { store, useStore, addObjects, select, setStage } from '../app/store';
 import { startDrawing } from '../app/tools';
-import { STAGES } from './Editor';
-import { Section, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx, Empty } from './kit';
+import { Section, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx } from './kit';
 import { Properties } from './Properties';
-import { WALL_PRESETS, applyWallPreset } from '../app/templates';
-import { newHouse, newLabel } from '../model/defaults';
-import { rectPath } from '../geom/path';
-import { FT, IN, fmtLen } from '../lib/units';
+import { TYPE_LABELS } from '../model/defaults';
+import { IN, fmtLen, fmtArea } from '../lib/units';
+import { computeSiteCompliance } from '../analysis/siteMetrics';
+import { computeSunMap, computeDrainage } from '../analysis/siteAnalysis';
+import { DEFAULT_SETBACKS } from '../crm/types';
 import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
+import { ProjectCrmSection } from '../crm/ProjectCrmSection';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
-import { uid } from '../lib/random';
+import { parseSurveyPoints } from '../gis/survey';
 import { fmtTime } from './Editor';
 import type { Surroundings } from '../model/types';
 
 export function Panel() {
   const stage = useStore((s) => s.stage);
   const selCount = useStore((s) => s.selection.length);
-  const meta = STAGES.find((s) => s.id === stage)!;
-  const wide = stage === 'data' || stage === 'construction' || stage === 'presentation';
-  return (
-    <div>
-      <div className="panel-title">
-        {meta.icon}
-        {meta.label}
-      </div>
-      {stage === 'data' ? (
-        <DataPanel />
-      ) : stage === 'construction' ? (
-        <ConstructionPanel />
-      ) : stage === 'presentation' ? (
-        <PresentationPanel />
-      ) : (
-        <StageTools />
-      )}
-      {selCount > 0 && !wide && <Properties />}
-      {selCount > 0 && wide && stage === 'construction' && <Properties />}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ shared tool buttons
-function ToolBtn(p: { tool: ToolId; create?: CreateSpec | null; icon: React.ReactNode; label: string; opts?: Record<string, any> }) {
   const tool = useStore((s) => s.tool);
-  const create = useStore((s) => s.create);
-  const active = tool === p.tool && (p.create === undefined || (create?.type === p.create?.type && create?.kind === p.create?.kind));
-  return (
-    <button
-      className={cx('tool-btn', active && 'active')}
-      onClick={() => {
-        startDrawing(p.tool, p.create === undefined ? store.get().create : p.create);
-        if (p.opts) store.set((s) => ({ toolOpts: { ...s.toolOpts, ...p.opts } }));
-      }}
-    >
-      {p.icon}
-      {p.label}
-    </button>
-  );
-}
+  const [tab, setTab] = useState<'site' | 'env' | 'details'>('site');
 
-function DrawTools(p: { create: CreateSpec; open?: boolean; extra?: React.ReactNode }) {
-  const S = 18;
-  return (
-    <div className="tool-grid cols-4">
-      <ToolBtn tool="select" create={null} icon={<MousePointer2 size={S} />} label="Select" />
-      {!p.open && <ToolBtn tool="rect" create={p.create} icon={<Square size={S} />} label="Rectangle" />}
-      <ToolBtn tool="line" create={p.create} icon={<PenLine size={S} />} label="Line" />
-      <ToolBtn tool="arc" create={p.create} icon={<Spline size={S} />} label="Arc" />
-      {!p.open && <ToolBtn tool="circle" create={p.create} icon={<Circle size={S} />} label="Circle" />}
-      <ToolBtn tool="curve" create={p.create} icon={<Waves size={S} />} label="Curve" />
-      <ToolBtn tool="freehand" create={p.create} icon={<Hand size={S} />} label="Freehand" />
-      {p.extra}
-    </div>
-  );
-}
-
-function Opt<K extends string>(p: { k: K; label: string; children: (v: any, set: (v: any) => void) => React.ReactNode; def?: any }) {
-  const v = useStore((s) => s.toolOpts[p.k] ?? p.def);
-  const set = (nv: any) => store.set((s) => ({ toolOpts: { ...s.toolOpts, [p.k]: nv } }));
-  return <Row label={p.label}>{p.children(v, set)}</Row>;
-}
-
-function Tip(p: { children: React.ReactNode }) {
-  const show = useStore((s) => s.config.showTips);
-  return show ? <div className="tip">{p.children}</div> : null;
-}
-
-function StageTools() {
-  const stage = useStore((s) => s.stage);
-  switch (stage) {
-    case 'project':
-      return <ProjectTools />;
-    case 'house':
-      return <HouseTools />;
-    case 'walls':
-      return <WallTools />;
-    case 'terrain':
-      return <TerrainTools />;
-    case 'hardscape':
-      return <HardscapeTools />;
-    case 'planters':
-      return <PlanterTools />;
-    case 'custom':
-      return <CustomTools />;
-    case 'plants':
-      return <PlantTools />;
-    case 'items':
-      return <ItemTools />;
-    case 'materials':
-      return <MaterialTools />;
-    case 'lighting':
-      return <LightingTools />;
+  // Specialized right-drawer modes toggled from the top-right toolbar
+  if (stage === 'presentation') {
+    return (
+      <>
+        <div className="panel-title">
+          <Sparkles size={15} />
+          <span className="grow">Present &amp; Render</span>
+          <button className="icon-btn" title="Back to Inspector" onClick={() => setStage('project')}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="panel-scroll">
+          <PresentationPanel />
+        </div>
+      </>
+    );
   }
-  return null;
-}
 
-// ------------------------------------------------------------------ Property / project
-function ProjectTools() {
-  const p = useStore((s) => s.project);
-  const bg = p.background;
-  const up = (fn: (d: typeof p) => void) => store.update(fn as any);
+  if (stage === 'construction') {
+    return (
+      <>
+        <div className="panel-title">
+          <FileText size={15} />
+          <span className="grow">Construction &amp; Sheets</span>
+          <button className="icon-btn" title="Back to Inspector" onClick={() => setStage('project')}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="panel-scroll">
+          <ConstructionPanel />
+          {selCount > 0 && <Properties />}
+        </div>
+      </>
+    );
+  }
+
+  if (stage === 'data') {
+    return (
+      <>
+        <div className="panel-title">
+          <Calculator size={15} />
+          <span className="grow">Smart Data &amp; Estimates</span>
+          <button className="icon-btn" title="Back to Inspector" onClick={() => setStage('project')}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="panel-scroll">
+          <DataPanel />
+        </div>
+      </>
+    );
+  }
+
+  const isTerrainTool =
+    tool === 'terrain-raise' ||
+    tool === 'terrain-lower' ||
+    tool === 'terrain-smooth' ||
+    tool === 'terrain-flatten' ||
+    tool === 'terrain-paint' ||
+    tool === 'terrain-point';
+
   return (
     <>
-      <div className="panel-sub">Set up the client, lot size and property line. Load the lot from an address or trace a plot plan.</div>
-      <Section title="Client & project">
-        <Row label="Client">
-          <TextInput value={p.info.client} onChange={(v) => up((d) => void (d.info.client = v))} />
-        </Row>
-        <Row label="Phone">
-          <TextInput value={p.info.clientPhone} onChange={(v) => up((d) => void (d.info.clientPhone = v))} />
-        </Row>
-        <Row label="Email">
-          <TextInput value={p.info.clientEmail} onChange={(v) => up((d) => void (d.info.clientEmail = v))} />
-        </Row>
-        <Row label="Address">
-          <TextInput value={p.info.address} onChange={(v) => up((d) => void (d.info.address = v))} />
-        </Row>
-        <Row label="Designer">
-          <TextInput value={p.info.designer} onChange={(v) => up((d) => void (d.info.designer = v))} />
-        </Row>
-        <Row label="Notes">
-          <TextInput multiline value={p.info.notes} onChange={(v) => up((d) => void (d.info.notes = v))} />
+      {selCount > 0 ? (
+        <>
+          <div className="panel-title">
+            <button
+              className="icon-btn"
+              title="Back to Project Settings"
+              onClick={() => store.set({ selection: [], sub: null })}
+            >
+              <ArrowLeft size={15} />
+            </button>
+            <span className="grow">Inspector ({selCount} selected)</span>
+          </div>
+          <div className="panel-scroll">
+            {isTerrainTool && <ActiveToolOptions tool={tool} />}
+            {tool === 'opening' && <OpeningToolOptions />}
+            <Properties />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="panel-title">
+            <SlidersHorizontal size={15} />
+            <span className="grow">Project Settings</span>
+          </div>
+          <div className="inspector-tabs">
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'site', label: 'Site' },
+                { value: 'env', label: 'Environment' },
+                { value: 'details', label: 'Details' },
+              ]}
+            />
+          </div>
+          <div className="panel-scroll">
+            {isTerrainTool && <ActiveToolOptions tool={tool} />}
+            {tool === 'opening' && <OpeningToolOptions />}
+            {tab === 'site' && <SiteTab />}
+            {tab === 'env' && <EnvironmentTab />}
+            {tab === 'details' && <DetailsTab />}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ Contextual active-tool options
+function ActiveToolOptions({ tool }: { tool: string }) {
+  const radius = useStore((s) => s.toolOpts.brushRadius ?? 2);
+  const strength = useStore((s) => s.toolOpts.brushStrength ?? 0.5);
+  const paintMat = useStore((s) => s.toolOpts.paintMaterial ?? 'mulch-brown');
+  const paintErase = useStore((s) => !!s.toolOpts.paintErase);
+  const elev = useStore((s) => s.toolOpts.elevation ?? 1);
+  const setOpt = (patch: Record<string, any>) => store.set((s) => ({ toolOpts: { ...s.toolOpts, ...patch } }));
+
+  if (tool === 'terrain-point') {
+    return (
+      <Section title="Elevation point">
+        <Row label="New elevation">
+          <LengthInput value={elev} onChange={(v) => setOpt({ elevation: v })} />
         </Row>
       </Section>
-      <Section title="Lot & site">
+    );
+  }
+  return (
+    <Section title="Terrain brush">
+      <Row label="Brush size">
+        <Slider value={radius} min={0.3} max={10} step={0.1} onChange={(v) => setOpt({ brushRadius: v })} format={(x) => fmtLen(x, { short: true })} />
+      </Row>
+      <Row label="Strength">
+        <Slider value={strength} min={0.05} max={1} onChange={(v) => setOpt({ brushStrength: v })} />
+      </Row>
+      {tool === 'terrain-paint' && (
+        <>
+          <Row label="Mode">
+            <Segmented
+              value={paintErase ? 'erase' : 'paint'}
+              onChange={(v) => setOpt({ paintErase: v === 'erase' })}
+              options={[
+                { value: 'paint', label: 'Paint' },
+                { value: 'erase', label: 'Erase' },
+              ]}
+            />
+          </Row>
+          {!paintErase && (
+            <Row label="Cover">
+              <MaterialField value={{ id: paintMat }} showAdjust={false} categories={['grass', 'mulch', 'gravel', 'soil', 'sand', 'natural-stone']} onChange={(m) => setOpt({ paintMaterial: m.id })} />
+            </Row>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function OpeningToolOptions() {
+  const kind = useStore((s) => s.toolOpts.openingKind ?? 'window');
+  return (
+    <Section title="Door / window placement">
+      <Row label="Type">
+        <Select
+          value={kind}
+          onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, openingKind: v } }))}
+          options={[
+            { value: 'window', label: 'Window' },
+            { value: 'picture', label: 'Picture window' },
+            { value: 'door', label: 'Entry door' },
+            { value: 'french', label: 'French doors' },
+            { value: 'slider', label: 'Sliding glass door' },
+            { value: 'garage', label: 'Garage door' },
+            { value: 'opening', label: 'Open archway' },
+          ]}
+        />
+      </Row>
+      <div className="tip">Click any exterior house wall in 2D or 3D to place this opening.</div>
+    </Section>
+  );
+}
+
+// ------------------------------------------------------------------ Site Tab (Matches Mac Screenshot)
+function SiteTab() {
+  const p = useStore((s) => s.project);
+  const bg = p.background;
+  const t = p.terrain;
+  const up = (fn: (d: typeof p) => void) => store.update(fn as any);
+
+  return (
+    <>
+      <Section title="Dimensions">
         <Row label="Units">
-          <Segmented
+          <Select
             value={p.units}
             onChange={(v) => {
-              up((d) => void (d.units = v));
-              store.set((s) => ({ config: { ...s.config, units: v } }));
+              const u = v as 'imperial' | 'metric';
+              up((d) => void (d.units = u));
+              store.set((s) => ({ config: { ...s.config, units: u } }));
             }}
             options={[
-              { value: 'imperial', label: 'Feet' },
+              { value: 'imperial', label: 'Feet & inches' },
               { value: 'metric', label: 'Meters' },
             ]}
           />
         </Row>
-        <Row label="Site width">
+        <Row label="Width">
           <LengthInput value={p.site.width} min={3} max={777} onChange={(v) => up((d) => void ((d.site.x = -v / 2), (d.site.width = v)))} />
         </Row>
-        <Row label="Site depth">
+        <Row label="Depth">
           <LengthInput value={p.site.depth} min={3} max={777} onChange={(v) => up((d) => void ((d.site.y = -v / 2), (d.site.depth = v)))} />
         </Row>
         <Row label="North">
           <NumberInput value={p.site.north} step={5} suffix="°" onChange={(v) => up((d) => void (d.site.north = v))} />
         </Row>
-        <Row label="USDA zone">
-          <Select value={String(p.site.zone ?? '')} onChange={(v) => up((d) => void (d.site.zone = v ? Number(v) : null))} options={[{ value: '', label: 'Not set' }, ...Array.from({ length: 13 }, (_, i) => ({ value: String(i + 1), label: `Zone ${i + 1}` }))]} />
+        <Row label="USDA Zone">
+          <Select
+            value={String(p.site.zone ?? '')}
+            onChange={(v) => up((d) => void (d.site.zone = v ? Number(v) : null))}
+            options={[{ value: '', label: 'Not set' }, ...Array.from({ length: 13 }, (_, i) => ({ value: String(i + 1), label: `Zone ${i + 1}` }))]}
+          />
         </Row>
-        <Button onClick={() => store.set({ dialog: { kind: 'gis' } })} icon={<MapPin size={14} />}>
-          Load lot from address (GIS)
-        </Button>
+        <Row label="Plan Style">
+          <Segmented
+            value={p.planAppearance?.style ?? 'standard'}
+            onChange={(v) => up((d) => void (d.planAppearance = { ...(d.planAppearance ?? { style: 'standard' }), style: v as 'standard' | 'cad' | 'color-wash' }))}
+            options={[
+              { value: 'standard', label: 'Standard' },
+              { value: 'cad', label: 'CAD' },
+              { value: 'color-wash', label: 'Wash' },
+            ]}
+          />
+        </Row>
       </Section>
-      <Section title="Property line">
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="line" create={{ type: 'propertyLine', closed: true }} icon={<PenLine size={18} />} label="Draw" />
-          <ToolBtn tool="rect" create={{ type: 'propertyLine', closed: true }} icon={<Square size={18} />} label="Rectangle" />
-        </div>
-        <Button small onClick={() => store.set({ dialog: { kind: 'bearings' } })}>
-          Enter bearings & distances
+
+      <Section title="Site Source">
+        <Button className="btn-block" icon={<MapPin size={14} />} onClick={() => store.set({ dialog: { kind: 'gis' } })}>
+          Load Lot from Address…
         </Button>
-        <Tip>Bearings and distances are labeled on each side. Set a setback on the property line to show the buildable area.</Tip>
-      </Section>
-      <Section title="Background / plot plan">
-        <div className="btn-row">
-          <Button
-            small
-            icon={<ImageIcon size={14} />}
-            onClick={async () => {
-              const f = await pickFile('image/*');
-              if (!f) return;
-              const url = await readFileAsDataURL(f);
-              const img = new Image();
-              img.onload = () => {
-                const scale = p.site.width / img.width;
-                up((d) => void (d.background = { image: url, x: p.site.x, y: p.site.y + p.site.depth / 2 + (img.height * scale) / 2, scale, rotation: 0, opacity: 0.8, visible: true, show3d: false, locked: true, source: f.name }));
-                store.toast('Image imported. Use "Scale from two points" to set its true size.');
-              };
-              img.src = url;
-            }}
-          >
-            Import image
-          </Button>
-          <Button small onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
-            Import DXF
-          </Button>
-        </div>
+        <Button className="btn-block" icon={<Camera size={14} />} onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+          Capture Property from Address…
+        </Button>
+        <Button
+          className="btn-block"
+          icon={<ImageIcon size={14} />}
+          onClick={async () => {
+            const f = await pickFile('image/*');
+            if (!f) return;
+            const url = await readFileAsDataURL(f);
+            const img = new Image();
+            img.onload = () => {
+              const scale = p.site.width / img.width;
+              up(
+                (d) =>
+                  void (d.background = {
+                    image: url,
+                    x: p.site.x,
+                    y: p.site.y + p.site.depth / 2 + (img.height * scale) / 2,
+                    scale,
+                    rotation: 0,
+                    opacity: 0.8,
+                    visible: true,
+                    show3d: false,
+                    locked: true,
+                    source: f.name,
+                  }),
+              );
+              store.toast('Plot plan imported. Use "Scale from 2 points" to match true dimensions.');
+            };
+            img.src = url;
+          }}
+        >
+          Import Plot Plan…
+        </Button>
+        <Button className="btn-block" icon={<FileCode size={14} />} onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
+          Import DXF…
+        </Button>
+        <Button
+          className="btn-block"
+          icon={<Upload size={14} />}
+          onClick={async () => {
+            const f = await pickFile('.csv,.tsv,.txt,text/csv,text/tab-separated-values');
+            if (!f) return;
+            const res = parseSurveyPoints(await f.text(), store.get().project.units);
+            if (!res.points.length) {
+              store.toast('No valid (x, y, elevation) rows found in survey file.', 'error');
+              return;
+            }
+            addObjects(res.points);
+            store.toast(`Imported ${res.points.length} survey elevation points${res.skipped ? ` (${res.skipped} skipped)` : ''}`, 'success');
+          }}
+        >
+          Import Survey CSV / TSV…
+        </Button>
+        <Button className="btn-block" icon={<Compass size={14} />} onClick={() => store.set({ dialog: { kind: 'bearings' } })}>
+          Property Line Bearings…
+        </Button>
+
         {bg && (
-          <>
+          <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-2)' }}>Overlay: {bg.source ?? 'Plot plan'}</div>
             <Row label="Visible">
               <Toggle value={bg.visible} onChange={(v) => up((d) => void (d.background!.visible = v))} />
             </Row>
@@ -252,167 +363,43 @@ function ProjectTools() {
             <Row label="Rotation">
               <NumberInput value={bg.rotation} step={1} suffix="°" onChange={(v) => up((d) => void (d.background!.rotation = v))} />
             </Row>
-            <Row label="Position X">
-              <LengthInput value={bg.x} onChange={(v) => up((d) => void (d.background!.x = v))} />
-            </Row>
-            <Row label="Position Y">
-              <LengthInput value={bg.y} onChange={(v) => up((d) => void (d.background!.y = v))} />
-            </Row>
             <div className="btn-row">
-              <ToolBtn tool="background-scale" create={null} icon={<Ruler size={18} />} label="Scale from 2 points" />
+              <Button small icon={<Ruler size={13} />} onClick={() => startDrawing('background-scale', null)}>
+                Scale 2 pts
+              </Button>
               <Button small variant="danger" onClick={() => up((d) => void (d.background = null))}>
                 Remove
               </Button>
             </div>
-          </>
+          </div>
         )}
       </Section>
-      <Section title="Labels & guides" defaultOpen={false}>
-        <div className="tool-grid cols-4">
-          <button
-            className="tool-btn"
-            onClick={() => {
-              const c = { x: p.site.x + p.site.width / 2, y: p.site.y + p.site.depth / 2 };
-              store.update((d) => void d.objects.push(newLabel(c.x, c.y, 'Label')));
-            }}
-          >
-            <Type size={18} />
-            Label
-          </button>
-          <ToolBtn tool="guide" create={null} icon={<Crosshair size={18} />} label="Guide" />
-          <ToolBtn tool="measure" create={null} icon={<Ruler size={18} />} label="Measure" />
-        </div>
-      </Section>
-    </>
-  );
-}
 
-// ------------------------------------------------------------------ House
-function HouseTools() {
-  const kind = useStore((s) => s.toolOpts.openingKind ?? 'window');
-  return (
-    <>
-      <div className="panel-sub">Trace the client's house. Each house shape gets walls, a roof, and the doors and windows you add.</div>
-      <Section title="Draw house">
-        <DrawTools create={{ type: 'house', closed: true }} />
-        <Button
-          small
-          onClick={() => {
-            const s = store.get().project.site;
-            const w = 50 * FT,
-              d = 32 * FT;
-            const x0 = s.x + s.width / 2 - w / 2,
-              y0 = s.y + s.depth - d - 25 * FT;
-            const h = newHouse(rectPath(x0, y0, x0 + w, y0 + d));
-            store.update((p) => void p.objects.push(h));
-            store.set({ selection: [h.id] });
-          }}
-        >
-          Quick start: 50' × 32' house
-        </Button>
-        <Tip>Draw the outside face of the walls. Draw extra house shapes for wings with different heights or roof lines.</Tip>
-      </Section>
-      <Section title="Doors & windows">
-        <Row label="Type">
-          <Select
-            value={kind}
-            onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, openingKind: v } }))}
-            options={[
-              { value: 'window', label: 'Window' },
-              { value: 'picture', label: 'Picture window' },
-              { value: 'door', label: 'Entry door' },
-              { value: 'french', label: 'French doors' },
-              { value: 'slider', label: 'Sliding glass door' },
-              { value: 'garage', label: 'Garage door' },
-              { value: 'opening', label: 'Open archway' },
-            ]}
-          />
+      <Section title="Terrain">
+        <Row label="Ground">
+          <MaterialField value={t.material} categories={['grass', 'soil', 'sand', 'gravel', 'mulch']} onChange={(m) => up((d) => void (d.terrain.material = m))} showAdjust={false} />
         </Row>
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="opening" create={null} icon={kind === 'window' || kind === 'picture' ? <AppWindow size={18} /> : <DoorOpen size={18} />} label="Place on wall" />
-        </div>
-      </Section>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ Walls
-function WallTools() {
-  const kind = useStore((s) => s.toolOpts.wallKind ?? 'wall');
-  const create: CreateSpec = { type: 'wall', kind, closed: false };
-  const sel = useStore((s) => (s.selection.length === 1 ? s.project.objects.find((o) => o.id === s.selection[0]) : undefined));
-  return (
-    <>
-      <div className="panel-sub">Every line or arc you draw becomes a wall, fence, railing or hedge that steps with the terrain.</div>
-      <Section title="Type">
-        <Segmented
-          value={kind}
-          onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, wallKind: v }, create: { type: 'wall', kind: v, closed: false } }))}
-          options={[
-            { value: 'wall', label: 'Wall' },
-            { value: 'retaining', label: 'Retaining' },
-            { value: 'fence', label: 'Fence' },
-            { value: 'railing', label: 'Railing' },
-            { value: 'hedge', label: 'Hedge' },
-          ]}
-        />
-        <DrawTools create={create} open extra={<ToolBtn tool="gate" create={null} icon={<Fence size={18} />} label="Gate" />} />
-      </Section>
-      <Section title="Presets">
-        <div className="panel-sub" style={{ padding: 0 }}>
-          {sel?.type === 'wall' ? 'Click a preset to apply it to the selected wall.' : 'Select a wall, then click a preset. Presets set the style for the selected wall.'}
-        </div>
-        {WALL_PRESETS.map((pr) => (
-          <div
-            key={pr.id}
-            className="list-item"
-            onClick={() => {
-              if (sel?.type === 'wall') applyWallPreset(sel.id, pr);
-              else {
-                store.set((s) => ({ toolOpts: { ...s.toolOpts, wallKind: pr.kind, defaults: { ...(s.toolOpts.defaults ?? {}), ['wall:' + pr.kind]: pr.patch } } }));
-                startDrawing('line', { type: 'wall', kind: pr.kind, closed: false });
-              }
-            }}
-          >
-            <Fence size={14} />
-            {pr.name}
-          </div>
-        ))}
-      </Section>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ Terrain
-function TerrainTools() {
-  const t = useStore((s) => s.project.terrain);
-  const tool = useStore((s) => s.tool);
-  const up = (fn: (d: any) => void) => store.update(fn);
-  return (
-    <>
-      <div className="panel-sub">Shape the ground: a single overall slope, elevation points and contour lines in 2D, or sculpt and paint directly in 3D.</div>
-      <Section title="Single slope">
-        <Row label="Enabled">
+        <Row label="Overall slope">
           <Toggle value={t.slope.enabled} onChange={(v) => up((d) => void (d.terrain.slope.enabled = v))} />
         </Row>
         {t.slope.enabled && (
           <>
-            <Row label="Downhill toward">
+            <Row label="Downhill">
               <Select
                 value={String(t.slope.angle)}
                 onChange={(v) => up((d) => void (d.terrain.slope.angle = Number(v)))}
                 options={[
-                  { value: '90', label: 'Front (south) is low' },
-                  { value: '270', label: 'Back (north) is low' },
-                  { value: '0', label: 'Left (west) is low' },
-                  { value: '180', label: 'Right (east) is low' },
+                  { value: '90', label: 'Front (south) low' },
+                  { value: '270', label: 'Back (north) low' },
+                  { value: '0', label: 'Left (west) low' },
+                  { value: '180', label: 'Right (east) low' },
                   { value: '45', label: 'Front-left low' },
                   { value: '135', label: 'Front-right low' },
                 ]}
               />
             </Row>
             {t.slope.points.map((pt, i) => (
-              <Row key={i} label={i === 0 ? 'Low side height' : i === t.slope.points.length - 1 ? 'High side height' : `Point ${i + 1}`}>
+              <Row key={i} label={i === 0 ? 'Low side' : i === t.slope.points.length - 1 ? 'High side' : `Point ${i + 1}`}>
                 <LengthInput value={pt.h} onChange={(v) => up((d) => void (d.terrain.slope.points[i].h = v))} />
               </Row>
             ))}
@@ -421,52 +408,6 @@ function TerrainTools() {
             </Row>
           </>
         )}
-      </Section>
-      <Section title="Elevation points & terrain lines">
-        <Opt k="elevation" label="New elevation" def={1}>
-          {(v, set) => <LengthInput value={v} onChange={set} />}
-        </Opt>
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="select" create={null} icon={<MousePointer2 size={18} />} label="Select" />
-          <ToolBtn tool="terrain-point" create={null} icon={<MapPin size={18} />} label="Point" />
-          <ToolBtn tool="line" create={{ type: 'terrainLine', closed: false }} icon={<Curve size={18} />} label="Terrain line" />
-          <ToolBtn tool="curve" create={{ type: 'terrainLine', closed: false }} icon={<Waves size={18} />} label="Curved line" />
-        </div>
-        <Tip>Terrain lines work like contour lines: the ground passes through each line at its elevation and blends smoothly between them.</Tip>
-      </Section>
-      <Section title="3D sculpt & paint">
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="terrain-raise" create={null} icon={<ArrowUp size={18} />} label="Raise" />
-          <ToolBtn tool="terrain-lower" create={null} icon={<ArrowDown size={18} />} label="Lower" />
-          <ToolBtn tool="terrain-smooth" create={null} icon={<Waves size={18} />} label="Smooth" />
-          <ToolBtn tool="terrain-flatten" create={null} icon={<Mountain size={18} />} label="Flatten" />
-          <ToolBtn tool="terrain-paint" create={null} icon={<Brush size={18} />} label="Paint" opts={{ paintErase: false }} />
-          <ToolBtn tool="terrain-paint" create={null} icon={<Eraser size={18} />} label="Erase paint" opts={{ paintErase: true }} />
-        </div>
-        <Opt k="brushRadius" label="Brush size" def={2}>
-          {(v, set) => <Slider value={v} min={0.3} max={10} step={0.1} onChange={set} format={(x) => fmtLen(x, { short: true })} />}
-        </Opt>
-        <Opt k="brushStrength" label="Strength" def={0.5}>
-          {(v, set) => <Slider value={v} min={0.05} max={1} onChange={set} />}
-        </Opt>
-        {tool === 'terrain-paint' && (
-          <Opt k="paintMaterial" label="Paint" def="mulch-brown">
-            {(v, set) => <MaterialField value={{ id: v }} showAdjust={false} categories={['grass', 'mulch', 'gravel', 'soil', 'sand', 'natural-stone']} onChange={(m) => set(m.id)} />}
-          </Opt>
-        )}
-        <div className="btn-row">
-          <Button small onClick={() => up((d) => void (d.terrain.sculpt = null))}>
-            Reset sculpting
-          </Button>
-          <Button small onClick={() => up((d) => void (d.terrain.paint = []))}>
-            Clear paint
-          </Button>
-        </div>
-      </Section>
-      <Section title="Ground">
-        <Row label="Base ground">
-          <MaterialField value={t.material} categories={['grass', 'soil', 'sand', 'gravel', 'mulch']} onChange={(m) => up((d) => void (d.terrain.material = m))} showAdjust={false} />
-        </Row>
         <Row label="Mesh detail">
           <Select
             value={String(t.resolution)}
@@ -479,7 +420,18 @@ function TerrainTools() {
           />
         </Row>
         <CutFill />
+        <div className="btn-row">
+          <Button small className="grow" onClick={() => up((d) => void (d.terrain.sculpt = null))}>
+            Clear Sculpting
+          </Button>
+          <Button small className="grow" onClick={() => up((d) => void (d.terrain.paint = []))}>
+            Clear Paint
+          </Button>
+        </div>
       </Section>
+
+      <SiteComplianceSection />
+      <SunDrainageSection />
     </>
   );
 }
@@ -498,205 +450,31 @@ function CutFill() {
   );
 }
 
-// ------------------------------------------------------------------ Hardscape & decks
-function HardscapeTools() {
-  const kind = useStore((s) => s.toolOpts.hardscapeKind ?? 'patio');
-  const create: CreateSpec = kind === 'deck' ? { type: 'deck', closed: true } : kind === 'kitchen-island' ? { type: 'kitchen', closed: false } : { type: 'hardscape', kind, closed: true };
-  return (
-    <>
-      <div className="panel-sub">Draw patios, walkways, driveways, steps, lawn and bed areas, wood decks and outdoor kitchens. Each shape calculates its area as you draw.</div>
-      <Section title="What to draw">
-        <Select
-          value={kind}
-          onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, hardscapeKind: v }, create: null, tool: 'select' }))}
-          options={[
-            { value: 'patio', label: 'Patio (level, with coping)' },
-            { value: 'walkway', label: 'Walkway (follows terrain)' },
-            { value: 'driveway', label: 'Driveway (follows terrain)' },
-            { value: 'step', label: 'Raised step / landing' },
-            { value: 'deck', label: 'Wood deck' },
-            { value: 'kitchen-island', label: 'Outdoor kitchen island' },
-            { value: 'kitchen', label: 'Kitchen base (shape)' },
-            { value: 'lawn', label: 'Lawn area' },
-            { value: 'bed', label: 'Mulch bed' },
-            { value: 'gravel', label: 'Gravel area' },
-            { value: 'other', label: 'Other hardscape' },
-          ]}
-        />
-        <DrawTools create={create} open={kind === 'kitchen-island'} extra={<ToolBtn tool="carve" create={null} icon={<Scissors size={18} />} label="Carve hole" />} />
-      </Section>
-      <Section title="Steps, stairs & details">
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="stairs" create={null} icon={<Footprints size={18} />} label="Steps" />
-          <ToolBtn tool="deck-stair" create={null} icon={<Layers size={18} />} label="Deck stairs" />
-          <ToolBtn tool="score" create={null} icon={<Grid3x3 size={18} />} label="Score line" />
-          <ToolBtn tool="measure" create={null} icon={<Ruler size={18} />} label="Measure" />
-        </div>
-        <Tip>Patios sit level and grade the ground around them. Walkways and driveways follow the terrain. Select a shape to change height, coping, borders and materials.</Tip>
-      </Section>
-    </>
-  );
-}
-
-function PlanterTools() {
-  return (
-    <>
-      <div className="panel-sub">Raised or sunken planters, curbs and edging. Set a negative height to cut the planter into the ground.</div>
-      <Section title="Draw planter">
-        <DrawTools create={{ type: 'planter', closed: true }} extra={<ToolBtn tool="carve" create={null} icon={<Scissors size={18} />} label="Carve hole" />} />
-        <Tip>Select a planter to add a curb, change the soil or mulch fill, and see the fill volume.</Tip>
-      </Section>
-    </>
-  );
-}
-
-function CustomTools() {
-  const kind = useStore((s) => s.toolOpts.customKind ?? 'custom');
-  return (
-    <>
-      <div className="panel-sub">Draw anything: seat walls, benches, bars, columns and arches with custom shapes, plus pergolas and patio covers in a few clicks.</div>
-      <Section title="What to draw">
-        <Segmented
-          value={kind}
-          onChange={(v) => store.set((s) => ({ toolOpts: { ...s.toolOpts, customKind: v }, create: null, tool: 'select' }))}
-          options={[
-            { value: 'custom', label: 'Custom shape' },
-            { value: 'pergola', label: 'Pergola / cover' },
-            { value: 'string', label: 'String lights' },
-          ]}
-        />
-        {kind === 'string' ? (
-          <div className="tool-grid cols-4">
-            <ToolBtn tool="line" create={{ type: 'stringLights', closed: false }} icon={<Lightbulb size={18} />} label="Draw lights" />
-          </div>
-        ) : (
-          <DrawTools create={kind === 'pergola' ? { type: 'pergola', closed: true } : { type: 'custom', closed: true }} extra={kind === 'custom' ? <ToolBtn tool="carve" create={null} icon={<Scissors size={18} />} label="Carve hole" /> : undefined} />
-        )}
-        <Tip>
-          {kind === 'pergola'
-            ? 'Draw the footprint; posts, beams, rafters and slats are generated. Attach one side to the house to drop the posts on that side.'
-            : 'Custom shapes extrude to a height at an elevation. Tilt one 90° to stand it upright for arches and panels. Turn on "Fire" to make a fire feature.'}
-        </Tip>
-      </Section>
-    </>
-  );
-}
-
-function PlantTools() {
-  return (
-    <>
-      <div className="panel-sub">Pick a plant from the library on the left and click in the plan or 3D view to place it. Click repeatedly to place several.</div>
-      <Section title="Tools">
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="select" create={null} icon={<MousePointer2 size={18} />} label="Select" />
-        </div>
-        <Tip>Choose the container size before placing for an accurate plant legend. Select a plant to switch its plan symbol, size or species.</Tip>
-      </Section>
-    </>
-  );
-}
-
-function ItemTools() {
-  return (
-    <>
-      <div className="panel-sub">Furniture, outdoor kitchen appliances, fire features, lights, decor and more. Click an object, then click to place it.</div>
-      <Section title="Tools">
-        <div className="tool-grid cols-4">
-          <ToolBtn tool="select" create={null} icon={<MousePointer2 size={18} />} label="Select" />
-          <ToolBtn tool="line" create={{ type: 'stringLights', closed: false }} icon={<Lightbulb size={18} />} label="String lights" />
-          <button
-            className="tool-btn"
-            onClick={async () => {
-              const f = await pickFile('image/*');
-              if (!f) return;
-              const url = await readFileAsDataURL(f);
-              const img = new Image();
-              img.onload = () => {
-                store.set((s) => ({ tool: 'image3d', toolOpts: { ...s.toolOpts, image3d: url, image3dAspect: img.width / img.height } }));
-              };
-              img.src = url;
-            }}
-          >
-            <ImageIcon size={18} />
-            3D image
-          </button>
-          <ToolBtn tool="measure3d" create={null} icon={<Ruler size={18} />} label="3D measure" />
-        </div>
-        <Tip>Objects snap onto patios, decks and counters automatically. Kitchen appliances sit on top of kitchen islands.</Tip>
-      </Section>
-    </>
-  );
-}
-
-function MaterialTools() {
-  const brush = useStore((s) => s.materialBrush);
-  const custom = useStore((s) => s.project.customMaterials);
-  return (
-    <>
-      <div className="panel-sub">Choose a material on the left, then click surfaces to apply it. Hold Shift to apply to the secondary surface (coping, roof, wall cap, counter, planter fill). Click empty ground to change the lawn.</div>
-      <Section title="Current material">
-        {brush ? <MaterialField value={{ id: brush }} showAdjust={false} onChange={(m) => store.set({ materialBrush: m.id })} /> : <Empty>No material picked</Empty>}
-        {brush && (
-          <Button small onClick={() => store.set({ materialBrush: null })}>
-            Stop applying
-          </Button>
-        )}
-      </Section>
-      <Section title="Import a texture">
-        <Button
-          small
-          icon={<ImageIcon size={14} />}
-          onClick={async () => {
-            const f = await pickFile('image/*');
-            if (!f) return;
-            const url = await readFileAsDataURL(f);
-            const w = prompt('Real-world width of this image (e.g. 4\' or 1.2m)', "4'");
-            const { parseLength } = await import('../lib/units');
-            const size = parseLength(w ?? "4'") ?? 1.2;
-            const id = 'custom:' + uid('m');
-            store.update((p) => void p.customMaterials.push({ id, name: f.name.replace(/\.[^.]+$/, ''), image: url, size, roughness: 0.8, color: '#9a9a9a' }));
-            store.set({ materialBrush: id });
-          }}
-        >
-          Import image as material
-        </Button>
-        {custom.map((c) => (
-          <div key={c.id} className="list-item" onClick={() => store.set({ materialBrush: c.id })}>
-            <img src={c.image} width={28} height={28} style={{ borderRadius: 4, objectFit: 'cover' }} />
-            <span className="grow">{c.name}</span>
-            <span className="lib-sub">{fmtLen(c.size)}</span>
-          </div>
-        ))}
-      </Section>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ Lighting & environment
-function LightingTools() {
+// ------------------------------------------------------------------ Environment Tab
+function EnvironmentTab() {
   const env = useStore((s) => s.project.env);
   const site = useStore((s) => s.project.site);
   const up = (fn: (d: any) => void, history = true) => store.update(fn, { history });
+
   return (
     <>
-      <div className="panel-sub">Move from day to dusk to night. Landscape, house and decorative lights turn on when the sun sets.</div>
-      <Section title="Time of day">
+      <Section title="Sun & Time">
         <div className="btn-row">
-          <Button small onClick={() => up((d) => void (d.env.time = 13))}>
+          <Button small className="grow" onClick={() => up((d) => void (d.env.time = 13))}>
             Day
           </Button>
-          <Button small onClick={() => up((d) => void (d.env.time = 19.6))}>
+          <Button small className="grow" onClick={() => up((d) => void (d.env.time = 19.6))}>
             Dusk
           </Button>
-          <Button small onClick={() => up((d) => void (d.env.time = 22))}>
+          <Button small className="grow" onClick={() => up((d) => void (d.env.time = 22))}>
             Night
           </Button>
         </div>
         <Row label="Time">
           <Slider value={env.time} min={0} max={24} step={0.1} format={fmtTime} onChange={(v) => up((d) => void (d.env.time = v), false)} />
         </Row>
-        <Row label="True sun position">
-          <Toggle value={env.realSun} onChange={(v) => up((d) => void (d.env.realSun = v))} label={site.lat === null ? 'needs lot location' : ''} />
+        <Row label="True sun">
+          <Toggle value={env.realSun} onChange={(v) => up((d) => void (d.env.realSun = v))} label={site.lat === null ? 'needs location' : ''} />
         </Row>
         {env.realSun && (
           <Row label="Date">
@@ -709,8 +487,9 @@ function LightingTools() {
           </Row>
         )}
       </Section>
-      <Section title="Lights">
-        <Row label="Automatic">
+
+      <Section title="Lighting">
+        <Row label="Auto lights">
           <Toggle value={env.lightsAuto} onChange={(v) => up((d) => void (d.env.lightsAuto = v))} label="on after sunset" />
         </Row>
         {!env.lightsAuto && (
@@ -721,9 +500,9 @@ function LightingTools() {
         <Row label="Fire features">
           <Toggle value={env.fireOn} onChange={(v) => up((d) => void (d.env.fireOn = v))} />
         </Row>
-        <Tip>Add path lights, uplights, sconces and more from the Objects stage. Select a light to change its color, brightness and aim.</Tip>
       </Section>
-      <Section title="Sky & surroundings">
+
+      <Section title="Sky & Atmosphere">
         <Row label="Sky">
           <Select
             value={env.sky}
@@ -768,8 +547,302 @@ function LightingTools() {
         <Row label="Exposure">
           <Slider value={env.exposure} min={0.4} max={2} onChange={(v) => up((d) => void (d.env.exposure = v), false)} />
         </Row>
+        <Row label="Plant growth">
+          <Slider
+            value={env.plantGrowthYears ?? 0}
+            min={0}
+            max={20}
+            step={1}
+            format={(v) => (v === 0 ? 'Mature' : `${v} yr`)}
+            onChange={(v) => up((d) => void (d.env.plantGrowthYears = v), false)}
+          />
+        </Row>
+        <Row label="Snow cover">
+          <Slider value={env.snowCover ?? 0} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => up((d) => void (d.env.snowCover = v), false)} />
+        </Row>
+        <Row label="Ground detail">
+          <Slider value={env.groundVariation ?? 0.35} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => up((d) => void (d.env.groundVariation = v), false)} />
+        </Row>
+        <Row label="360° sky">
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Button
+              small
+              onClick={async () => {
+                const f = await pickFile('image/*');
+                if (!f) return;
+                const url = await readFileAsDataURL(f);
+                up((d) => void (d.env.importedSky = url));
+              }}
+            >
+              {env.importedSky ? 'Replace…' : 'Import 360°…'}
+            </Button>
+            {env.importedSky && (
+              <Button small onClick={() => up((d) => void (d.env.importedSky = undefined))}>
+                Clear
+              </Button>
+            )}
+          </div>
+        </Row>
       </Section>
     </>
+  );
+}
+
+// ------------------------------------------------------------------ Details Tab (Client Info + Design Objects List)
+function DetailsTab() {
+  const p = useStore((s) => s.project);
+  const objects = p.objects;
+  const selection = useStore((s) => s.selection);
+  const [query, setQuery] = React.useState('');
+  const up = (fn: (d: typeof p) => void) => store.update(fn as any);
+
+  const q = query.trim().toLowerCase();
+  const filtered = objects.filter((o) => {
+    if (!q) return true;
+    const label = (o.name || TYPE_LABELS[o.type] || o.type).toLowerCase();
+    return label.includes(q) || o.type.toLowerCase().includes(q) || ('kind' in o && String((o as any).kind).toLowerCase().includes(q));
+  });
+
+  return (
+    <>
+      <ProjectCrmSection />
+
+      <Section title="Client & Project">
+        <Row label="Client">
+          <TextInput value={p.info.client} onChange={(v) => up((d) => void (d.info.client = v))} />
+        </Row>
+        <Row label="Phone">
+          <TextInput value={p.info.clientPhone} onChange={(v) => up((d) => void (d.info.clientPhone = v))} />
+        </Row>
+        <Row label="Email">
+          <TextInput value={p.info.clientEmail} onChange={(v) => up((d) => void (d.info.clientEmail = v))} />
+        </Row>
+        <Row label="Address">
+          <TextInput value={p.info.address} onChange={(v) => up((d) => void (d.info.address = v))} />
+        </Row>
+        <Row label="Designer">
+          <TextInput value={p.info.designer} onChange={(v) => up((d) => void (d.info.designer = v))} />
+        </Row>
+        <Row label="Notes">
+          <TextInput multiline value={p.info.notes} onChange={(v) => up((d) => void (d.info.notes = v))} />
+        </Row>
+      </Section>
+
+      <Section title={`Design Objects (${objects.length})`}>
+        <TextInput value={query} onChange={setQuery} placeholder="Search objects…" />
+        <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
+          {filtered.slice(0, 150).map((o) => {
+            const active = selection.includes(o.id);
+            const label = o.name || `${TYPE_LABELS[o.type] || o.type}${'kind' in o && (o as any).kind ? ` (${(o as any).kind})` : ''}`;
+            return (
+              <div
+                key={o.id}
+                className={cx('list-item', active && 'active')}
+                style={{ opacity: o.hidden ? 0.45 : 1 }}
+                onClick={() => select([o.id])}
+              >
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                <button
+                  className="icon-btn"
+                  title={o.hidden ? 'Show object' : 'Hide object'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    store.update((d) => {
+                      const target = d.objects.find((x) => x.id === o.id);
+                      if (target) target.hidden = !target.hidden;
+                    });
+                  }}
+                >
+                  {o.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+                <button
+                  className="icon-btn"
+                  title={o.locked ? 'Unlock object' : 'Lock object'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    store.update((d) => {
+                      const target = d.objects.find((x) => x.id === o.id);
+                      if (target) target.locked = !target.locked;
+                    });
+                  }}
+                >
+                  {o.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                </button>
+              </div>
+            );
+          })}
+          {filtered.length === 0 && <div className="empty">No objects yet. Draw a shape or place a plant from the left sidebar.</div>}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+function SiteComplianceSection() {
+  const p = useStore((s) => s.project);
+  const showSetbacks = useStore((s) => s.showSetbacks);
+  const sb = { ...DEFAULT_SETBACKS, ...(p.crm?.setbacks ?? {}) };
+  const report = useMemo(() => computeSiteCompliance(p), [p]);
+
+  const setSb = (patch: Partial<typeof sb>) => {
+    store.update((d) => {
+      if (!d.crm) d.crm = { status: 'designing', revisions: [], activities: [] };
+      d.crm.setbacks = { ...DEFAULT_SETBACKS, ...(d.crm.setbacks ?? {}), ...patch };
+    });
+  };
+
+  const pctBar = Math.min(100, (report.imperviousPct / Math.max(1, report.maxImperviousPct)) * 100);
+  const covStatus = report.overImpervious ? 'over' : pctBar >= 85 ? 'warn' : 'ok';
+
+  return (
+    <Section title="Site Compliance & Setbacks" defaultOpen={true}>
+      <div className="compliance-card">
+        <div className="cc-head">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <ShieldAlert size={13} color={report.overImpervious ? '#ff6b6b' : '#58b368'} />
+            Impervious Coverage
+          </span>
+          <strong className={cx('cc-pct', covStatus)}>
+            {report.imperviousPct.toFixed(1)}% / {report.maxImperviousPct}%
+          </strong>
+        </div>
+        <div className="cc-track">
+          <div className={cx('cc-fill', covStatus)} style={{ width: `${pctBar}%` }} />
+        </div>
+        <div className="cc-meta">
+          <span>Lot: {fmtArea(report.lotArea)}</span>
+          <span className={report.remainingImperviousArea < 0 ? 'cc-over' : ''}>
+            {report.remainingImperviousArea >= 0
+              ? `${fmtArea(report.remainingImperviousArea)} left`
+              : `${fmtArea(-report.remainingImperviousArea)} OVER`}
+          </span>
+        </div>
+        {report.breakdown.length > 0 && (
+          <div className="cc-list">
+            {report.breakdown.map((b) => (
+              <div key={b.label} className="cc-row">
+                <span>{b.label}</span>
+                <span>{fmtArea(b.area)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Row label="Show 2D Setbacks">
+        <Toggle value={showSetbacks} onChange={(v) => store.set({ showSetbacks: v })} />
+      </Row>
+      <Row label="Max Impervious">
+        <NumberInput value={sb.maxImperviousPct} min={10} max={100} step={5} suffix="%" onChange={(v) => setSb({ maxImperviousPct: v })} />
+      </Row>
+      <Row label="Front Setback">
+        <LengthInput value={sb.front} min={0} max={30} onChange={(v) => setSb({ front: v })} />
+      </Row>
+      <Row label="Rear Setback">
+        <LengthInput value={sb.rear} min={0} max={30} onChange={(v) => setSb({ rear: v })} />
+      </Row>
+      <Row label="Side Setbacks">
+        <LengthInput value={sb.side} min={0} max={30} onChange={(v) => setSb({ side: v })} />
+      </Row>
+
+      {report.violations.length > 0 ? (
+        <div className="issue-list">
+          <div className="issue-head warn">
+            <AlertTriangle size={12} /> {report.violations.length} Setback Violation{report.violations.length > 1 ? 's' : ''}
+          </div>
+          {report.violations.map((v) => (
+            <button key={v.id} className="issue-item" onClick={() => { select([v.id]); store.set({ showSetbacks: true }); }}>
+              <span>{v.label}</span>
+              <span className="issue-tag">Select</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="issue-ok">
+          <CheckCircle2 size={12} /> All structures inside setback envelope
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function SunDrainageSection() {
+  const p = useStore((s) => s.project);
+  const showSun = useStore((s) => s.showSunMap);
+  const season = useStore((s) => s.sunMapSeason);
+  const showDrain = useStore((s) => s.showDrainage);
+
+  const sunRes = useMemo(() => (showSun ? computeSunMap(p, store.site(), season) : null), [p, showSun, season]);
+  const drainRes = useMemo(() => (showDrain ? computeDrainage(p, store.site()) : null), [p, showDrain]);
+
+  return (
+    <Section title="Sun-Hours & Drainage Analysis" defaultOpen={true}>
+      <Row label="Sun-Hours Map">
+        <Toggle value={showSun} onChange={(v) => store.set({ showSunMap: v })} />
+      </Row>
+      {showSun && (
+        <Row label="Season">
+          <Segmented
+            value={season}
+            onChange={(v) => store.set({ sunMapSeason: v as 'summer' | 'equinox' | 'winter' })}
+            options={[
+              { value: 'summer', label: 'Summer' },
+              { value: 'equinox', label: 'Spring/Fall' },
+              { value: 'winter', label: 'Winter' },
+            ]}
+          />
+        </Row>
+      )}
+      {sunRes && (
+        sunRes.conflicts.length > 0 ? (
+          <div className="issue-list">
+            <div className="issue-head warn">
+              <Sun size={12} /> {sunRes.conflicts.length} Plant Sun Conflict{sunRes.conflicts.length > 1 ? 's' : ''}
+            </div>
+            {sunRes.conflicts.slice(0, 8).map((c) => (
+              <button key={c.id} className="issue-item" onClick={() => select([c.id])}>
+                <span>{c.label}</span>
+                <span className="issue-tag">{c.actualHours.toFixed(1)}h · {c.reason === 'too-shady' ? 'Shady' : 'Sunny'}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="issue-ok">
+            <CheckCircle2 size={12} /> All plants match local sun hours
+          </div>
+        )
+      )}
+
+      <div style={{ height: 4 }} />
+      <Row label="Drainage Arrows">
+        <Toggle value={showDrain} onChange={(v) => store.set({ showDrainage: v })} />
+      </Row>
+      {drainRes && (
+        <div className="drain-summary">
+          <div className="cc-row">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Droplets size={12} color="#339af0" /> Max Site Slope
+            </span>
+            <strong>{drainRes.maxSlopePct.toFixed(1)}%</strong>
+          </div>
+          {drainRes.foundationWarnings.length > 0 && (
+            <div className="issue-head warn" style={{ marginTop: 4 }}>
+              <AlertTriangle size={12} /> {drainRes.foundationWarnings.length} edge{drainRes.foundationWarnings.length > 1 ? 's' : ''} sloping toward house
+            </div>
+          )}
+          {drainRes.lowSpots.length > 0 && (
+            <div className="issue-head info" style={{ marginTop: 3 }}>
+              <Droplets size={12} /> {drainRes.lowSpots.length} potential ponding low spot{drainRes.lowSpots.length > 1 ? 's' : ''}
+            </div>
+          )}
+          {drainRes.foundationWarnings.length === 0 && drainRes.lowSpots.length === 0 && (
+            <div className="issue-ok" style={{ marginTop: 4 }}>
+              <CheckCircle2 size={12} /> Positive drainage away from house
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
 
