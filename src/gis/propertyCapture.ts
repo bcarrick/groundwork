@@ -1,7 +1,8 @@
 // Windows Property Capture Engine:
 // Collects publicly available imagery, building footprints, site features, and elevation data
-// for any address into a folder with `context.md`, `metadata.json`, and labeled contact sheets
-// matching Groundwork Native's exact format for Blender / Claude / ChatGPT workflows.
+// for any address into a folder named "<address>.groundwork" with `context.md`, `metadata.json`, labeled
+// contact sheets and a Groundwork design "<address>.gwnative", matching Groundwork Native's format for
+// Groundwork, Blender, Claude and ChatGPT workflows.
 
 import {
   createUniqueFolderNative,
@@ -10,8 +11,10 @@ import {
   writeCaptureFileNative,
 } from '../app/desktop';
 import { metersPerPixel, toLocal } from './gis';
+import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
+import { projectFileText } from '../app/interop';
 import { closestOnSegment, pointInPolygon, polyArea, centroid } from '../geom/path';
-import type { Vec2 } from '../model/types';
+import type { Project, Vec2 } from '../model/types';
 
 export type CoverageLevel = 'quick' | 'standard' | 'detailed';
 
@@ -63,6 +66,15 @@ export interface SiteFeature {
   bearingDeg: number;
 }
 
+/** A building near the target, relative to its center (Groundwork Native's NearbyBuilding). */
+export interface NearbyBuilding {
+  address?: string;
+  center: [number, number];
+  outline: [number, number][];
+  areaM2?: number;
+  heightM?: number;
+}
+
 export interface SlopeInfo {
   rangeM: number;
   gradePercent: number;
@@ -82,12 +94,15 @@ export interface PropertyReport {
   buildingTags: Record<string, string>;
   stats?: FootprintStats;
   nearbyBuildings: number;
+  neighbors?: NearbyBuilding[];
   street?: SiteFeature;
   features: SiteFeature[];
   slope?: SlopeInfo;
   images: CapturedImage[];
   notes: string[];
   sources: string[];
+  /** the Groundwork design written into the capture folder ("<address>.gwnative") */
+  designFile?: string;
 }
 
 export interface CaptureEvent {
@@ -614,6 +629,13 @@ export function renderContextMarkdown(report: PropertyReport): string {
   }
   md.push('');
 
+  if (report.designFile) {
+    md.push('## Groundwork design');
+    md.push('');
+    md.push(`\`${report.designFile}\` in this folder is a Groundwork design of the property: the aerial photo and terrain, the house from its outline, neighboring buildings, and a saved view matching each Street View photo. It opens in Groundwork on Windows and Mac.`);
+    md.push('');
+  }
+
   const keys = report.images.filter((im) => im.key);
   if (keys.length) {
     md.push('## Start with these images');
@@ -685,10 +707,10 @@ export async function runPropertyCapture(params: {
   baseFolder: string;
   signal: AbortSignal;
   onEvent: (ev: CaptureEvent) => void;
-}): Promise<{ folder: string; report: PropertyReport }> {
+}): Promise<{ folder: string; report: PropertyReport; design?: Project }> {
   const { match, address, options, baseFolder, signal, onEvent } = params;
   const googleKey = params.googleKey?.trim() || '';
-  const folder = await createUniqueFolderNative(baseFolder, address || match.label);
+  const folder = await createUniqueFolderNative(baseFolder, address || match.label, CAPTURE_FOLDER_SUFFIX);
 
   const report: PropertyReport = {
     address: address || match.label,
@@ -715,7 +737,7 @@ export async function runPropertyCapture(params: {
     (options.osmMap ? 1 : 0) +
     (options.googleSatellite && googleKey ? 1 : 0) +
     (options.streetView && googleKey ? svRings.length + streetViewPanoLimit(options.coverage) * 4 : 0) +
-    2;
+    3;
 
   let lastMessage = '';
   const emit = (message: string, previewDataUrl?: string, file?: string) => {
@@ -823,6 +845,29 @@ export async function runPropertyCapture(params: {
         report.notes.push('No building outline was found at the address in OpenStreetMap; images aim at the geocoded point.');
       }
       report.nearbyBuildings = buildings.length - (main ? 1 : 0);
+      // Neighbors relative to the target's center, nearest first (outlines go into the design).
+      const c0 = center;
+      const rel = (pts: Vec2[]): [number, number][] =>
+        pts.map((q) => [Math.round((q.x - c0.x) * 100) / 100, Math.round((q.y - c0.y) * 100) / 100]);
+      report.neighbors = buildings
+        .filter((el) => el !== main)
+        .map((el): NearbyBuilding | null => {
+          let pts = local(el.geometry);
+          if (pts.length < 3) return null;
+          if (polyArea(pts) < 0) pts = pts.reverse();
+          const c = centroid(pts);
+          const d = Math.hypot(c.x - c0.x, c.y - c0.y);
+          if (d <= 1 || d >= 110) return null;
+          const addr = [el.tags?.['addr:housenumber'], el.tags?.['addr:street']].filter(Boolean).join(' ');
+          return {
+            address: addr || undefined,
+            center: [Math.round((c.x - c0.x) * 10) / 10, Math.round((c.y - c0.y) * 10) / 10],
+            outline: rel(pts),
+            areaM2: Math.round(Math.abs(polyArea(pts)) * 10) / 10,
+          };
+        })
+        .filter((n): n is NearbyBuilding => n !== null)
+        .sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
 
       const streetTypes = new Set(['residential', 'living_street', 'unclassified', 'tertiary', 'secondary', 'primary', 'trunk', 'road']);
       const features: SiteFeature[] = [];
@@ -1169,11 +1214,25 @@ export async function runPropertyCapture(params: {
     }
     step('Contact sheets done');
 
-    // 8. Final context.md + metadata.json
+    // 8. Groundwork design: house, neighbors, aerial, terrain and a saved view per Street View photo
+    checkAbort();
+    let design: Project | undefined;
+    emit('Writing the Groundwork design…');
+    try {
+      const built = await buildCaptureDesign(report, (s) => emit(s));
+      design = built.project;
+      await writeCaptureFileNative(folder, built.fileName, { text: projectFileText(built.project) });
+      report.designFile = built.fileName;
+    } catch (e) {
+      report.notes.push(`The Groundwork design could not be written: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    step(report.designFile ? `Groundwork design saved (${report.designFile})` : 'Groundwork design skipped');
+
+    // 9. Final context.md + metadata.json
     report.notes.push('Captured on Groundwork Windows using OpenStreetMap, Esri, USGS, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only).');
     await writeReportFiles();
     step('Capture complete — context.md written');
-    return { folder, report };
+    return { folder, report, design };
   } catch (err) {
     // Preserve partial results on cancel/error just like Groundwork Native
     try {

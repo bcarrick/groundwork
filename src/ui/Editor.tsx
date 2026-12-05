@@ -260,7 +260,7 @@ function AppBar() {
       <IconButton label="Open project file" onClick={importFlow}>
         <Upload size={15} />
       </IconButton>
-      <IconButton label="Export .groundwork.json" onClick={exportFlow}>
+      <IconButton label="Export design (.gwnative, opens on Mac and Windows)" onClick={exportFlow}>
         <Download size={15} />
       </IconButton>
 

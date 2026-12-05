@@ -132,14 +132,24 @@ fn default_capture_folder(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn create_unique_folder(base_dir: String, name: String) -> Result<String, String> {
+fn create_unique_folder(base_dir: String, name: String, suffix: Option<String>) -> Result<String, String> {
     let base = PathBuf::from(&base_dir);
     fs::create_dir_all(&base).map_err(|e| format!("Failed to create {base_dir}: {e}"))?;
     let safe = sanitize_folder_name(&name);
-    let mut candidate = base.join(&safe);
+    // Groundwork Native names capture folders "<address>.groundwork"; the suffix follows any " 2", " 3".
+    let ext: String = suffix
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('.')
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let suffix = if ext.is_empty() { String::new() } else { format!(".{ext}") };
+    let mut candidate = base.join(format!("{safe}{suffix}"));
     let mut n = 2usize;
     while candidate.exists() {
-        candidate = base.join(format!("{safe} {n}"));
+        candidate = base.join(format!("{safe} {n}{suffix}"));
         n += 1;
     }
     fs::create_dir_all(&candidate)

@@ -144,8 +144,8 @@ export interface HouseObj extends BaseObject {
   openings: Opening[];
   /** windows glow at night */
   interiorLights: boolean;
-  /** optional editable facade details from Property Capture */
-  facadeDetail?: Record<string, unknown>;
+  /** architectural trim (casings, sills, door surrounds) as Property Capture and Groundwork Native set it */
+  facadeDetail?: boolean;
 }
 
 // ---------------------------------------------------------------- Walls / fences / railings
