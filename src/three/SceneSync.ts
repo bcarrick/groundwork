@@ -90,8 +90,16 @@ export class SceneSync {
 
   sync(project: Project, site: SiteModel, opts: { stage: StageId; season: string; presentation: boolean; hiddenTypes: string[]; quality: string }) {
     materials.setCustomMaterials(project.customMaterials);
-    this.terrainMesh.update(site.terrain, project);
-    this.grassField.update(project, site, opts.quality);
+    try {
+      this.terrainMesh.update(site.terrain, project);
+    } catch (e) {
+      console.warn('terrainMesh update failed', e);
+    }
+    try {
+      this.grassField.update(project, site, opts.quality);
+    } catch (e) {
+      console.warn('grassField update failed', e);
+    }
     if (opts.season !== this.lastSeason || opts.quality !== this.lastQuality) {
       this.lastSeason = opts.season;
       this.lastQuality = opts.quality;

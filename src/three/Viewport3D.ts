@@ -108,7 +108,7 @@ export class Viewport3D {
   private clock = new THREE.Clock();
   private lastProject: unknown = null;
   private lastSyncTime = 0;
-  private pendingSync = false;
+  private pendingSync = true;
   private container: HTMLElement;
   private ro: ResizeObserver;
   private visible = true;
@@ -228,9 +228,11 @@ export class Viewport3D {
       // rebuild houses once the roof solver is ready
       for (const [id, rec] of this.sync.nodes) if (rec.obj.type === 'house') this.sync.nodes.delete(id), this.sync.root.remove(rec.node);
       this.lastProject = null;
+      this.pendingSync = true;
     });
     this.resize();
     this.applyQuality();
+    this.doSync(true);
     this.loop();
   }
 
@@ -249,7 +251,10 @@ export class Viewport3D {
 
   setVisible(v: boolean) {
     this.visible = v;
-    if (v) this.resize();
+    if (v) {
+      if (store.get().project !== this.lastProject) this.pendingSync = true;
+      this.resize();
+    }
   }
 
   private makeLightPool(nPoint: number, nSpot: number) {
@@ -313,7 +318,11 @@ export class Viewport3D {
     this.lastSyncTime = now;
     this.lastProject = s.project;
     const site = store.site();
-    this.sync.sync(s.project, site, { stage: s.stage, season: s.project.env.season, presentation: s.presentation, hiddenTypes: s.hiddenTypes, quality: s.config.quality });
+    try {
+      this.sync.sync(s.project, site, { stage: s.stage, season: s.project.env.season, presentation: s.presentation, hiddenTypes: s.hiddenTypes, quality: s.config.quality });
+    } catch (e) {
+      console.error('SceneSync error:', e);
+    }
     {
       const f = site.terrain;
       const g = f.grid;
