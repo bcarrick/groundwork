@@ -15,14 +15,27 @@ let bundleID = "app.groundwork.native"
 private let portsPerClient = 10
 
 enum ConnectorClient: String {
-    case claude, chatgpt
+    case claude, chatgpt, gemini
 
-    var name: String { self == .chatgpt ? "ChatGPT" : "Claude" }
-    var portOffset: Int { self == .chatgpt ? portsPerClient : 0 }
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .chatgpt: "ChatGPT"
+        case .gemini: "Gemini (Antigravity)"
+        }
+    }
+    var portOffset: Int {
+        switch self {
+        case .claude: 0
+        case .chatgpt: portsPerClient
+        case .gemini: 2 * portsPerClient
+        }
+    }
     var connectInstructions: String {
         switch self {
         case .claude: "In Groundwork, choose Assistants > Connect Claude."
         case .chatgpt: "Open the project you want to use, then choose Assistants > ChatGPT… > Share This Project in Groundwork."
+        case .gemini: "In Groundwork, choose Assistants > Connect Gemini (Antigravity)."
         }
     }
 }
@@ -32,7 +45,7 @@ func selectedClient(_ arguments: [String]) -> ConnectorClient {
     if arguments.count == 2, arguments[0] == "--client", let client = ConnectorClient(rawValue: arguments[1]) {
         return client
     }
-    log("Usage: groundwork-mcp [--client claude|chatgpt]")
+    log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]")
     exit(arguments == ["--help"] || arguments == ["-h"] ? 0 : 64)
 }
 
@@ -40,7 +53,7 @@ let client = selectedClient(Array(CommandLine.arguments.dropFirst()))
 
 private func configuredBasePort() -> Int {
     let defaultPort = 7521
-    let highestBase = Int(UInt16.max) - (2 * portsPerClient - 1)
+    let highestBase = Int(UInt16.max) - (3 * portsPerClient - 1)
     guard let value = ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] else { return defaultPort }
     guard let port = Int(value), (1...highestBase).contains(port) else {
         log("GROUNDWORK_NATIVE_PORT must be a port from 1 to \(highestBase). Using \(defaultPort).")

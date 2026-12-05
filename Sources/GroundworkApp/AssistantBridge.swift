@@ -97,15 +97,31 @@ struct WindowReader: NSViewRepresentable {
 enum AssistantClient {
     case claude
     case chatGPT
+    case gemini
 
     var name: String {
         switch self {
         case .claude: "Claude"
         case .chatGPT: "ChatGPT"
+        case .gemini: "Gemini"
         }
     }
 
-    var portOffset: Int { self == .claude ? 0 : 10 }
+    var portOffset: Int {
+        switch self {
+        case .claude: 0
+        case .chatGPT: 10
+        case .gemini: 20
+        }
+    }
+
+    var defaultsKey: String? {
+        switch self {
+        case .claude: "claudeBridgeEnabled"
+        case .gemini: "geminiBridgeEnabled"
+        case .chatGPT: nil
+        }
+    }
 }
 
 @MainActor
@@ -113,9 +129,10 @@ enum AssistantClient {
 final class AssistantBridge {
     static let claude = AssistantBridge(.claude)
     static let chatGPT = AssistantBridge(.chatGPT)
+    static let gemini = AssistantBridge(.gemini)
     private static let basePort = {
         guard let port = Int(ProcessInfo.processInfo.environment["GROUNDWORK_NATIVE_PORT"] ?? ""),
-              (1...65516).contains(port) else { return 7521 }
+              (1...65506).contains(port) else { return 7521 }
         return port
     }()
 
@@ -146,7 +163,7 @@ final class AssistantBridge {
 
     private init(_ client: AssistantClient) {
         self.client = client
-        enabled = client == .claude && UserDefaults.standard.bool(forKey: "claudeBridgeEnabled")
+        enabled = client.defaultsKey.map { UserDefaults.standard.bool(forKey: $0) } ?? false
         if client == .chatGPT {
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
                 let window = note.object as? NSWindow
@@ -162,9 +179,13 @@ final class AssistantBridge {
     func start() { if enabled { connect() } }
 
     func setClaudeEnabled(_ on: Bool) {
-        guard client == .claude else { return }
+        setPersistentEnabled(on)
+    }
+
+    func setPersistentEnabled(_ on: Bool) {
+        guard let key = client.defaultsKey else { return }
         enabled = on
-        UserDefaults.standard.set(on, forKey: "claudeBridgeEnabled")
+        UserDefaults.standard.set(on, forKey: key)
         if on { connect() } else { disconnect() }
     }
 
@@ -291,6 +312,47 @@ enum ClaudeDesktopSetup {
             let done = NSAlert()
             done.messageText = "Connector added"
             done.informativeText = "Restart Claude Desktop. In Groundwork, open Assistants and choose Connect Claude."
+            done.runModal()
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}
+
+// MARK: - Antigravity (Gemini) setup
+
+@MainActor
+enum AntigravitySetup {
+    static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-mcp") }
+    static var configURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/mcp_config.json")
+    }
+
+    /// Adds the Groundwork Native connector to Antigravity's global MCP config.
+    static func install() {
+        let alert = NSAlert()
+        alert.messageText = "Add Groundwork Native to Antigravity (Gemini)?"
+        alert.informativeText = "This adds a \"groundwork-native\" MCP server to ~/.gemini/config/mcp_config.json (a backup of the current file is kept) and enables the Gemini connection."
+        alert.addButton(withTitle: "Add Connector")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            var config: [String: Any] = [:]
+            if let data = try? Data(contentsOf: configURL), !data.isEmpty {
+                config = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                try data.write(to: configURL.appendingPathExtension("bak-groundwork-native"))
+            } else {
+                try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            var servers = config["mcpServers"] as? [String: Any] ?? [:]
+            servers["groundwork-native"] = ["command": helperURL.path, "args": ["--client", "gemini"]]
+            config["mcpServers"] = servers
+            let out = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
+            try out.write(to: configURL, options: .atomic)
+            AssistantBridge.gemini.setPersistentEnabled(true)
+            let done = NSAlert()
+            done.messageText = "Connector added to Antigravity"
+            done.informativeText = "Gemini (Antigravity) is now connected in Groundwork. Refresh MCP servers or start a new chat in Antigravity to use Groundwork tools with Gemini 4 Neon."
             done.runModal()
         } catch {
             NSAlert(error: error).runModal()
