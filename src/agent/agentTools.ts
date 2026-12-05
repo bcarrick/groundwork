@@ -889,6 +889,20 @@ const tools: Record<string, Handler> = {
     return json({ saved: store.get().project.name });
   },
 
+  export_ar: async (a: { format?: 'glb' | 'obj' | 'usdz'; include_terrain?: boolean }) => {
+    proj();
+    const fmt = (a.format ?? 'glb').toLowerCase();
+    const xr = await import('../presentation/xr');
+    if (fmt === 'obj') {
+      xr.exportOBJ(a.include_terrain !== false);
+    } else if (fmt === 'usdz') {
+      await xr.exportUSDZ(!!a.include_terrain);
+    } else {
+      await xr.exportGLB(a.include_terrain !== false);
+    }
+    return json({ exported: fmt, project: store.get().project.name });
+  },
+
   undo: (a: { steps?: number }) => {
     proj();
     const n = Math.max(1, Math.min(20, a.steps ?? 1));

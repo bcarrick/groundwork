@@ -18,9 +18,11 @@ Download the latest build from **Actions → Build Windows Installer → Artifac
 ## What's Included
 
 - **2D Plan & 3D Viewport**: full drawing/editing tools, houses with straight-skeleton roofs & openings, walls/fences/gates, hardscape & coping, wood decks with framing & stairs, planters, pergolas, outdoor kitchens, custom shapes
-- **Procedural Libraries**: 270 procedural materials, ~230+ plants (with shared 403-species catalog in `public/catalogs/` ready to merge), 220 3D objects
+- **Procedural Libraries**: 270 procedural materials, all 403 plant species, 220 3D objects
 - **Terrain & Environment**: slope, elevation points/lines, 3D sculpt & ground-cover paint, contours, cut/fill volumes, real sun position, dusk/night lights & fire, walk/fly modes
-- **Workflows & Exports**: Smart Data (quantities & cost estimate CSV), Construction documents (markup, cross sections, page layouts, PDF/PNG/DXF), Presentation (8K photos, MP4 video tours, GLB & USDZ export), GIS Load Lot from Address
+- **Workflows & Exports**: Smart Data (quantities & cost estimate CSV), Construction documents (markup, cross sections, page layouts, PDF/PNG/DXF), Presentation (8K photos, 360° panoramas, Photo Design, MP4 video tours, GLB / OBJ / USDZ export), GIS Load Lot from Address
+- **Windows Property Capture**: Capture Property from Address downloads Esri World Imagery (top-down, annotated with OSM outline/scale bar/north arrow, and close-up), USGS public-domain aerials, 300 m OSM street map, Terrarium terrain slope, optional Google Street View & Google Static Satellite (with your API key), labeled contact sheets, `metadata.json`, and Blender/AI-ready `context.md`
+- **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer
 - **Native Windows File Dialogs**: `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
 
 ## Local Development Prerequisites (Windows 10 / 11)

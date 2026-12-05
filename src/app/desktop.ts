@@ -1,4 +1,4 @@
-// Native Windows desktop file dialogs via Tauri v2 (no-op when running in a regular browser).
+// Native Windows desktop IPC helpers via Tauri v2 (with clean browser fallbacks for `npm run dev`).
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
@@ -49,4 +49,99 @@ export async function openProjectTextNative(): Promise<{ path: string; text: str
   if (typeof selected !== 'string') return null;
   const text = await invoke<string>('read_project_file', { path: selected });
   return { path: selected, text };
+}
+
+export interface NativeHttpResponse {
+  status: number;
+  content_type: string;
+  base64: string;
+}
+
+export async function nativeFetchBase64(
+  url: string,
+  opts?: { method?: string; body?: string; contentType?: string },
+): Promise<NativeHttpResponse> {
+  if (isTauri()) {
+    return invoke<NativeHttpResponse>('http_fetch_base64', {
+      url,
+      method: opts?.method ?? 'GET',
+      body: opts?.body ?? null,
+      contentType: opts?.contentType ?? null,
+    });
+  }
+  const resp = await fetch(url, {
+    method: opts?.method ?? 'GET',
+    body: opts?.body,
+    headers: opts?.contentType ? { 'Content-Type': opts.contentType } : undefined,
+  });
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < buf.length; i += chunk) {
+    bin += String.fromCharCode(...buf.subarray(i, i + chunk));
+  }
+  return {
+    status: resp.status,
+    content_type: resp.headers.get('content-type') || 'application/octet-stream',
+    base64: btoa(bin),
+  };
+}
+
+export async function nativeFetchText(url: string, opts?: { method?: string; body?: string; contentType?: string }): Promise<{ status: number; text: string }> {
+  const res = await nativeFetchBase64(url, opts);
+  const bin = atob(res.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { status: res.status, text: new TextDecoder('utf-8').decode(bytes) };
+}
+
+export async function nativeFetchDataUrl(url: string): Promise<{ status: number; dataUrl: string }> {
+  const res = await nativeFetchBase64(url);
+  const mime = res.content_type.split(';')[0].trim() || 'image/jpeg';
+  return { status: res.status, dataUrl: `data:${mime};base64,${res.base64}` };
+}
+
+export async function defaultCaptureFolder(): Promise<string> {
+  if (!isTauri()) return 'Groundwork Property Captures';
+  return invoke<string>('default_capture_folder');
+}
+
+export async function pickFolderNative(defaultPath?: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const selected = await open({ directory: true, multiple: false, defaultPath });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function createUniqueFolderNative(baseDir: string, name: string): Promise<string> {
+  if (!isTauri()) return `${baseDir}/${name}`;
+  return invoke<string>('create_unique_folder', { baseDir, name });
+}
+
+export async function writeCaptureFileNative(
+  folder: string,
+  relativePath: string,
+  data: { base64?: string; text?: string },
+): Promise<string> {
+  if (!isTauri()) return `${folder}/${relativePath}`;
+  return invoke<string>('write_capture_file', {
+    folder,
+    relativePath,
+    base64Data: data.base64 ?? null,
+    textData: data.text ?? null,
+  });
+}
+
+export async function openInExplorerNative(path: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('open_in_explorer', { path });
+}
+
+export async function openPathDefaultNative(path: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('open_path_default', { path });
+}
+
+export async function getMcpHelperPathNative(): Promise<string> {
+  if (!isTauri()) return '%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe';
+  return invoke<string>('get_mcp_helper_path');
 }

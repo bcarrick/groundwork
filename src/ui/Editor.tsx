@@ -45,7 +45,7 @@ import { Panel } from './Panel';
 import { ContextMenu, type CtxState } from './ContextMenu';
 import { PageEditor } from '../construction/PageEditor';
 import { PresentationOverlay } from '../presentation/PresentationOverlay';
-import { ClaudeButton } from '../agent/ClaudeButton';
+import { AssistantsButton } from '../agent/AssistantsMenu';
 
 export const STAGES: { id: StageId; label: string; icon: React.ReactNode; group: string }[] = [
   { id: 'project', label: 'Property', icon: <MapPin size={19} />, group: 'Site' },
@@ -212,6 +212,9 @@ function AppBar() {
       <IconButton label="Fast edit mode (turns off shadows and effects)" active={fast} onClick={() => store.set({ fastEdit: !fast })}>
         <Zap size={17} />
       </IconButton>
+      <IconButton label="Capture Property from Address…" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+        <Camera size={17} />
+      </IconButton>
       <IconButton label="Media viewer (photos and videos)" onClick={() => store.set({ dialog: { kind: 'media' } })}>
         <Images size={17} />
       </IconButton>
@@ -221,7 +224,7 @@ function AppBar() {
       <IconButton label="Keyboard shortcuts" onClick={() => store.set({ dialog: { kind: 'help' } })}>
         <HelpCircle size={17} />
       </IconButton>
-      <ClaudeButton dark />
+      <AssistantsButton dark />
       <button className="btn btn-primary btn-sm" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
         <Play size={14} /> Present
       </button>

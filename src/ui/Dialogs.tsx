@@ -7,6 +7,8 @@ import { Row, Button, LengthInput, Segmented, TextInput, Select, Toggle, Kbd } f
 import { FT, fmtLen, parseLength, getUnits } from '../lib/units';
 import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
 import { MediaViewer } from '../presentation/MediaViewer';
+import { PropertyCaptureDialog } from '../gis/PropertyCaptureDialog';
+import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { newPropertyLine } from '../model/defaults';
 import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
@@ -50,6 +52,10 @@ export function Dialogs() {
       return <BackgroundScale onClose={close} data={d.data} />;
     case 'dxf-import':
       return <DxfImport onClose={close} />;
+    case 'property-capture':
+      return <PropertyCaptureDialog onClose={close} />;
+    case 'chatgpt':
+      return <ChatGPTDialog onClose={close} />;
   }
   return null;
 }

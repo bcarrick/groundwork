@@ -10,7 +10,9 @@ Tracks feature parity between **Groundwork Windows** (`Tauri v2 + React + TypeSc
 | 2D Plan & Editor | Supported | Interactive 2D plan, 3D click-to-select & gizmo, searchable Design Objects list with hide/lock, Standard / CAD / Color Wash plan styles |
 | Water Features | Supported (base) | Freeform pools, spas, ponds, and streams with editable depth, water level, tint, liner, coping, entry stairs, spillover weir, spa jets, underwater lighting, terrain basin carving, cross sections, and Smart Data quantities |
 | Irrigation | Supported (geometric) | Irrigation pipes, valves, and sprinkler heads on layer `irr` with editable radius, bearing, sweep, GPM, zone, 2D coverage arcs, Smart Data quantities, and DXF `IRRIGATION` export |
-| Plants & Libraries | Supported | Procedural plants, 220 3D objects, 270 procedural materials, USDA Hardiness Zone & Currently Used filters, Plant Growth Preview (`plantGrowthYears`), independent crown width (`crownScale`) |
+| Plants & Libraries | Supported | All 403 procedural plant species, 220 3D objects, 270 procedural materials, USDA Hardiness Zone & Currently Used filters, Plant Growth Preview (`plantGrowthYears`), independent crown width (`crownScale`) |
+| Property Capture | Supported (Windows public sources) | Address search (Nominatim), OSM building outline/tags & site features, Terrarium slope, Esri aerials (plain, annotated w/ scale bar & north arrow, close-up), USGS aerials, 300 m OSM map, optional Google Street View & Static Satellite, contact sheets, `context.md`, `metadata.json`, and 1-click Load Lot into Editor *(Apple MapKit 3D Flyover / Look Around are macOS-only)* |
+| Assistant Tools (ChatGPT & Claude) | Supported | **Assistants** menu (`ChatGPT…` Share/Stop Sharing + PowerShell OpenAI Tunnel setup + local Codex path, `Connect Claude`), bundled `groundwork-mcp.exe` sidecar, all 19 MCP tools (`export_ar`, water & irrigation `add_object`, opening `recess`, lock enforcement) |
 | Imports & Exports | Supported | Import images, DXF, and tabular survey text (CSV/TSV); export `.groundwork.json`, PDF, PNG/JPG, 360° equirectangular JPEG panorama, MP4 video, DXF, CSV, **GLB**, **OBJ**, and **USDZ** |
 | Appearance & Environment | Supported | Time of day, real sun position, dusk/night lights & fire, recessed openings, shutters, string lights, snow cover, ground variation, 360° imported panoramic skies |
 | Presentation & Estimates | Supported | Saved camera views with per-view lighting (`time`, `sunDate`, `realSun`), `initialCameraID` startup camera, layered Photo-Based Design with PNG export, Smart Data & editable custom estimate lines |
@@ -29,6 +31,5 @@ Tracks feature parity between **Groundwork Windows** (`Tauri v2 + React + TypeSc
 
 - Sync `path_trace.py` from Mac Native and wire Windows `blender.exe` launch from Present for Cycles stills and panoramas.
 - Runtime 3D loader for embedded `importedModels` (USDZ/GLB) and custom PBR texture bundles (`importedMaterials`) — both are currently preserved losslessly in project files.
-- Merge the expanded 403-species plant catalog from `public/catalogs/plants.json` into `src/plants/data/`.
 - Exact three-point and tangent arc drawing tools in the 2D plan editor.
-- Optional standalone Windows MCP helper (`groundwork-mcp.exe`) and Authenticode code signing.
+- Authenticode code signing for the Windows installer.

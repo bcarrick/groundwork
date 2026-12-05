@@ -1,4 +1,16 @@
+use base64::Engine as _;
+use serde::Serialize;
 use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tauri::Manager;
+
+#[derive(Serialize)]
+struct HttpFetchResponse {
+    status: u16,
+    content_type: String,
+    base64: String,
+}
 
 #[tauri::command]
 fn read_project_file(path: String) -> Result<String, String> {
@@ -15,6 +27,209 @@ fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
     fs::write(&path, bytes).map_err(|e| format!("Failed to write {path}: {e}"))
 }
 
+#[tauri::command]
+async fn http_fetch_base64(
+    url: String,
+    method: Option<String>,
+    body: Option<String>,
+    content_type: Option<String>,
+) -> Result<HttpFetchResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(15))
+            .timeout_read(std::time::Duration::from_secs(30))
+            .user_agent("GroundworkWindows/0.1 (3D landscape design app)")
+            .build();
+        let m = method.unwrap_or_else(|| "GET".to_string());
+        let req = agent.request(&m, &url);
+        let req = if let Some(ct) = content_type {
+            req.set("Content-Type", &ct)
+        } else {
+            req
+        };
+        let resp = match body {
+            Some(b) => req.send_string(&b),
+            None => req.call(),
+        };
+        let response = match resp {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, r)) => {
+                let ct = r.content_type().to_string();
+                let mut buf = Vec::new();
+                let _ = r.into_reader().take(2 * 1024 * 1024).read_to_end(&mut buf);
+                return Ok(HttpFetchResponse {
+                    status: code,
+                    content_type: ct,
+                    base64: base64::engine::general_purpose::STANDARD.encode(&buf),
+                });
+            }
+            Err(e) => return Err(format!("Network error for {url}: {e}")),
+        };
+        let status = response.status();
+        let ct = response.content_type().to_string();
+        let mut buf = Vec::new();
+        response
+            .into_reader()
+            .take(32 * 1024 * 1024)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Failed reading response from {url}: {e}"))?;
+        Ok(HttpFetchResponse {
+            status,
+            content_type: ct,
+            base64: base64::engine::general_purpose::STANDARD.encode(&buf),
+        })
+    })
+    .await
+    .map_err(|e| format!("HTTP task failed: {e}"))?
+}
+
+fn sanitize_folder_name(raw: &str) -> String {
+    let mut cleaned = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\n' | '\r' => cleaned.push('-'),
+            c if c.is_control() => {}
+            c => cleaned.push(c),
+        }
+    }
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim_matches(|c| c == '.' || c == ',' || c == ' ');
+    let limited: String = trimmed.chars().take(120).collect();
+    let final_name = limited.trim_matches(|c| c == '.' || c == ',' || c == ' ');
+    if final_name.is_empty() {
+        "Property".to_string()
+    } else {
+        final_name.to_string()
+    }
+}
+
+#[tauri::command]
+fn default_capture_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let docs = app
+        .path()
+        .document_dir()
+        .map_err(|e| format!("Could not resolve Documents directory: {e}"))?;
+    let folder = docs.join("Groundwork Property Captures");
+    Ok(folder.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn create_unique_folder(base_dir: String, name: String) -> Result<String, String> {
+    let base = PathBuf::from(&base_dir);
+    fs::create_dir_all(&base).map_err(|e| format!("Failed to create {base_dir}: {e}"))?;
+    let safe = sanitize_folder_name(&name);
+    let mut candidate = base.join(&safe);
+    let mut n = 2usize;
+    while candidate.exists() {
+        candidate = base.join(format!("{safe} {n}"));
+        n += 1;
+    }
+    fs::create_dir_all(&candidate)
+        .map_err(|e| format!("Failed to create capture folder: {e}"))?;
+    Ok(candidate.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn write_capture_file(
+    folder: String,
+    relative_path: String,
+    base64_data: Option<String>,
+    text_data: Option<String>,
+) -> Result<String, String> {
+    let base = PathBuf::from(&folder);
+    let mut target = base.clone();
+    for part in relative_path.split(['/', '\\']) {
+        if part.is_empty() || part == "." || part == ".." {
+            continue;
+        }
+        target.push(part);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {e}"))?;
+    }
+    if let Some(b64) = base64_data {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.as_bytes())
+            .map_err(|e| format!("Invalid base64 data: {e}"))?;
+        fs::write(&target, bytes).map_err(|e| format!("Failed writing file: {e}"))?;
+    } else if let Some(txt) = text_data {
+        fs::write(&target, txt).map_err(|e| format!("Failed writing text file: {e}"))?;
+    } else {
+        return Err("Either base64_data or text_data is required".to_string());
+    }
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn open_in_explorer(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = std::process::Command::new("explorer");
+        if p.is_file() {
+            cmd.arg(format!("/select,{}", p.display()));
+        } else {
+            cmd.arg(p);
+        }
+        cmd.spawn().map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if p.is_file() {
+            cmd.arg("-R").arg(p);
+        } else {
+            cmd.arg(p);
+        }
+        cmd.spawn().map_err(|e| format!("Failed to open Finder: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = p;
+        Err("Opening file manager is not supported on this platform".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_path_default(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path])
+            .spawn()
+            .map_err(|e| format!("Failed to open file: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open file: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = path;
+        Err("Opening file is not supported on this platform".to_string())
+    }
+}
+
+#[tauri::command]
+fn get_mcp_helper_path() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Failed to locate executable: {e}"))?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| "Could not determine application directory".to_string())?;
+    #[cfg(target_os = "windows")]
+    let helper = dir.join("groundwork-mcp.exe");
+    #[cfg(not(target_os = "windows"))]
+    let helper = dir.join("groundwork-mcp");
+    Ok(helper.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -22,7 +237,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_project_file,
             write_text_file,
-            write_binary_file
+            write_binary_file,
+            http_fetch_base64,
+            default_capture_folder,
+            create_unique_folder,
+            write_capture_file,
+            open_in_explorer,
+            open_path_default,
+            get_mcp_helper_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running Groundwork");

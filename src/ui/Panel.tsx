@@ -32,6 +32,7 @@ import {
   Lock,
   Unlock,
   Upload,
+  Camera,
 } from 'lucide-react';
 import { store, useStore, addObjects, select, type ToolId, type CreateSpec } from '../app/store';
 import { startDrawing } from '../app/tools';
@@ -289,6 +290,9 @@ function ProjectTools() {
         </Row>
         <Button onClick={() => store.set({ dialog: { kind: 'gis' } })} icon={<MapPin size={14} />}>
           Load lot from address (GIS)
+        </Button>
+        <Button onClick={() => store.set({ dialog: { kind: 'property-capture' } })} icon={<Camera size={14} />}>
+          Capture Property from Address…
         </Button>
       </Section>
       <Section title="Property line">

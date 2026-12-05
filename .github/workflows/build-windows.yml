@@ -37,6 +37,13 @@ jobs:
       - name: Typecheck frontend
         run: npm run typecheck
 
+      - name: Build bundled groundwork-mcp.exe sidecar
+        shell: pwsh
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --bin groundwork-mcp
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
+          Copy-Item src-tauri/target/release/groundwork-mcp.exe src-tauri/binaries/groundwork-mcp-x86_64-pc-windows-msvc.exe -Force
+
       - name: Build Windows installers (NSIS .exe & MSI)
         run: npm run tauri build
 
