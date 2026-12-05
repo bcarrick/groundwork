@@ -55,6 +55,16 @@ final class OrbitCamera {
 
     private func changed() { revision &+= 1 }
 
+    func jumpTo(target: SIMD3<Float>, distance: Float, yaw: Float, pitch: Float) {
+        animation?.invalidate()
+        mode = .orbit
+        self.target = target
+        self.distance = max(2, distance)
+        self.yaw = yaw
+        self.pitch = max(0.05, min(1.5, pitch))
+        changed()
+    }
+
     /// Level direction the camera faces.
     var heading: SIMD3<Float> { SIMD3(-sin(yaw), 0, -cos(yaw)) }
     /// Level direction to the camera's right.

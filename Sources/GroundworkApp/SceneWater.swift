@@ -72,6 +72,13 @@ extension SceneBuilder {
         if let mesh = Mesh.slab([insideShape], top: profile.elevation, bottom: nil, maxEdge: water.grades?.isEmpty == false ? 0.35 : 0) {
             root.addChild(model(mesh, liner))
         }
+        // Sunlit underwater caustics shimmer projected just above the submerged floor.
+        if lighting.night < 0.75, let causticMat = waterCausticsMaterial(),
+           let causticMesh = Mesh.slab([insideShape], top: { x, y in profile.elevation(x, y) + 0.015 }, bottom: nil, maxEdge: 0.45) {
+            let caustics = ModelEntity(mesh: causticMesh, materials: [causticMat])
+            if water.motion == true { caustics.components.set(GroundworkMotion(.texture([-0.045, 0.038]), entity: caustics)) }
+            root.addChild(caustics)
+        }
         let band = Mesh.band(ring, inner: width)
         let windows = (water.glassEdges ?? []).compactMap { edge in
             basinEdgeStrip(basin, edge: edge, offset: 0.5, span: nil, start: -0.08, finish: width + 0.07)
@@ -208,31 +215,71 @@ extension SceneBuilder {
     }
 
     private static let waterNormals: TextureResource? = {
-        let size = 128
+        let size = 256
         var bytes: [UInt8] = []
+        bytes.reserveCapacity(size * size * 4)
         for y in 0..<size {
             for x in 0..<size {
                 let u = 2 * Double.pi * Double(x) / Double(size)
                 let v = 2 * Double.pi * Double(y) / Double(size)
-                let a = 0.068 * cos(3 * u + 2 * v + sin(v)) + 0.031 * cos(5 * u - v) + 0.022 * sin(6 * v + 2 * u)
-                let b = 0.048 * cos(u + 3 * v + cos(u)) - 0.053 * cos(2 * u - 5 * v) + 0.031 * sin(5 * u + 3 * v)
+                let a = 0.082 * cos(3 * u + 2 * v + sin(v))
+                      + 0.044 * cos(5 * u - 2 * v)
+                      + 0.028 * sin(7 * v + 3 * u)
+                      + 0.016 * cos(11 * u - 6 * v)
+                let b = 0.064 * cos(2 * u + 3 * v + cos(u))
+                      - 0.056 * cos(3 * u - 5 * v)
+                      + 0.034 * sin(6 * u + 4 * v)
+                      + 0.018 * sin(9 * v - 5 * u)
                 let n = simd_normalize(SIMD3(a, b, 1))
                 bytes += [UInt8((n.x * 0.5 + 0.5) * 255), UInt8((n.y * 0.5 + 0.5) * 255), UInt8((n.z * 0.5 + 0.5) * 255), 255]
             }
         }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        return try? TextureResource.generate(from: image, options: .init(semantic: .normal, mipmapsMode: .allocateAndGenerateAll))
+        return try? TextureResource(image: image, options: .init(semantic: .normal, mipmapsMode: .allocateAndGenerateAll))
     }()
 
+    private static let waterCaustics: TextureResource? = {
+        let size = 256
+        var bytes = [UInt8](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for x in 0..<size {
+                let u = 2 * Double.pi * Double(x) / Double(size)
+                let v = 2 * Double.pi * Double(y) / Double(size)
+                // Interfering wave crests approximate bright refracted pool caustic webs.
+                let w1 = abs(sin(2 * u + sin(3 * v + cos(u))))
+                let w2 = abs(sin(3 * v - cos(2 * u + sin(2 * v))))
+                let w3 = abs(sin(4 * u - 3 * v + 0.6 * sin(2 * u + 2 * v)))
+                let ridge = pow(max(0, 1.0 - min(w1, min(w2, w3))), 3.4)
+                bytes[y * size + x] = UInt8(max(0, min(255, ridge * 255)))
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: size,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        return try? TextureResource(image: image, options: .init(semantic: .raw, mipmapsMode: .allocateAndGenerateAll))
+    }()
+
+    private func waterCausticsMaterial() -> UnlitMaterial? {
+        guard let tex = Self.waterCaustics else { return nil }
+        let strength = Float(max(0.0, 1.0 - lighting.night * 1.2)) * 0.42
+        guard strength > 0.02 else { return nil }
+        var m = UnlitMaterial(color: NSColor(srgbRed: 0.72, green: 0.96, blue: 1.0, alpha: 1))
+        m.textureCoordinateTransform = .init(offset: .zero, scale: [0.42, 0.42], rotation: 0.15)
+        m.blending = .transparent(opacity: .init(scale: strength, texture: .init(tex, sampler: Self.repeatSampler)))
+        return m
+    }
+
     private func rippledWater(_ color: String) -> PhysicallyBasedMaterial {
-        var m = material(color, roughness: 0.16, metallic: 0.1)
-        m.clearcoat = 0.85
+        var m = material(color, roughness: 0.05, metallic: 0.12)
+        m.clearcoat = 1.0
+        m.clearcoatRoughness = 0.03
         if let normal = Self.waterNormals { m.normal = .init(texture: .init(normal, sampler: Self.repeatSampler)) }
-        m.textureCoordinateTransform = .init(offset: .zero, scale: [0.55, 0.55], rotation: 0.2)
-        m.blending = .transparent(opacity: .init(floatLiteral: 0.80))
+        m.textureCoordinateTransform = .init(offset: .zero, scale: [0.58, 0.58], rotation: 0.2)
+        m.blending = .transparent(opacity: .init(floatLiteral: 0.72))
         return m
     }
 }

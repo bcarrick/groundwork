@@ -295,8 +295,13 @@ enum PlantModels {
             } else {
                 m.baseColor = .init(tint: srgbColor(c))
             }
-            m.roughness = .init(floatLiteral: type == "leaf" ? 0.8 : 0.7)
+            m.roughness = .init(floatLiteral: type == "leaf" ? 0.56 : 0.62)
             m.metallic = 0.0
+            if type == "leaf" {
+                m.clearcoat = 0.14
+                m.clearcoatRoughness = 0.45
+                m.sheen = .init(tint: NSColor(srgbRed: 0.42, green: 0.58, blue: 0.28, alpha: 1))
+            }
             m.faceCulling = .back
             out.append((d, m))
         }

@@ -101,7 +101,17 @@ struct EditorView: View {
         .focusedSceneValue(\.editorModel, model)
         .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }))
         .onDeleteCommand(perform: deleteSelection)
-        .onExitCommand { model.tool = .select }
+        .onExitCommand {
+            model.tool = .select
+            model.overlapStack = []
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .groundworkDidSaveDocument)) { note in
+            if let savedId = note.object as? String, savedId == project.id {
+                model.hasUnsavedChanges = false
+                handle.window?.isDocumentEdited = false
+                model.flashStatus("Saved")
+            }
+        }
         .task {
             if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" {
                 try? await Task.sleep(for: .seconds(1))
@@ -119,6 +129,8 @@ struct EditorView: View {
         .task { await DebugSnapshots.write(project) }
         .background(WindowReader { window in
             handle.window = window
+            window.isDocumentEdited = model.hasUnsavedChanges
+            WindowCloseGuard.install(on: window, handle: handle)
             EditorRegistry.shared.register(handle)
         })
         .onAppear(perform: connectHandle)
@@ -131,13 +143,19 @@ struct EditorView: View {
         let um = undoManager
         let box = model.undoBox
         let m = model
+        let h = handle
         handle.project = { doc.wrappedValue.project }
+        handle.hasUnsavedChanges = { m.hasUnsavedChanges }
+        handle.clearUnsavedChanges = {
+            m.hasUnsavedChanges = false
+            h.window?.isDocumentEdited = false
+        }
         handle.apply = { name, change in
             let before = doc.wrappedValue.project
             var after = before
             change(&after)
             guard after != before else { return }
-            Self.set(doc, after, undo: before, name: name, undoManager: um, box: box)
+            Self.set(doc, after, undo: before, name: name, undoManager: um, box: box, model: m, window: h.window)
         }
         handle.select = { m.selection = $0 }
         handle.undoManager = um
@@ -159,7 +177,8 @@ struct EditorView: View {
     private var plan: some View {
         VStack(spacing: 0) {
             WorkspaceHeader(title: "Site plan", symbol: "map") {
-                HStack(spacing: 2) {
+                HStack(spacing: 3) {
+                    planLayersMenu
                     Menu {
                         Picker("Plan Appearance", selection: Binding(get: { project.planAppearance ?? .color }, set: { style in
                             edit("Change Plan Appearance") { $0.planAppearance = style == .color ? nil : style }
@@ -179,12 +198,120 @@ struct EditorView: View {
             }
             PlanView(project: project, model: model, edit: edit)
                 .overlay(alignment: .bottomTrailing) { northArrow }
+                .overlay(alignment: .topLeading) { overlapLayerPill }
+        }
+    }
+
+    private var planLayersMenu: some View {
+        let hiddenCount = model.hiddenPlanLayers.count
+        return Menu {
+            ForEach(PlanLayerCategory.allCases) { cat in
+                let visible = !model.hiddenPlanLayers.contains(cat)
+                Button {
+                    if visible { model.hiddenPlanLayers.insert(cat) } else { model.hiddenPlanLayers.remove(cat) }
+                } label: {
+                    Label(cat.label, systemImage: visible ? "checkmark" : "")
+                }
+            }
+            Divider()
+            if let sel = model.selection, let obj = project.object(id: sel),
+               let cat = PlanLayerCategory.allCases.first(where: { $0.matches(obj) }) {
+                Button("Solo \(cat.label)") {
+                    model.hiddenPlanLayers = Set(PlanLayerCategory.allCases.filter { $0 != cat })
+                    model.flashStatus("Showing only \(cat.label)")
+                }
+            }
+            Button("Show All Layers") {
+                model.hiddenPlanLayers.removeAll()
+                model.flashStatus("All 2D layers visible")
+            }
+            .disabled(hiddenCount == 0)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "square.3.layers.3d")
+                if hiddenCount > 0 {
+                    Text("\(PlanLayerCategory.allCases.count - hiddenCount)/\(PlanLayerCategory.allCases.count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(hiddenCount > 0 ? GroundworkStyle.accent : .secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("2D Layers")
+        .help("Show, hide, or solo object layers in the 2D site plan")
+    }
+
+    @ViewBuilder
+    private var overlapLayerPill: some View {
+        let stacked: [DesignObject] = model.overlapStack.compactMap { project.object(id: $0) }
+        if stacked.count > 1 && model.tool == .select {
+            HStack(spacing: 5) {
+                Label("Layers", systemImage: "square.2.layers.3d.top.filled")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(stacked, id: \.id) { obj in
+                            let selected = model.selection == obj.id
+                            let rawName = obj.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            let label = rawName.isEmpty ? obj.typeLabel : rawName
+                            Button {
+                                model.selection = obj.id
+                            } label: {
+                                Text(label)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(selected ? GroundworkStyle.accent : Color.primary.opacity(0.08), in: Capsule())
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hovering in
+                                model.hoveredObjectId = hovering ? obj.id : nil
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 360)
+                Button {
+                    model.cycleOverlapSelection()
+                } label: {
+                    Text("Tab")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
+                .help("Press Tab or Option-click to cycle overlapping layers")
+                Button {
+                    model.overlapStack = []
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss layer switcher")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.primary.opacity(0.14)) }
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+            .padding(10)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
     private var scene: some View {
         VStack(spacing: 0) {
             WorkspaceHeader(title: "3D preview", symbol: "cube") {
+                lookPresetMenu
+                cameraAngleMenu
                 CameraModePicker(camera: model.camera)
                 WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
             }
@@ -193,6 +320,78 @@ struct EditorView: View {
                 model.selection = id
             }
         }
+    }
+
+    private var lookPresetMenu: some View {
+        Menu {
+            Button("Crisp Morning", systemImage: "sunrise") {
+                applyLookPreset(name: "Crisp Morning", time: 9.5, sky: "scattered", exposure: 1.04, lightsAuto: true, lightsOn: false)
+            }
+            Button("Bright Afternoon", systemImage: "sun.max") {
+                applyLookPreset(name: "Bright Afternoon", time: 14.5, sky: "clear", exposure: 1.0, lightsAuto: true, lightsOn: false)
+            }
+            Button("Golden Hour", systemImage: "sun.horizon") {
+                applyLookPreset(name: "Golden Hour", time: 18.75, sky: "scattered", exposure: 1.08, lightsAuto: true, lightsOn: true)
+            }
+            Button("Twilight Showcase", systemImage: "moon.stars") {
+                applyLookPreset(name: "Twilight Showcase", time: 20.5, sky: "clear", exposure: 1.12, lightsAuto: false, lightsOn: true)
+            }
+            Button("Soft Overcast", systemImage: "cloud") {
+                applyLookPreset(name: "Soft Overcast", time: 13.0, sky: "overcast", exposure: 1.06, lightsAuto: true, lightsOn: false)
+            }
+        } label: {
+            Image(systemName: "sun.horizon")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("3D Look Preset")
+        .help("1-click 3D lighting & sky presets (Morning, Afternoon, Golden Hour, Twilight)")
+    }
+
+    private var cameraAngleMenu: some View {
+        Menu {
+            Button("Site Overview", systemImage: "viewfinder") { frameScene() }
+            Button("Architectural 3/4 Hero", systemImage: "camera") { setArchitecturalHeroCamera() }
+            Button("Eye-Level Backyard View", systemImage: "figure.stand") { setEyeLevelCamera() }
+        } label: {
+            Image(systemName: "camera.aperture")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Quick Camera Angles")
+        .help("Jump to architectural hero, eye-level backyard, or full overview camera")
+    }
+
+    private func applyLookPreset(name: String, time: Double, sky: String, exposure: Double, lightsAuto: Bool, lightsOn: Bool) {
+        edit("Apply \(name)") { p in
+            p.env.time = time
+            p.env.sky = sky
+            p.env.exposure = exposure
+            p.env.lightsAuto = lightsAuto
+            p.env.lightsOn = lightsOn
+            p.env.fireOn = true
+        }
+        model.flashStatus(name)
+    }
+
+    private func setArchitecturalHeroCamera() {
+        let s = project.site
+        let cx = Float(s.x + s.width / 2)
+        let cz = Float(-(s.y + s.depth / 2))
+        let span = Float(max(s.width, s.depth))
+        model.camera.jumpTo(target: SIMD3(cx, 1.4, cz), distance: max(14, span * 0.58), yaw: -0.62, pitch: 0.24)
+        model.flashStatus("Architectural Hero View")
+    }
+
+    private func setEyeLevelCamera() {
+        let s = project.site
+        let cx = Float(s.x + s.width / 2)
+        let cz = Float(-(s.y + s.depth / 2))
+        let span = Float(max(s.width, s.depth))
+        model.camera.jumpTo(target: SIMD3(cx, 1.6, cz), distance: max(9, span * 0.36), yaw: -0.35, pitch: 0.08)
+        model.flashStatus("Eye-Level Yard View")
     }
 
     private var northArrow: some View {
@@ -230,13 +429,16 @@ struct EditorView: View {
         var after = before
         change(&after)
         guard after != before else { return }
-        Self.set($document, after, undo: before, name: actionName, undoManager: undoManager, box: model.undoBox)
+        Self.set($document, after, undo: before, name: actionName, undoManager: undoManager, box: model.undoBox, model: model, window: handle.window)
     }
 
-    private static func set(_ doc: Binding<ProjectDocument>, _ value: Project, undo old: Project, name: String, undoManager: UndoManager?, box: UndoBox) {
+    private static func set(_ doc: Binding<ProjectDocument>, _ value: Project, undo old: Project, name: String, undoManager: UndoManager?, box: UndoBox, model: EditorModel, window: NSWindow?) {
         doc.wrappedValue.project = value
+        model.hasUnsavedChanges = true
+        window?.isDocumentEdited = true
         undoManager?.registerUndo(withTarget: box) { box in
-            set(doc, old, undo: value, name: name, undoManager: undoManager, box: box)
+            set(doc, old, undo: value, name: name, undoManager: undoManager, box: box, model: model, window: window)
+            model.flashStatus("Undid \(name)")
         }
         undoManager?.setActionName(name)
     }
@@ -263,7 +465,7 @@ struct StatusBar: View {
         if model.tool == .select {
             return project.objects.isEmpty
                 ? "Choose a shape in the library to start drawing."
-                : "Click to select. Drag to move or reshape."
+                : "Click to select. Option-click or Tab cycles overlapping layers."
         }
         return model.tool.hint
     }
@@ -279,6 +481,15 @@ struct StatusBar: View {
             Text(hint)
                 .lineLimit(1)
                 .help(model.viewMode == .scene ? hint : model.tool.hint)
+            if let status = model.statusMessage {
+                Text(status)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GroundworkStyle.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(GroundworkStyle.accent.opacity(0.14), in: Capsule())
+                    .transition(.opacity)
+            }
             Spacer(minLength: 4)
             if model.viewMode == .scene && model.tool != .select {
                 Button("Show Plan", action: showPlan)

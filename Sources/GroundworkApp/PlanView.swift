@@ -23,6 +23,8 @@ struct PlanView: NSViewRepresentable {
     func updateNSView(_ v: PlanCanvas, context: Context) {
         v.edit = edit
         v.model = model
+        v.hiddenLayers = model.hiddenPlanLayers
+        v.hoveredObjectId = model.hoveredObjectId
         v.update(project: project, selection: model.selection, tool: model.tool, fitRequest: model.fitRequest)
         v.applyZoomRequest(model.planZoomSteps)
     }
@@ -39,6 +41,14 @@ final class PlanCanvas: NSView {
     var showBackground = true
     var showsWorkspaceGuides = false
     var zoomRequest = 0
+    var hiddenLayers: Set<PlanLayerCategory> = []
+    var hoveredObjectId: String?
+
+    private func isLayerVisible(_ o: DesignObject) -> Bool {
+        guard !printMode, !hiddenLayers.isEmpty else { return true }
+        for cat in hiddenLayers where cat.matches(o) { return false }
+        return true
+    }
 
     private static let draftingPaper = NSColor(hex: "#EAEFE3")
     private static let draftingMargin = NSColor(hex: "#DCE4D9")
@@ -205,14 +215,19 @@ final class PlanCanvas: NSView {
             if case .move(let id, let s, let c) = drag { return (id, c.x - s.x, c.y - s.y) }
             return nil
         }()
-        for obj in project.objects.sorted(by: { drawOrder($0) < drawOrder($1) }) where !obj.isHidden {
+        for obj in project.objects.sorted(by: { drawOrder($0) < drawOrder($1) }) where !obj.isHidden && isLayerVisible(obj) {
             var o = obj
             if let m = moving, m.0 == obj.id { o = obj.translated(dx: m.1, dy: m.2) }
             o = pathPreview(o)
             draw(o, ctx)
+            if o.id == hoveredObjectId, o.id != selection, !printMode, project.isVisible(o) {
+                drawHoverOutline(o, ctx)
+            }
             if o.id == selection, project.isVisible(o) { drawSelection(o, ctx) }
         }
-        drawMarkup(ctx)
+        if !hiddenLayers.contains(.markup) || printMode {
+            drawMarkup(ctx)
+        }
         if printMode {
             if showDims { drawDimensions(ctx) }
             if showLabels { drawObjectLabels(ctx) }
@@ -722,54 +737,114 @@ final class PlanCanvas: NSView {
         return pts.map { Vec2(c.x + ($0.x - c.x) * sx, c.y + ($0.y - c.y) * sy) }
     }
 
-    // MARK: - Hit testing
-
-    private func hitTest(_ p: Vec2) -> String? {
-        let tol = Double(6 / scale)
-        for o in project.objects.sorted(by: { drawOrder($0) > drawOrder($1) }) where project.isVisible(o) {
-            switch o {
-            case .plant(let pl):
-                let (r, _) = plantLook(pl)
-                if hypot(p.x - pl.x, p.y - pl.y) <= Double(r / scale) + tol { return o.id }
-            case .item(let i):
-                if Polygon.contains(itemQuad(i), p) { return o.id }
-            case .stairs(let s):
-                if stairQuads(s).contains(where: { Polygon.contains($0, p) }) { return o.id }
-            case .kitchen(let k):
-                if kitchenQuads(k).contains(where: { Polygon.contains($0, p) }) { return o.id }
-            case .label(let l):
-                if abs(p.x - l.x) < max(1, l.size * Double(l.text.count) * 0.3), abs(p.y - l.y) < l.size { return o.id }
-            case .terrainPoint(let t):
-                if hypot(p.x - t.x, p.y - t.y) < tol * 2 { return o.id }
-            case .wall(let w):
-                let pts = PathMath.tessellate(w.points, closed: w.closed)
-                if Polygon.distanceToPolyline(p, pts, closed: w.closed) <= w.thickness / 2 + tol { return o.id }
-            case .propertyLine, .terrainLine:
-                if let pts = o.points, Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol { return o.id }
-            case .hardscape(let h) where h.road != nil:
-                if let road = h.road, road.outline(extra: road.sidewalk).contains(where: { shape in
-                    Polygon.contains(shape.outer, p) && !shape.holes.contains(where: { Polygon.contains($0, p) })
-                }) { return o.id }
-            case .other(let type, let raw):
-                guard ["markup", "section", "stringLights"].contains(type) else { continue }
-                let pts = Markup.points(raw)
-                guard !pts.isEmpty else { continue }
-                let kind = raw["kind"]?.stringValue
-                if MarkupKind(rawValue: kind ?? "")?.isPoint == true {
-                    if hypot(p.x - pts[0].x, p.y - pts[0].y) < max(tol * 3, (raw["fontSize"]?.doubleValue ?? 0.3) * 2) { return o.id }
-                } else if (kind == "rect" || kind == "cloud"), pts.count >= 2, let r = Rect2(pts) {
-                    let ring = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)]
-                    if Polygon.distanceToPolyline(p, ring, closed: true) <= tol * 1.5 { return o.id }
-                } else if kind == "circle", pts.count >= 2 {
-                    if abs(hypot(p.x - pts[0].x, p.y - pts[0].y) - hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)) <= tol * 1.5 { return o.id }
-                } else if Polygon.distanceToPolyline(p, pts, closed: false) <= tol * 1.5 {
-                    return o.id
-                }
-            default:
-                if let pts = o.points, Polygon.contains(PathMath.tessellate(pts, closed: true), p) { return o.id }
+    private func drawHoverOutline(_ o: DesignObject, _ ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor(srgbRed: 0.24, green: 0.62, blue: 0.44, alpha: 0.82).cgColor)
+        ctx.setLineWidth(2.0)
+        ctx.setLineDash(phase: 0, lengths: [5, 3])
+        switch o {
+        case .plant(let p):
+            let (r, _) = plantLook(p)
+            let c = toView(Vec2(p.x, p.y))
+            ctx.strokeEllipse(in: CGRect(x: c.x - r - 2, y: c.y - r - 2, width: 2 * r + 4, height: 2 * r + 4))
+        case .item(let i):
+            ctx.addPath(cgPath(itemQuad(i), closed: true)); ctx.strokePath()
+        case .stairs(let s):
+            for q in stairQuads(s) { ctx.addPath(cgPath(q, closed: true)) }
+            ctx.strokePath()
+        case .kitchen(let k):
+            for q in kitchenQuads(k) { ctx.addPath(cgPath(q, closed: true)) }
+            ctx.strokePath()
+        case .terrainPoint(let t):
+            let c = toView(Vec2(t.x, t.y))
+            ctx.strokeEllipse(in: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14))
+        default:
+            if let pts = o.points {
+                ctx.addPath(cgPath(PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed))
+                ctx.strokePath()
             }
         }
-        return nil
+        ctx.restoreGState()
+    }
+
+    // MARK: - Hit testing
+
+    private func hitMatches(_ o: DesignObject, at p: Vec2, tol: Double) -> Bool {
+        switch o {
+        case .plant(let pl):
+            let (r, _) = plantLook(pl)
+            return hypot(p.x - pl.x, p.y - pl.y) <= Double(r / scale) + tol
+        case .item(let i):
+            return Polygon.contains(itemQuad(i), p)
+        case .stairs(let s):
+            return stairQuads(s).contains(where: { Polygon.contains($0, p) })
+        case .kitchen(let k):
+            return kitchenQuads(k).contains(where: { Polygon.contains($0, p) })
+        case .label(let l):
+            return abs(p.x - l.x) < max(1, l.size * Double(l.text.count) * 0.3) && abs(p.y - l.y) < l.size
+        case .terrainPoint(let t):
+            return hypot(p.x - t.x, p.y - t.y) < tol * 2
+        case .wall(let w):
+            let pts = PathMath.tessellate(w.points, closed: w.closed)
+            return Polygon.distanceToPolyline(p, pts, closed: w.closed) <= w.thickness / 2 + tol
+        case .propertyLine, .terrainLine:
+            if let pts = o.points {
+                return Polygon.distanceToPolyline(p, PathMath.tessellate(pts, closed: o.isClosed), closed: o.isClosed) <= tol
+            }
+            return false
+        case .hardscape(let h) where h.road != nil:
+            if let road = h.road {
+                return road.outline(extra: road.sidewalk).contains(where: { shape in
+                    Polygon.contains(shape.outer, p) && !shape.holes.contains(where: { Polygon.contains($0, p) })
+                })
+            }
+            return false
+        case .other(let type, let raw):
+            guard ["markup", "section", "stringLights"].contains(type) else { return false }
+            let pts = Markup.points(raw)
+            guard !pts.isEmpty else { return false }
+            let kind = raw["kind"]?.stringValue
+            if MarkupKind(rawValue: kind ?? "")?.isPoint == true {
+                return hypot(p.x - pts[0].x, p.y - pts[0].y) < max(tol * 3, (raw["fontSize"]?.doubleValue ?? 0.3) * 2)
+            } else if (kind == "rect" || kind == "cloud"), pts.count >= 2, let r = Rect2(pts) {
+                let ring = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)]
+                return Polygon.distanceToPolyline(p, ring, closed: true) <= tol * 1.5
+            } else if kind == "circle", pts.count >= 2 {
+                return abs(hypot(p.x - pts[0].x, p.y - pts[0].y) - hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)) <= tol * 1.5
+            } else {
+                return Polygon.distanceToPolyline(p, pts, closed: false) <= tol * 1.5
+            }
+        default:
+            if let pts = o.points {
+                return Polygon.contains(PathMath.tessellate(pts, closed: true), p)
+            }
+            return false
+        }
+    }
+
+    private func approxArea(_ o: DesignObject) -> Double {
+        guard let pts = o.points, pts.count >= 3 else { return 0 }
+        return abs(Polygon.signedArea(PathMath.tessellate(pts, closed: true)))
+    }
+
+    /// Returns all visible objects under `p` ordered top-to-bottom (smaller polygons win ties).
+    private func hitTestAll(_ p: Vec2) -> [String] {
+        let tol = Double(6 / scale)
+        let ordered = project.objects.enumerated().sorted { a, b in
+            let da = drawOrder(a.element), db = drawOrder(b.element)
+            if da != db { return da > db }
+            let aa = approxArea(a.element), ab = approxArea(b.element)
+            if abs(aa - ab) > 0.25 { return aa < ab }
+            return a.offset > b.offset
+        }
+        return ordered.compactMap { _, o in
+            guard project.isVisible(o), isLayerVisible(o), hitMatches(o, at: p, tol: tol) else { return nil }
+            return o.id
+        }
+    }
+
+    private func hitTest(_ p: Vec2) -> String? {
+        hitTestAll(p).first
     }
 
     // MARK: - Mouse and keyboard
@@ -791,15 +866,30 @@ final class PlanCanvas: NSView {
             if event.clickCount >= 2 { finishStringLights() } else { wallPoints.append(snap(p)) }
         case .select:
             if let handled = pathHandleDown(event, vp: vp, p: p), handled { break }
-            if let id = hitTest(p) {
-                model?.selection = id
+            let hits = hitTestAll(p)
+            model?.overlapStack = hits.count > 1 ? hits : []
+            if !hits.isEmpty {
+                let chosen: String
+                if event.modifierFlags.contains(.option), hits.count > 1,
+                   let cur = model?.selection, let idx = hits.firstIndex(of: cur) {
+                    let next = (idx + 1) % hits.count
+                    chosen = hits[next]
+                    model?.flashStatus("Layer \(next + 1) of \(hits.count)")
+                } else if let cur = model?.selection, hits.contains(cur) {
+                    // Keep the already-selected layer so users can drag an underlying object directly.
+                    chosen = cur
+                } else {
+                    chosen = hits[0]
+                }
+                model?.selection = chosen
                 let locked: Bool = {
-                    if let object = project.object(id: id) { return project.isLocked(object) }
+                    if let object = project.object(id: chosen) { return project.isLocked(object) }
                     return false
                 }()
-                drag = locked ? .none : .move(id: id, start: p, current: p)
+                drag = locked ? .none : .move(id: chosen, start: p, current: p)
             } else {
                 model?.selection = nil
+                model?.overlapStack = []
                 drag = .pan(last: vp)
             }
         case .rectangle(let kind):
@@ -966,14 +1056,29 @@ final class PlanCanvas: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        let vp = convert(event.locationInWindow, from: nil)
+        let p = toPlan(vp)
+        if tool == .select {
+            let hit = hitTest(p)
+            if hoveredObjectId != hit {
+                hoveredObjectId = hit
+                model?.hoveredObjectId = hit
+                needsDisplay = true
+            }
+            return
+        }
+        if hoveredObjectId != nil {
+            hoveredObjectId = nil
+            model?.hoveredObjectId = nil
+        }
         if tool.isBrush {
-            hover = toPlan(convert(event.locationInWindow, from: nil))
+            hover = p
             needsDisplay = true
             return
         }
         let drawingPolygon: Bool = { if case .rectangle = tool { return !wallPoints.isEmpty }; return false }()
         guard tool.isPolyline || drawingPolygon else { return }
-        hover = snap(toPlan(convert(event.locationInWindow, from: nil)))
+        hover = snap(p)
         needsDisplay = true
     }
 
@@ -1151,28 +1256,113 @@ final class PlanCanvas: NSView {
     }
 
     private var menuTarget: (id: String, handle: PathHandle)?
+    private var contextObjectId: String?
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let vp = convert(event.locationInWindow, from: nil)
-        guard tool == .select, let (o, handle) = pathHandle(at: vp) else { return super.menu(for: event) }
-        menuTarget = (o.id, handle)
+        let p = toPlan(vp)
+        guard tool == .select else { return super.menu(for: event) }
         let menu = NSMenu()
-        switch handle {
-        case .vertex:
-            let item = menu.addItem(withTitle: "Delete Point", action: #selector(menuDeletePoint), keyEquivalent: "")
-            item.target = self
-            item.isEnabled = (o.points?.count ?? 0) > PathEdit.minimumPoints(o)
-        case .edgeMiddle(let e), .edge(let e, _):
-            menu.addItem(withTitle: "Add Point Here", action: #selector(menuAddPoint), keyEquivalent: "").target = self
-            let straighten = menu.addItem(withTitle: "Straighten Edge", action: #selector(menuStraighten), keyEquivalent: "")
-            straighten.target = self
-            straighten.isEnabled = o.points?[e].b != nil
-            menu.addItem(withTitle: "Arc through Point…", action: #selector(menuThreePointArc), keyEquivalent: "").target = self
-            let tangent = menu.addItem(withTitle: "Tangent Arc from Previous Edge", action: #selector(menuTangentArc), keyEquivalent: "")
-            tangent.target = self
-            tangent.isEnabled = e > 0 || o.isClosed
+        if let (o, handle) = pathHandle(at: vp) {
+            menuTarget = (o.id, handle)
+            switch handle {
+            case .vertex:
+                let item = menu.addItem(withTitle: "Delete Point", action: #selector(menuDeletePoint), keyEquivalent: "")
+                item.target = self
+                item.isEnabled = (o.points?.count ?? 0) > PathEdit.minimumPoints(o)
+            case .edgeMiddle(let e), .edge(let e, _):
+                menu.addItem(withTitle: "Add Point Here", action: #selector(menuAddPoint), keyEquivalent: "").target = self
+                let straighten = menu.addItem(withTitle: "Straighten Edge", action: #selector(menuStraighten), keyEquivalent: "")
+                straighten.target = self
+                straighten.isEnabled = o.points?[e].b != nil
+                menu.addItem(withTitle: "Arc through Point…", action: #selector(menuThreePointArc), keyEquivalent: "").target = self
+                let tangent = menu.addItem(withTitle: "Tangent Arc from Previous Edge", action: #selector(menuTangentArc), keyEquivalent: "")
+                tangent.target = self
+                tangent.isEnabled = e > 0 || o.isClosed
+            }
         }
-        return menu
+        let hits = hitTestAll(p)
+        if !hits.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            if hits.count > 1 {
+                let header = menu.addItem(withTitle: "Select Overlapping (\(hits.count))", action: nil, keyEquivalent: "")
+                header.isEnabled = false
+                for id in hits {
+                    guard let obj = project.object(id: id) else { continue }
+                    let objName = obj.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let label = objName.isEmpty ? obj.typeLabel : "\(objName) (\(obj.typeLabel))"
+                    let mi = menu.addItem(withTitle: label, action: #selector(menuSelectObject(_:)), keyEquivalent: "")
+                    mi.target = self
+                    mi.representedObject = id
+                    mi.state = id == selection ? .on : .off
+                }
+                menu.addItem(.separator())
+            }
+            let targetId = (selection != nil && hits.contains(selection!)) ? selection! : hits[0]
+            contextObjectId = targetId
+            if let obj = project.object(id: targetId) {
+                let objName = obj.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let label = objName.isEmpty ? obj.typeLabel : objName
+                let locked = project.isLocked(obj)
+                menu.addItem(withTitle: "Bring “\(label)” to Front", action: #selector(menuBringToFront), keyEquivalent: "").target = self
+                menu.addItem(withTitle: "Send “\(label)” to Back", action: #selector(menuSendToBack), keyEquivalent: "").target = self
+                menu.addItem(.separator())
+                menu.addItem(withTitle: locked ? "Unlock “\(label)”" : "Lock “\(label)”", action: #selector(menuToggleLock), keyEquivalent: "").target = self
+                menu.addItem(withTitle: "Hide “\(label)”", action: #selector(menuHideObject), keyEquivalent: "").target = self
+                let del = menu.addItem(withTitle: "Delete “\(label)”", action: #selector(menuDeleteObject), keyEquivalent: "")
+                del.target = self
+                del.isEnabled = !locked
+            }
+        }
+        return menu.items.isEmpty ? super.menu(for: event) : menu
+    }
+
+    @objc private func menuSelectObject(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        model?.selection = id
+        needsDisplay = true
+    }
+
+    @objc private func menuBringToFront() {
+        guard let id = contextObjectId else { return }
+        edit?("Bring to Front") { pr in
+            guard let i = pr.index(of: id) else { return }
+            let obj = pr.objects.remove(at: i)
+            pr.objects.append(obj)
+        }
+    }
+
+    @objc private func menuSendToBack() {
+        guard let id = contextObjectId else { return }
+        edit?("Send to Back") { pr in
+            guard let i = pr.index(of: id) else { return }
+            let obj = pr.objects.remove(at: i)
+            pr.objects.insert(obj, at: 0)
+        }
+    }
+
+    @objc private func menuToggleLock() {
+        guard let id = contextObjectId else { return }
+        edit?("Toggle Lock") { pr in
+            guard let i = pr.index(of: id) else { return }
+            let was = pr.objects[i].isLocked
+            pr.objects[i] = pr.objects[i].settingLocked(!was)
+        }
+    }
+
+    @objc private func menuHideObject() {
+        guard let id = contextObjectId else { return }
+        edit?("Hide Object") { pr in
+            guard let i = pr.index(of: id) else { return }
+            pr.objects[i] = pr.objects[i].settingHidden(true)
+        }
+        if model?.selection == id { model?.selection = nil }
+    }
+
+    @objc private func menuDeleteObject() {
+        guard let id = contextObjectId, let obj = project.object(id: id), !project.isLocked(obj) else { return }
+        edit?("Delete") { $0.objects.removeAll { $0.id == id } }
+        if model?.selection == id { model?.selection = nil }
     }
 
     private var edgeMenuTarget: (String, Int)? {
@@ -1252,15 +1442,23 @@ final class PlanCanvas: NSView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case 48: // Tab — cycle through overlapping objects at the last click
+            if tool == .select, let model, model.overlapStack.count > 1 {
+                model.cycleOverlapSelection(step: event.modifierFlags.contains(.shift) ? -1 : 1)
+            } else {
+                super.keyDown(with: event)
+            }
         case 51, 117: // delete, forward delete
             if let id = model?.selection, let object = project.object(id: id), !project.isLocked(object) {
                 edit?("Delete") { $0.objects.removeAll { $0.id == id } }
                 model?.selection = nil
+                model?.overlapStack = []
             }
         case 53: // escape
             wallPoints = []
             strokePath = []
             model?.tool = .select
+            model?.overlapStack = []
         case 36, 76: // return, enter
             if case .wall(let kind) = tool { finishWall(kind) }
             if tool == .terrainLine { finishTerrainLine() }

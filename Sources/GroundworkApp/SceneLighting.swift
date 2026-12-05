@@ -65,23 +65,29 @@ struct LightingState {
     }
 
     var sunColor: NSColor {
-        if night > 0.5 { return NSColor(srgbRed: 0.62, green: 0.70, blue: 0.95, alpha: 1) }
-        return NSColor(srgbRed: 1, green: 0.96 - 0.22 * golden, blue: 0.90 - 0.45 * golden, alpha: 1)
+        if night > 0.5 { return NSColor(srgbRed: 0.58, green: 0.68, blue: 0.96, alpha: 1) }
+        return NSColor(srgbRed: 1.0, green: 0.955 - 0.25 * golden, blue: 0.87 - 0.50 * golden, alpha: 1)
     }
 
     /// Lux-ish intensity for RealityKit's directional light.
-    var sunIntensity: Float { night > 0.5 ? 1600 : Float(3400 * (1 - night) * (0.55 + 0.45 * (1 - golden)) * (skyStyle == "overcast" ? 0.34 : 1)) }
-    /// Image-based light exponent (sky fill).
-    var skyExposure: Float { Float(0.4 - 0.9 * night) }
+    var sunIntensity: Float {
+        night > 0.5
+            ? 1400
+            : Float(3850 * (1 - night) * (0.58 + 0.42 * (1 - golden)) * (skyStyle == "overcast" ? 0.36 : 1))
+    }
+    /// Image-based light exponent (sky fill). Richer shadows in bright sun, cool fill at dusk.
+    var skyExposure: Float {
+        Float(0.28 + 0.14 * (skyStyle == "overcast" ? 1 : 0) - 0.95 * night)
+    }
 
     /// Sky gradient colors: zenith, horizon, ground.
     var skyColors: (NSColor, NSColor, NSColor) {
-        let day = (NSColor(srgbRed: 0.52, green: 0.70, blue: 0.92, alpha: 1), NSColor(srgbRed: 0.86, green: 0.91, blue: 0.95, alpha: 1))
-        let dusk = (NSColor(srgbRed: 0.30, green: 0.36, blue: 0.62, alpha: 1), NSColor(srgbRed: 0.98, green: 0.66, blue: 0.42, alpha: 1))
-        let nightC = (NSColor(srgbRed: 0.05, green: 0.08, blue: 0.17, alpha: 1), NSColor(srgbRed: 0.16, green: 0.20, blue: 0.32, alpha: 1))
+        let day = (NSColor(srgbRed: 0.36, green: 0.60, blue: 0.89, alpha: 1), NSColor(srgbRed: 0.82, green: 0.90, blue: 0.96, alpha: 1))
+        let dusk = (NSColor(srgbRed: 0.22, green: 0.31, blue: 0.58, alpha: 1), NSColor(srgbRed: 0.98, green: 0.61, blue: 0.36, alpha: 1))
+        let nightC = (NSColor(srgbRed: 0.04, green: 0.07, blue: 0.15, alpha: 1), NSColor(srgbRed: 0.12, green: 0.17, blue: 0.29, alpha: 1))
         var top = day.0.mixed(with: dusk.0, CGFloat(golden)), hor = day.1.mixed(with: dusk.1, CGFloat(golden))
         top = top.mixed(with: nightC.0, CGFloat(night)); hor = hor.mixed(with: nightC.1, CGFloat(night))
-        let ground = NSColor(srgbRed: 0.42, green: 0.48, blue: 0.36, alpha: 1).mixed(with: .black, CGFloat(0.6 * night))
+        let ground = NSColor(srgbRed: 0.38, green: 0.45, blue: 0.32, alpha: 1).mixed(with: .black, CGFloat(0.65 * night))
         return (top, hor, ground)
     }
 }
@@ -105,7 +111,7 @@ extension SceneBuilder {
         let sun = DirectionalLight()
         sun.light.intensity = state.sunIntensity
         sun.light.color = state.sunColor
-        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: Float(max(60, max(p.site.width, p.site.depth) * 2)), depthBias: 3)
+        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: Float(max(45, min(140, max(p.site.width, p.site.depth) * 1.65))), depthBias: 1.5)
         let target = SIMD3<Float>(Float(p.site.x + p.site.width / 2), 0, Float(-(p.site.y + p.site.depth / 2)))
         sun.look(at: target, from: target + state.sunDirection * 60, relativeTo: nil)
         root.addChild(sun)

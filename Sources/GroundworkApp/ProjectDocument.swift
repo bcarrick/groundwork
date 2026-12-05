@@ -26,6 +26,11 @@ struct ProjectDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         var p = project
         p.modified = Date().timeIntervalSince1970 * 1000
-        return FileWrapper(regularFileWithContents: try p.encoded())
+        let data = try p.encoded()
+        let savedId = p.id
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .groundworkDidSaveDocument, object: savedId)
+        }
+        return FileWrapper(regularFileWithContents: data)
     }
 }

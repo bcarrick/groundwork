@@ -161,9 +161,14 @@ final class GroundworkARView: ARView {
         }
     }
 
-    /// Fog in the live view only (see LiveFog).
+    /// Atmospheric fog & filmic color grade in the live view (see LiveFog).
     private func updateFog(_ project: Project) {
-        fog.configure(density: project.env.fogDensity(siteSpanM: max(project.site.width, project.site.depth)), horizon: builder.lighting.skyColors.1)
+        let light = builder.lighting
+        fog.configure(density: project.env.fogDensity(siteSpanM: max(project.site.width, project.site.depth)),
+                      horizon: light.skyColors.1,
+                      exposure: project.env.exposure,
+                      golden: light.golden,
+                      night: light.night)
     }
 
     private var pendingTask: Task<Void, Never>?

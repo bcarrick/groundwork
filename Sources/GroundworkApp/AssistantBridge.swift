@@ -12,6 +12,8 @@ final class EditorHandle {
     var project: () -> Project = { .new() }
     var apply: (String, (inout Project) -> Void) -> Void = { _, _ in }
     var select: (String?) -> Void = { _ in }
+    var hasUnsavedChanges: () -> Bool = { false }
+    var clearUnsavedChanges: () -> Void = {}
     var undoManager: UndoManager?
     weak var window: NSWindow?
 }

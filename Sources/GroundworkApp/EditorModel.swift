@@ -193,6 +193,44 @@ enum Tool: Equatable {
     }
 }
 
+enum PlanLayerCategory: String, CaseIterable, Identifiable {
+    case houses, hardscapes, walls, plants, items, terrain, markup
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .houses: "Houses"
+        case .hardscapes: "Patios, Pools & Decks"
+        case .walls: "Walls & Fences"
+        case .plants: "Plants & Trees"
+        case .items: "Objects & Kitchens"
+        case .terrain: "Terrain & Grading"
+        case .markup: "Markup & Irrigation"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .houses: "house"
+        case .hardscapes: "square.grid.3x3"
+        case .walls: "line.diagonal"
+        case .plants: "leaf"
+        case .items: "chair.lounge"
+        case .terrain: "mountain.2"
+        case .markup: "pencil.and.ruler"
+        }
+    }
+    func matches(_ o: DesignObject) -> Bool {
+        switch o {
+        case .house: self == .houses
+        case .hardscape, .deck, .planter, .pergola, .custom, .stairs: self == .hardscapes
+        case .wall, .propertyLine: self == .walls
+        case .plant: self == .plants
+        case .item, .kitchen: self == .items
+        case .terrainPoint, .terrainLine: self == .terrain
+        case .label, .other: self == .markup
+        }
+    }
+}
+
 /// Box used as the undo manager's target (it needs a class instance).
 final class UndoBox {}
 
@@ -214,5 +252,43 @@ final class EditorModel {
     var paintMaterial = "mulch-brown"
     /// Layer for new utility lines.
     var markupLayer = "elec"
+    /// 2D plan layer categories temporarily hidden to make editing underneath easy.
+    var hiddenPlanLayers: Set<PlanLayerCategory> = []
+    /// Overlapping object IDs under the last 2D click (top-to-bottom), for 1-click layer switching.
+    var overlapStack: [String] = []
+    /// Object currently hovered in 2D or in the overlap layer pill.
+    var hoveredObjectId: String?
+    /// Tracks whether the document has edits not yet written to disk.
+    var hasUnsavedChanges = false
+    /// Brief user feedback message shown in the status bar.
+    var statusMessage: String?
+    private var statusTask: Task<Void, Never>?
     let undoBox = UndoBox()
+
+    func isLayerVisible(_ o: DesignObject) -> Bool {
+        guard !hiddenPlanLayers.isEmpty else { return true }
+        for cat in hiddenPlanLayers where cat.matches(o) { return false }
+        return true
+    }
+
+    func cycleOverlapSelection(step: Int = 1) {
+        guard overlapStack.count > 1 else { return }
+        if let cur = selection, let idx = overlapStack.firstIndex(of: cur) {
+            let next = (idx + step + overlapStack.count) % overlapStack.count
+            selection = overlapStack[next]
+            flashStatus("Layer \(next + 1) of \(overlapStack.count)")
+        } else {
+            selection = overlapStack.first
+        }
+    }
+
+    func flashStatus(_ message: String) {
+        statusMessage = message
+        statusTask?.cancel()
+        statusTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled else { return }
+            self?.statusMessage = nil
+        }
+    }
 }

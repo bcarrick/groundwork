@@ -33,20 +33,68 @@ extension SceneBuilder {
         if let m = mesh(res.faces, doubleSided: true) { e.addChild(model(m, material(h.roofMat, snow: site.project.env.season == "winter" ? site.project.env.snowCover ?? 0 : 0))) }
         // Gable walls above the wall top use the siding.
         if !h.roofOnly, let m = mesh(res.gableWalls, doubleSided: false) { e.addChild(model(m, material(h.wall))) }
-        // Fascia band along the eaves.
+        // Fascia band + subtle half-round gutter channel along the eaves.
         if h.roof.fascia > 0, res.eaveOutline.count >= 3 {
             var m = MeshData()
+            var gutter = MeshData()
             let ring = Mesh.ccw(res.eaveOutline)
-            let y1 = top + res.eaveZ, y0 = y1 - h.roof.fascia * 0.6
+            let y1 = top + res.eaveZ, y0 = y1 - h.roof.fascia * 0.68
             for i in ring.indices {
                 let a = ring[i], b = ring[(i + 1) % ring.count]
                 let len = hypot(b.x - a.x, b.y - a.y)
                 guard len > 1e-6 else { continue }
-                let n = SIMD3<Float>(Float((b.y - a.y) / len), 0, Float((b.x - a.x) / len))
+                let dx = (b.x - a.x) / len, dy = (b.y - a.y) / len
+                let out = Vec2(dy, -dx)
+                let n = SIMD3<Float>(Float(out.x), 0, Float(-out.y))
                 m.addFan([Mesh.p3(a, y0), Mesh.p3(b, y0), Mesh.p3(b, y1), Mesh.p3(a, y1)], normal: n)
                 m.addFan([Mesh.p3(a, y1), Mesh.p3(b, y1), Mesh.p3(b, y0), Mesh.p3(a, y0)], normal: -n)
+                // Protruding K-style gutter lip right along the eave edge.
+                let aOut = Vec2(a.x + out.x * 0.075, a.y + out.y * 0.075)
+                let bOut = Vec2(b.x + out.x * 0.075, b.y + out.y * 0.075)
+                let gy1 = y1 - 0.015, gy0 = gy1 - 0.085
+                gutter.addFan([Mesh.p3(aOut, gy0), Mesh.p3(bOut, gy0), Mesh.p3(bOut, gy1), Mesh.p3(aOut, gy1)], normal: n)
+                gutter.addFan([Mesh.p3(a, gy0), Mesh.p3(b, gy0), Mesh.p3(bOut, gy0), Mesh.p3(aOut, gy0)], normal: [0, -1, 0])
             }
             if let r = m.resource() { e.addChild(model(r, material(h.trim))) }
+            if let gr = gutter.resource() {
+                var gMat = material(h.trim)
+                gMat.roughness = 0.38
+                gMat.metallic = 0.25
+                e.addChild(model(gr, gMat))
+            }
+        }
+        // Raised ridge / hip cap strips along upper roof seams for crisp architectural silhouettes.
+        var ridgeEdges: [(Vec3, Vec3)] = []
+        for f in res.faces where f.points.count >= 3 {
+            for i in f.points.indices {
+                let a = f.points[i], b = f.points[(i + 1) % f.points.count]
+                if a.z > res.eaveZ + 0.15 && b.z > res.eaveZ + 0.15 && hypot(b.x - a.x, b.y - a.y) > 0.25 {
+                    ridgeEdges.append((a, b))
+                }
+            }
+        }
+        if !ridgeEdges.isEmpty {
+            var cap = MeshData()
+            let halfW: Float = 0.095, lift: Float = 0.045
+            for (a0, b0) in ridgeEdges {
+                let a = p3(a0), b = p3(b0)
+                let seg = b - a
+                let horiz = SIMD3<Float>(seg.x, 0, seg.z)
+                let hLen = simd_length(horiz)
+                guard hLen > 0.05 else { continue }
+                let side = simd_normalize(SIMD3<Float>(-horiz.z, 0, horiz.x)) * halfW
+                let up = SIMD3<Float>(0, lift, 0)
+                let aL = a - side, aR = a + side, aT = a + up
+                let bL = b - side, bR = b + side, bT = b + up
+                let nL = simd_normalize(simd_cross(bT - aT, aL - aT))
+                let nR = simd_normalize(simd_cross(aR - aT, bT - aT))
+                if nL.x.isFinite { cap.addFan([aL, bL, bT, aT], normal: nL) }
+                if nR.x.isFinite { cap.addFan([aT, bT, bR, aR], normal: nR) }
+            }
+            if let cm = cap.resource() {
+                let roofMat = material(h.roofMat, snow: site.project.env.season == "winter" ? site.project.env.snowCover ?? 0 : 0)
+                e.addChild(model(cm, roofMat))
+            }
         }
     }
 }

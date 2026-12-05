@@ -428,6 +428,8 @@ final class SceneBuilder {
             }
         }
         mark("paint")
+        if let tufts = lawnGrassTufts(p, cutouts: cutouts) { root.addChild(tufts) }
+        mark("grass")
         // A wide flat apron to the horizon, just under the terrain's lowest edge.
         let s = p.site
         let (mn, _) = site.terrain.minMax()
@@ -501,6 +503,7 @@ final class SceneBuilder {
         }
         addRoof(h, top: top, to: e)
         if !h.roofOnly {
+            addFoundationAO(h, to: e)
             addFacadeTrim(h, to: e)
             addOpenings(h, to: e)
         }
@@ -685,6 +688,15 @@ final class SceneBuilder {
                                    quality: PlantModels.quality, tint: p.tint)
         let crown = Float(max(0.1, min(4, p.crownScale ?? 1)))
         e.scale *= SIMD3(crown, 1, crown)
+        if let def = Catalog.shared.plant(p.species) {
+            let shadowR = max(0.28, min(3.8, def.spread * scale * Double(crown) * 0.42))
+            if let disc = contactShadowDisc(radius: shadowR, opacity: 0.36) {
+                // Counter-scale so the shadow stays cleanly circular and proportional in world space.
+                disc.scale = SIMD3(Float(shadowR) / max(0.01, e.scale.x), 1 / max(0.01, e.scale.y), Float(shadowR) / max(0.01, e.scale.z))
+                disc.position.y = 0.015 / max(0.01, e.scale.y)
+                e.addChild(disc)
+            }
+        }
         e.position = SIMD3(Float(p.x), Float(p.elevation), Float(-p.y))
         e.orientation = simd_quatf(angle: Float(p.rotation), axis: [0, 1, 0])
         return e
@@ -713,6 +725,12 @@ final class SceneBuilder {
             e.addChild(group)
         } else {
             e.addChild(ItemModels.entity(item: i.item, colors: i.colors, scale: i.scale, glow: glow))
+        }
+        if let def = Catalog.shared.item(i.item), def.size.count >= 2 {
+            let footprint = max(def.size[0], def.size[1]) * i.scale
+            if footprint > 0.25, let disc = contactShadowDisc(radius: footprint * 0.52, opacity: 0.32, yOffset: 0.012) {
+                e.addChild(disc)
+            }
         }
         e.position = SIMD3(Float(i.x), Float(i.elevation), Float(-i.y))
         e.orientation = simd_quatf(angle: Float(i.rotation), axis: [0, 1, 0])

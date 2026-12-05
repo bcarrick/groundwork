@@ -60,40 +60,64 @@ extension SceneBuilder {
             root.addChild(b)
         }
         // Frame (local x along the wall, y up, z out of the wall).
-        box(w, t, 0.08, x: 0, y: ht - t / 2, frame)
-        if op.kind != "door" && op.kind != "french" && op.kind != "slider" && op.kind != "garage" && op.kind != "opening" { box(w + 0.08, t, 0.12, x: 0, y: t / 2 - 0.02, frame) }
-        box(t, ht, 0.08, x: -w / 2 + t / 2, y: ht / 2, frame)
-        box(t, ht, 0.08, x: w / 2 - t / 2, y: ht / 2, frame)
+        box(w, t, 0.085, x: 0, y: ht - t / 2, frame)
+        if op.kind != "door" && op.kind != "french" && op.kind != "slider" && op.kind != "garage" && op.kind != "opening" {
+            // Protruding architectural sill + top head casing on every window.
+            box(w + 0.14, t * 1.05, 0.14, x: 0, y: t / 2 - 0.02, z: 0.015, frame)
+            box(w + 0.10, 0.045, 0.11, x: 0, y: ht + 0.015, z: 0.01, frame)
+        }
+        box(t, ht, 0.085, x: -w / 2 + t / 2, y: ht / 2, frame)
+        box(t, ht, 0.085, x: w / 2 - t / 2, y: ht / 2, frame)
         let iw = w - 2 * t, ih = ht - (op.kind == "door" || op.kind == "garage" ? t : 2 * t)
         let iy = op.kind == "door" || op.kind == "garage" ? ih / 2 : t + ih / 2
         switch op.kind {
         case "door":
-            let door = material(op.color ?? "#7a2e22", roughness: 0.5)
-            box(iw, ih, 0.04, x: 0, y: iy, door)
-            if house.facadeDetail == true {
-                let panelW = iw * 0.35, panelH = ih * 0.25
-                for column in [-1.0, 1.0] {
-                    for row in [-1.0, 1.0] {
-                        box(panelW, panelH, 0.014, x: column * iw * 0.235, y: iy + row * ih * 0.19, z: 0.025, door)
-                    }
+            let door = material(op.color ?? "#7a2e22", roughness: 0.45)
+            box(iw, ih, 0.045, x: 0, y: iy, door)
+            let panelW = iw * 0.34, panelH = ih * 0.24
+            let panelMat = material(op.color ?? "#7a2e22", roughness: 0.38)
+            for column in [-1.0, 1.0] {
+                for row in [-1.0, 1.0] {
+                    box(panelW, panelH, 0.016, x: column * iw * 0.235, y: iy + row * ih * 0.19, z: 0.026, panelMat)
                 }
             }
-            box(0.03, 0.03, 0.06, x: iw / 2 - 0.1, y: 1.0, material("#c9a54a", roughness: 0.3, metallic: 0.9))
+            box(0.032, 0.09, 0.065, x: iw / 2 - 0.1, y: 1.0, z: 0.015, material("#c9a54a", roughness: 0.25, metallic: 0.92))
         case "garage":
-            let panel = material(op.color ?? "#f4f1ea", roughness: 0.55)
-            box(iw, ih, 0.04, x: 0, y: iy, panel)
-            for k in 1..<4 { box(iw, 0.012, 0.05, x: 0, y: ih * Double(k) / 4, material("#9a968c")) }
+            let panel = material(op.color ?? "#f4f1ea", roughness: 0.50)
+            box(iw, ih, 0.045, x: 0, y: iy, panel)
+            for k in 1..<4 { box(iw, 0.014, 0.055, x: 0, y: ih * Double(k) / 4, material("#8c887e", roughness: 0.7)) }
+            // Top carriage-house frosted glass lites for realistic residential garage doors.
+            let liteCount = max(2, min(6, Int((iw / 0.85).rounded())))
+            let liteW = (iw - Double(liteCount + 1) * 0.14) / Double(liteCount)
+            let liteH = min(0.32, ih * 0.14)
+            let liteY = ih - ih * 0.125
+            if liteW > 0.18 && liteH > 0.12 {
+                let back = interiorBacking(interiorLights: house.interiorLights)
+                let pane = glass(interiorLights: house.interiorLights)
+                for idx in 0..<liteCount {
+                    let lx = -iw / 2 + 0.14 + liteW / 2 + Double(idx) * (liteW + 0.14)
+                    box(liteW, liteH, 0.01, x: lx, y: liteY, z: 0.018, back)
+                    box(liteW, liteH, 0.012, x: lx, y: liteY, z: 0.026, pane)
+                }
+            }
         case "opening":
             box(iw, ih, 0.02, x: 0, y: iy, z: -0.05, material("#1a1a1a", roughness: 0.9))
         default:
-            box(iw, ih, 0.015, x: 0, y: iy, glass(interiorLights: house.interiorLights))
-            // Muntins: grid columns x rows, or a center stile for French doors and sliders.
+            // Recessed dark/warm interior backing behind reflective glass gives windows real 3D depth.
+            box(iw, ih, 0.012, x: 0, y: iy, z: -0.028, interiorBacking(interiorLights: house.interiorLights))
+            box(iw, ih, 0.010, x: 0, y: iy, z: 0.004, glass(interiorLights: house.interiorLights))
+            // Muntins: grid columns x rows, default double-hung meeting rail on standard windows,
+            // or center stile for French doors and sliders.
             var cols = 1, rows = 1
-            if let g = op.grid, g.count == 2 { cols = max(1, min(12, g[0])); rows = max(1, min(12, g[1])) }
+            if let g = op.grid, g.count == 2 {
+                cols = max(1, min(12, g[0])); rows = max(1, min(12, g[1]))
+            } else if op.kind == "window" && ih > 0.75 {
+                rows = 2
+            }
             if op.kind == "french" || op.kind == "slider" { cols = max(cols, 2) }
-            let bar = material(frameColor, roughness: 0.6)
-            for cIdx in 1..<max(1, cols) where cols > 1 { box(0.025, ih, 0.03, x: -iw / 2 + iw * Double(cIdx) / Double(cols), y: iy, bar) }
-            for rIdx in 1..<max(1, rows) where rows > 1 { box(iw, 0.025, 0.03, x: 0, y: t + ih * Double(rIdx) / Double(rows), bar) }
+            let bar = material(frameColor, roughness: 0.5)
+            for cIdx in 1..<max(1, cols) where cols > 1 { box(0.028, ih, 0.036, x: -iw / 2 + iw * Double(cIdx) / Double(cols), y: iy, z: 0.008, bar) }
+            for rIdx in 1..<max(1, rows) where rows > 1 { box(iw, 0.028, 0.036, x: 0, y: t + ih * Double(rIdx) / Double(rows), z: 0.008, bar) }
         }
         if house.facadeDetail == true && (op.kind == "window" || op.kind == "picture") {
             let recess = openingRecess(op, house: house)
@@ -176,35 +200,77 @@ extension SceneBuilder {
     }
 
     func addFacadeTrim(_ house: HouseObj, to root: Entity) {
-        guard house.facadeDetail == true, !house.roofOnly else { return }
+        guard !house.roofOnly else { return }
         var details = MeshData()
+        var downspouts = MeshData()
         let outline = Mesh.ccw(PathMath.tessellate(house.points, closed: true))
+        let top = house.floorHeight + house.wallHeight
+        let hasStraightCorners = outline.count == house.points.count
         for (i, a) in outline.enumerated() {
             let b = outline[(i + 1) % outline.count]
             let length = hypot(b.x - a.x, b.y - a.y)
             guard length > 0.25 else { continue }
             let dx = (b.x - a.x) / length, dy = (b.y - a.y) / length
             let mid = Vec2((a.x + b.x) / 2 + dy * 0.03, (a.y + b.y) / 2 - dx * 0.03)
-            let band = model(Mesh.box([Float(length), 0.10, 0.07]), material(house.trim))
-            band.position = Mesh.p3(mid, house.floorHeight + 0.02)
+            // Foundation water-table band + upper eave frieze board give every house crisp architectural relief.
+            let band = model(Mesh.box([Float(length), 0.11, 0.075]), material(house.trim))
+            band.position = Mesh.p3(mid, house.floorHeight + 0.025)
             band.orientation = simd_quatf(angle: Float(atan2(dy, dx)), axis: [0, 1, 0])
             root.addChild(band)
-            if outline.count == house.points.count {
+
+            let frieze = model(Mesh.box([Float(length), 0.13, 0.055]), material(house.trim))
+            frieze.position = Mesh.p3(mid, top - 0.065)
+            frieze.orientation = simd_quatf(angle: Float(atan2(dy, dx)), axis: [0, 1, 0])
+            root.addChild(frieze)
+
+            if hasStraightCorners {
+                // Crisp vertical corner trim boards.
                 details.addBox(center: Mesh.p3(a, house.floorHeight + house.wallHeight / 2), size: [0.13, Float(house.wallHeight), 0.13])
+                // Subtle downspouts at alternate exterior corners.
+                if i % 2 == 0, house.roof.style != .none {
+                    let outPt = Vec2(a.x + dy * 0.095 - dx * 0.095, a.y - dx * 0.095 - dy * 0.095)
+                    downspouts.addBox(center: Mesh.p3(outPt, house.floorHeight / 2 + house.wallHeight / 2), size: [0.065, Float(house.wallHeight + house.floorHeight), 0.055])
+                }
             }
         }
         if let resource = details.resource() { root.addChild(model(resource, material(house.trim))) }
+        if let ds = downspouts.resource() {
+            var pipeMat = material(house.trim)
+            pipeMat.roughness = 0.42
+            pipeMat.metallic = 0.25
+            root.addChild(model(ds, pipeMat))
+        }
     }
 
-    /// Window glass; glows warm at night when the house has interior lights on.
+    /// Deep interior backing behind window panes (dark cool room in daylight, warm interior glow at dusk/night).
+    func interiorBacking(interiorLights: Bool = true) -> Material {
+        var m = PhysicallyBasedMaterial()
+        if lighting.night > 0.25, interiorLights {
+            m.baseColor = .init(tint: NSColor(srgbRed: 0.96, green: 0.78, blue: 0.48, alpha: 1))
+            m.emissiveColor = .init(color: NSColor(srgbRed: 1.0, green: 0.76, blue: 0.44, alpha: 1))
+            m.emissiveIntensity = Float(1.6 * lighting.night)
+            m.roughness = 0.9
+        } else {
+            m.baseColor = .init(tint: NSColor(srgbRed: 0.09, green: 0.12, blue: 0.15, alpha: 1))
+            m.roughness = 0.95
+        }
+        return m
+    }
+
+    /// Glossy sky-reflecting architectural window glass with subtle clearcoat reflections.
     func glass(interiorLights: Bool = true) -> Material {
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(tint: NSColor(srgbRed: 0.20, green: 0.27, blue: 0.33, alpha: 1))
-        m.roughness = 0.08
-        m.metallic = 0.3
-        if lighting.night > 0.3, interiorLights {
-            m.emissiveColor = .init(color: NSColor(srgbRed: 1.0, green: 0.78, blue: 0.48, alpha: 1))
-            m.emissiveIntensity = Float(1.2 * lighting.night)
+        m.baseColor = .init(tint: NSColor(srgbRed: 0.18, green: 0.28, blue: 0.36, alpha: 1))
+        m.roughness = 0.03
+        m.metallic = 0.18
+        m.clearcoat = 1.0
+        m.clearcoatRoughness = 0.02
+        if lighting.night > 0.25, interiorLights {
+            m.blending = .transparent(opacity: .init(floatLiteral: 0.35))
+            m.emissiveColor = .init(color: NSColor(srgbRed: 1.0, green: 0.78, blue: 0.46, alpha: 1))
+            m.emissiveIntensity = Float(0.65 * lighting.night)
+        } else {
+            m.blending = .transparent(opacity: .init(floatLiteral: 0.64))
         }
         return m
     }

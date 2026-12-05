@@ -5,6 +5,8 @@ import SwiftUI
 
 @main
 struct GroundworkApp: App {
+    @NSApplicationDelegateAdaptor(GroundworkAppDelegate.self) private var appDelegate
+
     init() {
         MainActor.assumeIsolated {
             AssistantBridge.claude.start()
