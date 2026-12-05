@@ -1,0 +1,67 @@
+apply plugin: 'com.android.application'
+
+def uploadFields = [
+    path: System.getenv('GW_ANDROID_STORE_FILE'),
+    storePassword: System.getenv('GW_ANDROID_STORE_PASSWORD'),
+    alias: System.getenv('GW_ANDROID_KEY_ALIAS'),
+    keyPassword: System.getenv('GW_ANDROID_KEY_PASSWORD'),
+]
+def signRelease = uploadFields.values().every { it }
+if (uploadFields.values().any { it } && !signRelease) {
+    throw new GradleException('Set all four GW_ANDROID upload signing variables, or leave them all unset.')
+}
+
+android {
+    namespace = "app.groundwork.field"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "app.groundwork.field"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 2
+        versionName "0.2.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    if (signRelease) {
+        signingConfigs {
+            upload {
+                storeFile = file(uploadFields.path)
+                storePassword = uploadFields.storePassword
+                keyAlias = uploadFields.alias
+                keyPassword = uploadFields.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signRelease) signingConfig = signingConfigs.upload
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+def fieldAssets = layout.buildDirectory.dir('generated/fieldAssets')
+tasks.register('prepareFieldAssets', Sync) {
+    from('../../public/field/speech') {
+        include 'en-us.model', 'LICENSE.txt', 'English-model-README.txt'
+    }
+    into fieldAssets
+    doFirst {
+        if (!file('../../public/field/speech/en-us.model').isFile()) {
+            throw new GradleException('Run npm run field:assets from the project root to download the English speech model.')
+        }
+    }
+}
+android.sourceSets.main.assets.setSrcDirs([fieldAssets])
+tasks.named('preBuild').configure { dependsOn 'prepareFieldAssets' }
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation 'androidx.camera:camera-camera2:1.6.1'
+    implementation 'androidx.camera:camera-lifecycle:1.6.1'
+    implementation 'androidx.camera:camera-view:1.6.1'
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    testImplementation "junit:junit:$junitVersion"
+}
