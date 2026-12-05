@@ -5,6 +5,7 @@ import { newHouse } from '../model/defaults';
 import { encodeF32 } from '../terrain/terrain';
 import { ensureCCWPath } from '../geom/path';
 import { isTauri, nativeFetchDataUrl, nativeFetchText } from '../app/desktop';
+import { queryOverpass } from './overpass';
 
 export interface GeoResult {
   lat: number;
@@ -152,22 +153,14 @@ export async function fetchElevation(lat: number, lon: number, widthM: number, d
 /** Building footprints near the point as house outlines in local coordinates. */
 export async function fetchBuildings(lat: number, lon: number, radiusM: number): Promise<PathPoint[][]> {
   const q = `[out:json][timeout:20];way["building"](around:${Math.round(radiusM)},${lat},${lon});out geom;`;
-  let data: { elements: { geometry?: { lat: number; lon: number }[] }[] };
-  if (isTauri()) {
-    const r = await nativeFetchText('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: 'data=' + encodeURIComponent(q),
-      contentType: 'application/x-www-form-urlencoded',
-    });
-    if (r.status < 200 || r.status >= 300) throw new Error('Building lookup failed (' + r.status + ')');
-    data = JSON.parse(r.text);
-  } else {
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-    if (!r.ok) throw new Error('Building lookup failed (' + r.status + ')');
-    data = (await r.json()) as { elements: { geometry?: { lat: number; lon: number }[] }[] };
+  let elements: { geometry?: { lat: number; lon: number }[] }[];
+  try {
+    elements = (await queryOverpass(q)) as typeof elements;
+  } catch (e) {
+    throw new Error('Building lookup failed: ' + (e instanceof Error ? e.message : String(e)));
   }
   const out: PathPoint[][] = [];
-  for (const el of data.elements) {
+  for (const el of elements) {
     if (!el.geometry || el.geometry.length < 4) continue;
     const pts = el.geometry.slice(0, -1).map((g) => toLocal(lat, lon, g.lat, g.lon));
     out.push(ensureCCWPath(pts));

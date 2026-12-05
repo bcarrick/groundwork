@@ -4,6 +4,7 @@
 // contact sheets and a Groundwork design "<address>.gwnative", matching Groundwork Native's format for
 // Groundwork, Blender, Claude and ChatGPT workflows.
 
+import { queryOverpass } from './overpass';
 import {
   createUniqueFolderNative,
   nativeFetchDataUrl,
@@ -92,6 +93,8 @@ export interface PropertyReport {
   createdAt: string;
   footprint?: [number, number][];
   buildingTags: Record<string, string>;
+  /** Set when every OpenStreetMap server failed (so a missing outline means "unknown", not "none"). */
+  osmLookupError?: string;
   stats?: FootprintStats;
   nearbyBuildings: number;
   neighbors?: NearbyBuilding[];
@@ -481,28 +484,6 @@ export async function searchAddresses(query: string): Promise<AddressMatch[]> {
   }));
 }
 
-async function queryOverpass(query: string): Promise<any[]> {
-  const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-  let lastErr: unknown = null;
-  for (const ep of endpoints) {
-    try {
-      const res = await nativeFetchText(ep, {
-        method: 'POST',
-        body: `data=${encodeURIComponent(query)}`,
-        contentType: 'application/x-www-form-urlencoded',
-      });
-      if (res.status >= 200 && res.status < 300) {
-        const parsed = JSON.parse(res.text) as { elements?: any[] };
-        return parsed.elements ?? [];
-      }
-      lastErr = new Error(`Overpass HTTP ${res.status}`);
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error('Overpass lookup failed');
-}
-
 export function renderContextMarkdown(report: PropertyReport): string {
   const f = (v: number, digits = 1) => v.toFixed(digits);
   const md: string[] = [];
@@ -548,7 +529,11 @@ export function renderContextMarkdown(report: PropertyReport): string {
     );
     md.push(`- Perimeter: ${f(s.perimeterM)} m, ${s.vertexCount} corners`);
   } else {
-    md.push('No building outline was found in OpenStreetMap at this address. Estimate the size from `aerial/` (the annotated Esri image has a scale bar).');
+    md.push(
+      report.osmLookupError
+        ? 'The OpenStreetMap lookup failed during this capture, so there is no building outline (it may exist in OpenStreetMap - try capturing again later). Estimate the size from `aerial/` and `maps/` (the annotated Esri image has a scale bar).'
+        : 'No building outline was found in OpenStreetMap at this address. Estimate the size from `aerial/` (the annotated Esri image has a scale bar).',
+    );
   }
 
   const interesting = [
@@ -786,7 +771,18 @@ export async function runPropertyCapture(params: {
         elements = await queryOverpass(q);
         report.sources.push('Building outline, tags and nearby features: © OpenStreetMap contributors (ODbL)');
       } catch (e) {
-        report.notes.push(`OpenStreetMap lookup failed: ${e instanceof Error ? e.message : String(e)}`);
+        const firstErr = e instanceof Error ? e.message : String(e);
+        // The full feature query is the heavy one; a busy server may still answer a buildings-only query.
+        checkAbort();
+        emit('OpenStreetMap was busy - retrying with buildings only…');
+        try {
+          elements = await queryOverpass(`[out:json][timeout:25];way["building"]${around(70)};out tags geom;`);
+          report.sources.push('Building outline and tags: © OpenStreetMap contributors (ODbL)');
+          report.notes.push(`OpenStreetMap feature lookup failed (${firstErr}); only building outlines were loaded, so roads, trees and other nearby features are missing.`);
+        } catch (e2) {
+          report.osmLookupError = e2 instanceof Error ? e2.message : String(e2);
+          report.notes.push(`OpenStreetMap lookup failed: ${report.osmLookupError}`);
+        }
       }
       checkAbort();
 
