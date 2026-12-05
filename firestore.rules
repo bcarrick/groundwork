@@ -1,17 +1,48 @@
 rules_version = '2';
 
-// Groundwork cloud data: users/{uid}/... is readable and writable only by that signed-in user, and only
-// for accounts on the allow list (keep in sync with ALLOWED_EMAILS in src/cloud/firebase.ts).
+// Groundwork access and data rules.
+//
+// Who may use Groundwork:
+//   - the owner (OWNER_EMAIL in src/cloud/firebase.ts; always an admin, so the list can't lock them out)
+//   - anyone with a document at access/{their lowercase email}: { role: 'admin' | 'member', ... }
+// Admins add and remove people from the app's Manage access screen (or in the Firebase console).
+//
+// Each person's projects and clients live under users/{uid}, readable and writable only by that person.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function allowedAccount() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in ['armstrongpropertycareco@gmail.com'];
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && myEmail() == 'armstrongpropertycareco@gmail.com';
+    }
+    function myAccess() {
+      return /databases/$(database)/documents/access/$(myEmail());
+    }
+    function isMember() {
+      return isOwner() || (signedIn() && exists(myAccess()));
+    }
+    function isAdmin() {
+      return isOwner() || (signedIn() && exists(myAccess()) && get(myAccess()).data.role == 'admin');
+    }
+
+    match /access/{email} {
+      // People can check their own entry (that's how the app knows to let them in); admins see everyone.
+      allow get: if signedIn() && (email == myEmail() || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && email == email.lower()
+        && request.resource.data.role in ['admin', 'member']
+        && request.resource.data.email == email;
+      // Admins can't remove themselves (so an admin can't lock themselves out by accident).
+      allow delete: if isAdmin() && email != myEmail();
     }
 
     match /users/{userId}/{document=**} {
-      allow read, write: if allowedAccount() && request.auth.uid == userId;
+      allow read, write: if isMember() && request.auth.uid == userId;
     }
 
     // Everything else is closed.

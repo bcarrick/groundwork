@@ -1,6 +1,6 @@
 // Sign-in gate: shown until the allowed Google account is signed in (and while its projects first sync).
 import { Mountain, LogOut } from 'lucide-react';
-import { signInWithGoogle, signOut, type AuthState } from '../cloud/auth';
+import { signInWithGoogle, signOut, recheckAccess, type AuthState } from '../cloud/auth';
 import './signin.css';
 
 function GoogleMark() {
@@ -51,10 +51,18 @@ export function SignIn({ auth }: { auth: AuthState }) {
       <Shell>
         <h1>This account doesn’t have access</h1>
         <p>
-          You’re signed in as <b>{auth.user?.email}</b>. Groundwork is private; sign in with the account that has access.
+          You’re signed in as <b>{auth.user?.email}</b>. Groundwork is private: ask its owner to add this address, or sign in with an account that has access.
         </p>
+        {auth.error && (
+          <div className="signin-error" role="alert">
+            {auth.error}
+          </div>
+        )}
         <button className="btn btn-lg signin-google" onClick={() => void signOut().then(() => signInWithGoogle())}>
           <GoogleMark /> Use a different account
+        </button>
+        <button className="btn btn-lg" onClick={recheckAccess}>
+          Check again
         </button>
         <button className="link-btn subtle signin-out" onClick={() => void signOut()}>
           <LogOut size={12} /> Sign out

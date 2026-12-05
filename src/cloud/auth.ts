@@ -1,25 +1,62 @@
 // Sign-in state for the whole app: who is signed in, and whether they're allowed in.
 import { useSyncExternalStore } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth';
-import { auth, isAllowed } from './firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db, OWNER_EMAIL } from './firebase';
 
 export type AuthStatus = 'loading' | 'signed-out' | 'denied' | 'signed-in';
+export type Role = 'admin' | 'member';
 export interface AuthState {
   status: AuthStatus;
   user: User | null;
+  /** The signed-in person's role from the access list (the owner is always an admin). */
+  role: Role | null;
   error: string | null;
 }
 
-let state: AuthState = { status: 'loading', user: null, error: null };
+let state: AuthState = { status: 'loading', user: null, role: null, error: null };
 const listeners = new Set<() => void>();
 function setState(p: Partial<AuthState>) {
   state = { ...state, ...p };
   listeners.forEach((l) => l());
 }
 
-onAuthStateChanged(auth, (user) => {
-  setState({ user, status: !user ? 'signed-out' : isAllowed(user) ? 'signed-in' : 'denied', error: null });
-});
+/** Look the person up on the access list: the owner, or a document at access/{lowercase email}. */
+async function lookUpRole(user: User): Promise<Role | null> {
+  const email = (user.email ?? '').toLowerCase();
+  if (!email || !user.emailVerified) return null;
+  if (email === OWNER_EMAIL) return 'admin';
+  const snap = await getDoc(doc(db, 'access', email));
+  if (!snap.exists()) return null;
+  return snap.data().role === 'admin' ? 'admin' : 'member';
+}
+
+let checkSeq = 0;
+async function checkAccess(user: User | null) {
+  const seq = ++checkSeq;
+  if (!user) return setState({ user: null, role: null, status: 'signed-out', error: null });
+  setState({ user, status: 'loading', error: null });
+  try {
+    const role = await lookUpRole(user);
+    if (seq !== checkSeq) return;
+    setState({ role, status: role ? 'signed-in' : 'denied' });
+  } catch (e) {
+    if (seq !== checkSeq) return;
+    const code = (e as { code?: string }).code;
+    setState({
+      role: null,
+      status: 'denied',
+      error: code === 'unavailable' ? 'Couldn’t check your access because you’re offline. Connect and try again.' : 'Couldn’t check your access: ' + (e instanceof Error ? e.message : String(e)),
+    });
+  }
+}
+
+onAuthStateChanged(auth, (user) => void checkAccess(user));
+
+/** Check the access list again (after an error, or once an admin has added you). */
+export function recheckAccess() {
+  void checkAccess(auth.currentUser);
+}
 
 export function useAuth(): AuthState {
   return useSyncExternalStore(

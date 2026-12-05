@@ -1,12 +1,13 @@
 // Signed-in account, cloud sync status and Sign out, for the Home sidebar.
 import { useState } from 'react';
-import { Cloud, CloudOff, LogOut, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Cloud, CloudOff, LogOut, RefreshCw, AlertTriangle, UserCog } from 'lucide-react';
+import { store } from '../app/store';
 import { useAuth } from '../cloud/auth';
 import { useSyncStatus } from '../cloud/sync';
 import { endUserSession } from '../cloud/session';
 
 export function AccountChip() {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const sync = useSyncStatus();
   const [leaving, setLeaving] = useState(false);
   if (!user) return null;
@@ -34,6 +35,11 @@ export function AccountChip() {
           {icon} {label}
         </span>
       </div>
+      {role === 'admin' && (
+        <button className="icon-btn" title="Manage access: who can sign in" aria-label="Manage access" onClick={() => store.set({ dialog: { kind: 'access' } })}>
+          <UserCog size={14} />
+        </button>
+      )}
       <button
         className="icon-btn"
         title="Sign out"

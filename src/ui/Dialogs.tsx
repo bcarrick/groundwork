@@ -18,9 +18,10 @@ import { newPropertyLine } from '../model/defaults';
 import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
 import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
+import { AccessDialog } from './AccessDialog';
 import { invalidateSnapCache } from '../app/hittest';
 
-function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
+export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
       <div className={'modal' + (p.wide ? ' wide' : '')}>
@@ -68,6 +69,8 @@ export function Dialogs() {
       return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
     case 'space-along-path':
       return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'access':
+      return <AccessDialog onClose={close} />;
     case 'unsaved-changes':
       return <UnsavedChangesDialog onClose={close} data={d.data} />;
   }
