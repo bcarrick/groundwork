@@ -783,7 +783,7 @@ export async function runPropertyCapture(params: {
           const r = closestOnSegment(pt, ring[i], ring[(i + 1) % ring.length]);
           if (r.d < bestD) {
             bestD = r.d;
-            bestP = r.p;
+            bestP = r.point;
           }
         }
         return { d: bestD, nearest: bestP };

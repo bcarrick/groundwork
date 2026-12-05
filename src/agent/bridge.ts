@@ -219,7 +219,8 @@ export function stopSharingWithChatGPT() {
   chatgptChannel.setEnabled(false);
 }
 
-// Reconnect Claude automatically on startup if user left it enabled
-if (claudeChannel.state.enabled) {
-  claudeChannel.setEnabled(true);
+export function startBridgeIfEnabled() {
+  if (claudeChannel.state.enabled) {
+    claudeChannel.setEnabled(true);
+  }
 }
