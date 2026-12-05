@@ -115,8 +115,6 @@ export function hitTest(objects: AnyObject[], p: Vec2, tol: number, stage: Stage
   const hidden = new Set(hiddenTypes);
   for (const o of objects) {
     if (o.hidden || hidden.has(o.type)) continue;
-    if ((o.type === 'markup' || o.type === 'section') && stage !== 'construction') continue;
-    if ((o.type === 'terrainLine' || o.type === 'terrainPoint') && stage !== 'terrain') continue;
     const s = hitObject(o, p, tol);
     if (s === null) continue;
     const stageBonus = stageOf(o.type) === stage ? -10 : 0;
@@ -135,9 +133,6 @@ export function objectsInRect(objects: AnyObject[], a: Vec2, b: Vec2, stage: Sta
   const out: string[] = [];
   for (const o of objects) {
     if (o.hidden || o.locked) continue;
-    if ((o.type === 'markup' || o.type === 'section') && stage !== 'construction') continue;
-    if ((o.type === 'terrainLine' || o.type === 'terrainPoint') && stage !== 'terrain') continue;
-    if (o.type === 'propertyLine' && stage !== 'project') continue;
     let pts: Vec2[] = [];
     if (hasPath(o)) pts = o.points;
     else if ('x' in o) pts = [{ x: (o as any).x, y: (o as any).y }];

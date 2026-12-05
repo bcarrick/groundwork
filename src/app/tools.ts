@@ -425,7 +425,7 @@ class ToolController {
   // ------------------------------------------------------------------ select / move
   private selectDown(e: PtrEvent) {
     const s = this.state;
-    if (s.materialBrush && s.stage === 'materials') {
+    if (s.materialBrush) {
       const hid = e.hitId !== undefined ? e.hitId : hitTest(s.project.objects, e.p, e.tol, s.stage, s.hiddenTypes);
       applyMaterial(hid, s.materialBrush, e.shift);
       return;

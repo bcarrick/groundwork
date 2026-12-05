@@ -1,99 +1,480 @@
-import { useEffect, useState } from 'react';
-import { FilePlus2, FolderOpen, Sparkles, Upload, Trash2, Settings, Mountain } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Clock,
+  Folder,
+  FolderOpen,
+  FilePlus2,
+  Sparkles,
+  Upload,
+  Trash2,
+  Settings,
+  Mountain,
+  Camera,
+  Monitor,
+  Download,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUp,
+  ExternalLink,
+  RefreshCw,
+} from 'lucide-react';
 import { store } from '../app/store';
-import { listProjects, loadProject, deleteProject, latestAutosave, type ProjectMeta } from '../app/persistence';
+import {
+  listProjects,
+  loadProject,
+  deleteProject,
+  latestAutosave,
+  parseProjectText,
+  type ProjectMeta,
+} from '../app/persistence';
 import { importFlow, newProjectFlow } from '../app/commands';
+import {
+  isTauri,
+  listQuickFoldersNative,
+  listDirectoryEntriesNative,
+  readProjectFileNative,
+  openInExplorerNative,
+  type QuickFolder,
+  type DirEntryInfo,
+} from '../app/desktop';
 import { buildDemoProject } from '../demo/demo';
-import { IconButton } from './kit';
-import { ClaudeButton } from '../agent/ClaudeButton';
+import { IconButton, cx } from './kit';
+import { AssistantsButton } from '../agent/AssistantsMenu';
+
+function fmtBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fmtDate(ms: number) {
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function folderIcon(id: string) {
+  switch (id) {
+    case 'captures':
+      return <Camera size={15} />;
+    case 'desktop':
+      return <Monitor size={15} />;
+    case 'downloads':
+      return <Download size={15} />;
+    default:
+      return <Folder size={15} />;
+  }
+}
+
+function baseName(p: string) {
+  const clean = p.replace(/[\\/]+$/, '');
+  const parts = clean.split(/[\\/]/);
+  return parts[parts.length - 1] || p;
+}
+
+function parentDir(p: string) {
+  const clean = p.replace(/[\\/]+$/, '');
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+  if (idx <= 0) return clean;
+  const par = clean.slice(0, idx);
+  return /^[A-Za-z]:$/.test(par) ? par + '\\' : par;
+}
 
 export function Home() {
-  const [list, setList] = useState<ProjectMeta[]>([]);
-  const refresh = () => listProjects().then(setList);
+  const [recents, setRecents] = useState<ProjectMeta[]>([]);
+  const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
+  const [activeNav, setActiveNav] = useState<'recents' | string>('recents');
+  const [dirPath, setDirPath] = useState<string | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
+  const [entries, setEntries] = useState<DirEntryInfo[]>([]);
+  const [loadingDir, setLoadingDir] = useState(false);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+
+  const refreshRecents = () => listProjects().then(setRecents);
+
   useEffect(() => {
-    refresh();
+    refreshRecents();
+    if (isTauri()) {
+      listQuickFoldersNative()
+        .then(setQuickFolders)
+        .catch(() => setQuickFolders([]));
+    }
   }, []);
-  const open = async (id: string) => {
+
+  const loadDir = async (path: string, pushHistory = false) => {
+    setLoadingDir(true);
+    setSelectedPath(null);
+    if (pushHistory && dirPath) {
+      setHistory((h) => [...h, dirPath]);
+    }
+    setDirPath(path);
+    try {
+      const list = await listDirectoryEntriesNative(path);
+      setEntries(list);
+    } catch (e) {
+      setEntries([]);
+      store.toast('Could not open folder: ' + (e instanceof Error ? e.message : String(e)), 'error');
+    } finally {
+      setLoadingDir(false);
+    }
+  };
+
+  const openRecent = async (id: string) => {
     const p = await loadProject(id);
     if (!p) return store.toast('Project not found', 'error');
     const auto = await latestAutosave(id);
-    if (auto && auto.t > p.modified + 1000 && confirm('A newer autosave of this project exists. Restore it?')) store.loadProject(auto.p);
-    else store.loadProject(p);
+    if (auto && auto.t > p.modified + 1000 && confirm('A newer autosave of this project exists. Restore it?')) {
+      store.loadProject(auto.p);
+    } else {
+      store.loadProject(p);
+    }
   };
+
+  const openDiskProject = async (path: string) => {
+    try {
+      const text = await readProjectFileNative(path);
+      const proj = parseProjectText(text);
+      store.loadProject(proj);
+      store.toast(`Opened ${baseName(path)}`, 'success');
+    } catch (e) {
+      store.toast('Could not open file: ' + (e instanceof Error ? e.message : String(e)), 'error');
+    }
+  };
+
+  const selectFolder = (f: QuickFolder) => {
+    setActiveNav(f.id);
+    setHistory([]);
+    setQuery('');
+    void loadDir(f.path, false);
+  };
+
+  const goBack = () => {
+    if (!history.length) return;
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    void loadDir(prev, false);
+  };
+
+  const goUp = () => {
+    if (!dirPath) return;
+    const par = parentDir(dirPath);
+    if (par && par !== dirPath) void loadDir(par, true);
+  };
+
+  const q = query.trim().toLowerCase();
+
+  const filteredRecents = useMemo(
+    () =>
+      recents.filter(
+        (m) => !q || m.name.toLowerCase().includes(q) || (m.client ?? '').toLowerCase().includes(q),
+      ),
+    [recents, q],
+  );
+
+  const filteredEntries = useMemo(
+    () => entries.filter((e) => !q || e.name.toLowerCase().includes(q)),
+    [entries, q],
+  );
+
+  const selectedEntry = useMemo(
+    () => entries.find((e) => e.path === selectedPath) ?? null,
+    [entries, selectedPath],
+  );
+
+  const activeFolderMeta = quickFolders.find((f) => f.id === activeNav);
+
   return (
-    <div className="home">
-      <div className="home-inner">
-        <div className="home-hero">
-          <div className="brand-logo" style={{ width: 52, height: 52, borderRadius: 14 }}>
-            <Mountain color="#e8f5e9" size={28} />
+    <div className="home-shell">
+      {/* Left sidebar */}
+      <aside className="home-side">
+        <div className="home-brand">
+          <div className="brand-logo" style={{ width: 32, height: 32, borderRadius: 9 }}>
+            <Mountain color="#e8f5e9" size={18} />
           </div>
-          <div style={{ flex: 1 }}>
-            <h1>Groundwork</h1>
-            <p>3D landscape and outdoor living design: draw in 2D, design in 3D, present, and produce build-ready plans.</p>
-          </div>
-          <ClaudeButton />
-          <IconButton label="Configuration" onClick={() => store.set({ dialog: { kind: 'config' } })}>
-            <Settings size={18} />
-          </IconButton>
-        </div>
-        <div className="home-actions">
-          <div className="home-card" onClick={newProjectFlow}>
-            <div className="ic">
-              <FilePlus2 size={18} />
-            </div>
-            <h3>New project</h3>
-            <p>Start on an empty lot, or type the client's address to load aerial imagery and terrain.</p>
-          </div>
-          <div className="home-card" onClick={() => store.loadProject(buildDemoProject())}>
-            <div className="ic">
-              <Sparkles size={18} />
-            </div>
-            <h3>Open sample backyard</h3>
-            <p>A complete design with a house, patio, deck, pergola, kitchen, fire pit, plantings and lighting.</p>
-          </div>
-          <div className="home-card" onClick={importFlow}>
-            <div className="ic">
-              <Upload size={18} />
-            </div>
-            <h3>Open project file</h3>
-            <p>Import a .groundwork.json file shared by another designer.</p>
+          <div>
+            <div className="home-brand-title">Groundwork</div>
+            <div className="home-brand-sub">Landscape Studio</div>
           </div>
         </div>
-        <h2 className="home-h">
-          <FolderOpen size={15} style={{ verticalAlign: -2 }} /> Recent projects
-        </h2>
-        {list.length === 0 ? (
-          <div className="empty">No saved projects yet. Projects you save appear here.</div>
-        ) : (
-          <div className="recent-grid">
-            {list.map((m) => (
-              <div key={m.id} className="recent-card" onClick={() => open(m.id)}>
-                <div className="recent-thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined} />
-                <div className="recent-meta">
-                  <b>{m.name}</b>
-                  <span>
-                    {m.client ? m.client + ' · ' : ''}
-                    {new Date(m.modified).toLocaleString()} · {m.objects} objects
-                  </span>
-                </div>
-                <IconButton
-                  label="Delete project"
-                  className="recent-del"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (confirm(`Delete "${m.name}"? This cannot be undone.`)) {
-                      await deleteProject(m.id);
-                      refresh();
-                    }
-                  }}
-                >
-                  <Trash2 size={14} />
-                </IconButton>
-              </div>
+
+        <button
+          className={cx('home-nav-item', activeNav === 'recents' && 'active')}
+          onClick={() => {
+            setActiveNav('recents');
+            setDirPath(null);
+            setSelectedPath(null);
+            setQuery('');
+          }}
+        >
+          <Clock size={15} />
+          Recents
+        </button>
+
+        {quickFolders.length > 0 && (
+          <>
+            <div className="home-side-group">Locations</div>
+            {quickFolders.map((f) => (
+              <button
+                key={f.id}
+                className={cx('home-nav-item', activeNav === f.id && 'active')}
+                onClick={() => selectFolder(f)}
+                title={f.path}
+              >
+                {folderIcon(f.id)}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+              </button>
             ))}
-          </div>
+          </>
         )}
-      </div>
+
+        <div className="home-side-group">Tools</div>
+        <button className="home-nav-item" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+          <Camera size={15} />
+          Capture Property…
+        </button>
+        <button className="home-nav-item" onClick={() => store.loadProject(buildDemoProject())}>
+          <Sparkles size={15} />
+          Sample Backyard
+        </button>
+
+        <div className="home-side-foot">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <AssistantsButton dark align="left" dropUp />
+            <IconButton label="Settings" onClick={() => store.set({ dialog: { kind: 'config' } })}>
+              <Settings size={15} />
+            </IconButton>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main browser pane */}
+      <main className="home-main">
+        <header className="home-topbar">
+          {dirPath && (
+            <>
+              <IconButton label="Back" disabled={!history.length} onClick={goBack}>
+                <ChevronLeft size={16} />
+              </IconButton>
+              <IconButton label="Parent folder" onClick={goUp}>
+                <ArrowUp size={15} />
+              </IconButton>
+            </>
+          )}
+          <div className="home-crumb" title={dirPath ?? 'Recent projects'}>
+            {activeNav === 'recents' ? <Clock size={14} color="#a6cbb0" /> : <FolderOpen size={14} color="#a6cbb0" />}
+            <span>{dirPath ? baseName(dirPath) : 'Recents'}</span>
+          </div>
+          {dirPath && (
+            <>
+              <IconButton label="Refresh folder" onClick={() => void loadDir(dirPath, false)}>
+                <RefreshCw size={14} />
+              </IconButton>
+              <IconButton label="Show in Explorer" onClick={() => void openInExplorerNative(dirPath)}>
+                <ExternalLink size={14} />
+              </IconButton>
+            </>
+          )}
+          <div className="grow" />
+          <div className="home-search">
+            <Search size={14} color="#6e7785" />
+            <input
+              placeholder={dirPath ? 'Filter folder…' : 'Search projects…'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+        </header>
+
+        <div className="home-content">
+          {activeNav === 'recents' ? (
+            <>
+              <div className="home-section-label">Start</div>
+              <div className="home-quick-row">
+                <button className="home-quick-card" onClick={newProjectFlow}>
+                  <div className="home-quick-ic">
+                    <FilePlus2 size={18} />
+                  </div>
+                  <div>
+                    <h3>New Empty Lot</h3>
+                    <p>Start a clean 2D &amp; 3D site plan or enter an address.</p>
+                  </div>
+                </button>
+                <button
+                  className="home-quick-card"
+                  onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
+                >
+                  <div className="home-quick-ic">
+                    <Camera size={18} />
+                  </div>
+                  <div>
+                    <h3>Capture Property</h3>
+                    <p>Download aerials, footprint, slope &amp; Street View for an address.</p>
+                  </div>
+                </button>
+                <button
+                  className="home-quick-card"
+                  onClick={() => store.loadProject(buildDemoProject())}
+                >
+                  <div className="home-quick-ic">
+                    <Sparkles size={18} />
+                  </div>
+                  <div>
+                    <h3>Sample Backyard</h3>
+                    <p>Explore a finished house, patio, pergola, pool &amp; plantings.</p>
+                  </div>
+                </button>
+                <button className="home-quick-card" onClick={importFlow}>
+                  <div className="home-quick-ic">
+                    <Upload size={18} />
+                  </div>
+                  <div>
+                    <h3>Open Project File</h3>
+                    <p>Open any .gwnative or .groundwork.json project.</p>
+                  </div>
+                </button>
+              </div>
+
+              <div className="home-section-label">
+                <Clock size={12} /> Recent Projects ({filteredRecents.length})
+              </div>
+              {filteredRecents.length === 0 ? (
+                <div className="empty">
+                  {recents.length === 0
+                    ? 'No saved projects yet. Create a new document or open a project file to get started.'
+                    : 'No recent projects match your search.'}
+                </div>
+              ) : (
+                <div className="recent-grid">
+                  {filteredRecents.map((m) => (
+                    <div key={m.id} className="recent-card" onClick={() => void openRecent(m.id)}>
+                      <div
+                        className="recent-thumb"
+                        style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}
+                      />
+                      <div className="recent-meta">
+                        <b>{m.name}</b>
+                        <span>
+                          {m.client ? m.client + ' · ' : ''}
+                          {fmtDate(m.modified)} · {m.objects} objects
+                        </span>
+                      </div>
+                      <IconButton
+                        label="Delete project"
+                        className="recent-del"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (confirm(`Delete "${m.name}"? This cannot be undone.`)) {
+                            await deleteProject(m.id);
+                            refreshRecents();
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </IconButton>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="home-section-label">
+                <Folder size={12} /> {activeFolderMeta?.name ?? 'Folder'} · {dirPath}
+              </div>
+              {loadingDir ? (
+                <div className="empty">Loading folder…</div>
+              ) : filteredEntries.length === 0 ? (
+                <div className="empty">
+                  No subfolders or Groundwork project files (.gwnative, .groundwork.json) found here.
+                </div>
+              ) : (
+                <div className="file-list">
+                  {filteredEntries.map((entry) => {
+                    const sel = selectedPath === entry.path;
+                    return (
+                      <div
+                        key={entry.path}
+                        className={cx('file-row', sel && 'selected')}
+                        onClick={() => setSelectedPath(entry.path)}
+                        onDoubleClick={() => {
+                          if (entry.is_dir) void loadDir(entry.path, true);
+                          else void openDiskProject(entry.path);
+                        }}
+                      >
+                        {entry.is_dir ? (
+                          <Folder size={17} color={entry.is_capture ? '#a6cbb0' : '#63a4ff'} />
+                        ) : (
+                          <div className="brand-logo" style={{ width: 20, height: 20, borderRadius: 5 }}>
+                            <Mountain size={12} color="#e8f5e9" />
+                          </div>
+                        )}
+                        <span className="file-row-name">{entry.name}</span>
+                        {entry.is_capture && <span className="file-badge">Property Capture</span>}
+                        {!entry.is_dir && <span className="file-row-meta">{fmtBytes(entry.size)}</span>}
+                        <span className="file-row-meta" style={{ width: 92, textAlign: 'right' }}>
+                          {fmtDate(entry.modified_ms)}
+                        </span>
+                        {entry.is_dir ? (
+                          <IconButton
+                            label="Open folder"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void loadDir(entry.path, true);
+                            }}
+                          >
+                            <ChevronRight size={15} />
+                          </IconButton>
+                        ) : (
+                          <button
+                            className="btn btn-sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void openDiskProject(entry.path);
+                            }}
+                          >
+                            Open
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Bottom action bar matching Mac Open dialog */}
+        <footer className="home-foot">
+          <button className="btn btn-primary" onClick={newProjectFlow}>
+            <FilePlus2 size={14} /> New Document
+          </button>
+          <button className="btn" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+            <Camera size={14} /> Capture Property…
+          </button>
+          <div className="grow" />
+          <button
+            className="btn"
+            onClick={() => {
+              if (selectedEntry && !selectedEntry.is_dir) void openDiskProject(selectedEntry.path);
+              else if (selectedEntry && selectedEntry.is_dir) void loadDir(selectedEntry.path, true);
+              else void importFlow();
+            }}
+          >
+            <FolderOpen size={14} />
+            {selectedEntry
+              ? selectedEntry.is_dir
+                ? 'Open Folder'
+                : 'Open Selected'
+              : 'Browse Files…'}
+          </button>
+        </footer>
+      </main>
     </div>
   );
 }

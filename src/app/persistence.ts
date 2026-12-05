@@ -184,6 +184,14 @@ export function pickFile(accept: string): Promise<File | null> {
   });
 }
 
+export function parseProjectText(text: string): Project {
+  const p = JSON.parse(text) as Project;
+  if (p.format !== 'groundwork') throw new Error('Not a Groundwork project file');
+  const m = migrate(p);
+  m.id = uid('prj');
+  return m;
+}
+
 export async function importProjectFile(): Promise<Project | null> {
   try {
     let text: string;
@@ -196,11 +204,7 @@ export async function importProjectFile(): Promise<Project | null> {
       if (!f) return null;
       text = await f.text();
     }
-    const p = JSON.parse(text) as Project;
-    if (p.format !== 'groundwork') throw new Error('Not a Groundwork project file');
-    const m = migrate(p);
-    m.id = uid('prj');
-    return m;
+    return parseProjectText(text);
   } catch (e) {
     store.toast('Could not open that file: ' + (e as Error).message, 'error');
     return null;

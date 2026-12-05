@@ -145,3 +145,33 @@ export async function getMcpHelperPathNative(): Promise<string> {
   if (!isTauri()) return '%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe';
   return invoke<string>('get_mcp_helper_path');
 }
+
+export interface QuickFolder {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface DirEntryInfo {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  modified_ms: number;
+  is_project: boolean;
+  is_capture: boolean;
+}
+
+export async function listQuickFoldersNative(): Promise<QuickFolder[]> {
+  if (!isTauri()) return [];
+  return invoke<QuickFolder[]>('list_quick_folders');
+}
+
+export async function listDirectoryEntriesNative(path: string): Promise<DirEntryInfo[]> {
+  if (!isTauri()) return [];
+  return invoke<DirEntryInfo[]>('list_directory_entries', { path });
+}
+
+export async function readProjectFileNative(path: string): Promise<string> {
+  return invoke<string>('read_project_file', { path });
+}

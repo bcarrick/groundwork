@@ -11,7 +11,7 @@ import { store, useStore } from '../app/store';
 import { getMcpHelperPathNative } from '../app/desktop';
 import { Button } from '../ui/kit';
 
-export function AssistantsButton(p: { dark?: boolean }) {
+export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; dropUp?: boolean }) {
   const { claude, chatgpt } = useAssistants();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -63,8 +63,8 @@ export function AssistantsButton(p: { dark?: boolean }) {
         <div
           style={{
             position: 'absolute',
-            right: 0,
-            top: 'calc(100% + 6px)',
+            ...(p.align === 'left' ? { left: 0 } : { right: 0 }),
+            ...(p.dropUp ? { bottom: 'calc(100% + 6px)' } : { top: 'calc(100% + 6px)' }),
             minWidth: 230,
             background: '#1e2228',
             color: '#f1f3f5',

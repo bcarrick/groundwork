@@ -108,7 +108,7 @@ export interface AppState {
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
-  library: { tab: 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
+  library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
   presentation: boolean;
@@ -140,7 +140,7 @@ function loadConfig(): Config {
     company: '',
     designer: '',
     logo: '',
-    theme: 'light',
+    theme: 'dark',
   };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
@@ -172,7 +172,7 @@ class Store {
       screen: 'home',
       project,
       stage: 'project',
-      view: '2d',
+      view: 'split',
       tool: 'select',
       create: null,
       placing: null,
@@ -188,7 +188,7 @@ class Store {
       config,
       dirty: false,
       lastSaved: null,
-      library: { tab: 'plants', search: '', category: '' },
+      library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
       presentation: false,

@@ -12,6 +12,24 @@ struct HttpFetchResponse {
     base64: String,
 }
 
+#[derive(Serialize)]
+struct QuickFolder {
+    id: String,
+    name: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+struct DirEntryInfo {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+    modified_ms: u64,
+    is_project: bool,
+    is_capture: bool,
+}
+
 #[tauri::command]
 fn read_project_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| format!("Failed to read {path}: {e}"))
@@ -218,6 +236,92 @@ fn open_path_default(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_quick_folders(app: tauri::AppHandle) -> Result<Vec<QuickFolder>, String> {
+    let mut out = Vec::new();
+    if let Ok(docs) = app.path().document_dir() {
+        let captures = docs.join("Groundwork Property Captures");
+        out.push(QuickFolder {
+            id: "captures".to_string(),
+            name: "Property Captures".to_string(),
+            path: captures.to_string_lossy().to_string(),
+        });
+        out.push(QuickFolder {
+            id: "documents".to_string(),
+            name: "Documents".to_string(),
+            path: docs.to_string_lossy().to_string(),
+        });
+    }
+    if let Ok(desktop) = app.path().desktop_dir() {
+        out.push(QuickFolder {
+            id: "desktop".to_string(),
+            name: "Desktop".to_string(),
+            path: desktop.to_string_lossy().to_string(),
+        });
+    }
+    if let Ok(dl) = app.path().download_dir() {
+        out.push(QuickFolder {
+            id: "downloads".to_string(),
+            name: "Downloads".to_string(),
+            path: dl.to_string_lossy().to_string(),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn list_directory_entries(path: String) -> Result<Vec<DirEntryInfo>, String> {
+    let dir = Path::new(&path);
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let rd = fs::read_dir(dir).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    let mut entries = Vec::new();
+    for item in rd.flatten() {
+        let name = item.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let p = item.path();
+        let meta = match item.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let is_dir = meta.is_dir();
+        let lower = name.to_ascii_lowercase();
+        let is_project = !is_dir
+            && (lower.ends_with(".groundwork.json") || lower.ends_with(".gwnative"));
+        let is_capture = is_dir
+            && (p.join("context.md").exists() || p.join("metadata.json").exists());
+        if !is_dir && !is_project {
+            continue;
+        }
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        entries.push(DirEntryInfo {
+            name,
+            path: p.to_string_lossy().to_string(),
+            is_dir,
+            size: meta.len(),
+            modified_ms,
+            is_project,
+            is_capture,
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_project
+            .cmp(&a.is_project)
+            .then_with(|| b.is_capture.cmp(&a.is_capture))
+            .then_with(|| b.is_dir.cmp(&a.is_dir))
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
+    Ok(entries)
+}
+
+#[tauri::command]
 fn get_mcp_helper_path() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Failed to locate executable: {e}"))?;
     let dir = exe
@@ -244,6 +348,8 @@ pub fn run() {
             write_capture_file,
             open_in_explorer,
             open_path_default,
+            list_quick_folders,
+            list_directory_entries,
             get_mcp_helper_path
         ])
         .run(tauri::generate_context!())

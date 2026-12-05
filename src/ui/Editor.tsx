@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Mountain,
-  Home as HomeIcon,
-  FilePlus2,
   Save,
   Undo2,
   Redo2,
@@ -10,33 +8,27 @@ import {
   Images,
   Play,
   Zap,
-  MapPin,
-  BrickWall,
-  LayoutGrid,
-  Sprout,
-  Shapes,
-  Trees,
-  Armchair,
-  Palette,
-  Sun,
   Camera,
   Calculator,
   FileText,
   Maximize,
-  ZoomIn,
-  ZoomOut,
-  Footprints,
-  Plane,
+  Minus,
+  Plus,
   Download,
   Upload,
   HelpCircle,
+  PanelLeft,
+  PanelRight,
+  Map as MapIcon,
+  Box,
+  Sparkles,
 } from 'lucide-react';
 import { store, useStore, setStage, type ViewMode } from '../app/store';
 import type { StageId } from '../model/types';
 import { PlanCanvas, cursorEvents } from '../plan/PlanCanvas';
 import { Viewport3D, setViewport, viewport } from '../three/Viewport3D';
 import { tools } from '../app/tools';
-import { saveNow, newProjectFlow, exportFlow, importFlow } from '../app/commands';
+import { saveNow, exportFlow, importFlow } from '../app/commands';
 import { setThumbnailProvider } from '../app/persistence';
 import { fmtLen } from '../lib/units';
 import { IconButton, cx, Kbd } from './kit';
@@ -47,31 +39,15 @@ import { PageEditor } from '../construction/PageEditor';
 import { PresentationOverlay } from '../presentation/PresentationOverlay';
 import { AssistantsButton } from '../agent/AssistantsMenu';
 
-export const STAGES: { id: StageId; label: string; icon: React.ReactNode; group: string }[] = [
-  { id: 'project', label: 'Property', icon: <MapPin size={19} />, group: 'Site' },
-  { id: 'house', label: 'House', icon: <HomeIcon size={19} />, group: 'Site' },
-  { id: 'walls', label: 'Walls & Fences', icon: <BrickWall size={19} />, group: 'Site' },
-  { id: 'terrain', label: 'Terrain', icon: <Mountain size={19} />, group: 'Site' },
-  { id: 'hardscape', label: 'Hardscape & Decks', icon: <LayoutGrid size={19} />, group: 'Design' },
-  { id: 'planters', label: 'Planters', icon: <Sprout size={19} />, group: 'Design' },
-  { id: 'custom', label: 'Shapes & Pergolas', icon: <Shapes size={19} />, group: 'Design' },
-  { id: 'plants', label: 'Plants', icon: <Trees size={19} />, group: 'Design' },
-  { id: 'items', label: 'Objects', icon: <Armchair size={19} />, group: 'Design' },
-  { id: 'materials', label: 'Materials', icon: <Palette size={19} />, group: 'Design' },
-  { id: 'lighting', label: 'Time & Lights', icon: <Sun size={19} />, group: 'Design' },
-  { id: 'presentation', label: 'Present', icon: <Camera size={19} />, group: 'Finalize' },
-  { id: 'data', label: 'Smart Data', icon: <Calculator size={19} />, group: 'Finalize' },
-  { id: 'construction', label: 'Construction', icon: <FileText size={19} />, group: 'Finalize' },
-];
-
-const LIB_STAGES: StageId[] = ['plants', 'items', 'materials'];
-
 export function Editor() {
   const view = useStore((s) => s.view);
   const stage = useStore((s) => s.stage);
   const presentation = useStore((s) => s.presentation);
   const cview = useStore((s) => s.constructionView);
   const walk = useStore((s) => s.walk);
+  const leftOpen = useStore((s) => s.panel.left);
+  const rightOpen = useStore((s) => s.panel.right);
+
   const planHost = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLCanvasElement>(null);
   const vpHost = useRef<HTMLDivElement>(null);
@@ -114,7 +90,7 @@ export function Editor() {
       plan.current?.resize();
       viewport?.resize();
     });
-  }, [show3d, showPlan, stage, presentation]);
+  }, [show3d, showPlan, stage, presentation, leftOpen, rightOpen]);
 
   const prevWalk = useRef<typeof walk>(null);
   useEffect(() => {
@@ -125,29 +101,90 @@ export function Editor() {
   }, [walk]);
 
   const pages = stage === 'construction' && cview === 'pages' && !presentation;
+  const widePanel = stage === 'data' || stage === 'construction' || stage === 'presentation';
+
   return (
-    <div className="editor" style={presentation ? { gridTemplateRows: '0 1fr 0', gridTemplateColumns: '0 0 1fr 0' } : undefined}>
+    <div
+      className="editor"
+      style={presentation ? { gridTemplateRows: '0 1fr 0', gridTemplateColumns: '0 1fr 0' } : undefined}
+    >
       {!presentation && <AppBar />}
-      {!presentation && <StageNav />}
-      <div className={cx('library', (presentation || !LIB_STAGES.includes(stage)) && 'hidden')}>{LIB_STAGES.includes(stage) && <Library />}</div>
+      <div className={cx('library', (presentation || !leftOpen) && 'hidden')}>
+        <Library />
+      </div>
+
       <div className="main">
         <div className="views" style={pages ? { visibility: 'hidden' } : undefined}>
-          <div ref={planHost} className={cx('view-pane', !showPlan && 'hidden')}>
-            <canvas ref={planRef} tabIndex={0} />
-            {view === 'split' && <div className="view-label">2D Plan</div>}
-            <PlanOverlay plan={plan} />
+          {/* 2D Site Plan Pane */}
+          <div className={cx('view-pane', !showPlan && 'hidden')}>
+            <div className="pane-head">
+              <MapIcon size={13} />
+              <span>Site plan</span>
+              <div className="grow" />
+              <IconButton label="Zoom out" onClick={() => plan.current?.zoomBy(0.8)}>
+                <Minus size={13} />
+              </IconButton>
+              <IconButton label="Zoom in" onClick={() => plan.current?.zoomBy(1.25)}>
+                <Plus size={13} />
+              </IconButton>
+              <IconButton label="Fit to site (F)" onClick={() => plan.current?.fit()}>
+                <Maximize size={13} />
+              </IconButton>
+            </div>
+            <div ref={planHost} className="pane-canvas plan-paper">
+              <canvas ref={planRef} tabIndex={0} />
+              <PlanOverlay plan={plan} />
+            </div>
           </div>
-          <div ref={vpHost} className={cx('view-pane', !show3d && 'hidden')}>
-            {view === 'split' && !presentation && <div className="view-label">3D</div>}
-            {!presentation && <View3DOverlay />}
+
+          {/* 3D Preview Pane */}
+          <div className={cx('view-pane', !show3d && 'hidden')}>
+            {!presentation && (
+              <div className="pane-head">
+                <Box size={13} />
+                <span>3D preview</span>
+                <div className="grow" />
+                <div className="pane-seg">
+                  <button
+                    className={cx(!walk && 'active')}
+                    onClick={() => store.set({ walk: null })}
+                    title="Orbit camera"
+                  >
+                    Orbit
+                  </button>
+                  <button
+                    className={cx(walk === 'walk' && 'active')}
+                    onClick={() => store.set({ walk: walk === 'walk' ? null : 'walk' })}
+                    title="Walkthrough (Ctrl+W)"
+                  >
+                    Walk
+                  </button>
+                  <button
+                    className={cx(walk === 'fly' && 'active')}
+                    onClick={() => store.set({ walk: walk === 'fly' ? null : 'fly' })}
+                    title="Fly camera (Ctrl+F)"
+                  >
+                    Fly
+                  </button>
+                </div>
+                <IconButton label="Frame the site" onClick={() => viewport?.frameSite()}>
+                  <Maximize size={13} />
+                </IconButton>
+              </div>
+            )}
+            <div ref={vpHost} className="pane-canvas">
+              {!presentation && <View3DOverlay />}
+            </div>
           </div>
         </div>
+
         {pages && <PageEditor />}
         <HintBar />
         {ctx && <ContextMenu state={ctx} onClose={() => setCtx(null)} />}
       </div>
+
       {!presentation && (
-        <div className={cx('panel', (stage === 'data' || stage === 'construction' || stage === 'presentation') && 'wide')}>
+        <div className={cx('panel', widePanel && 'wide', !rightOpen && 'hidden')}>
           <Panel />
         </div>
       )}
@@ -163,71 +200,150 @@ function AppBar() {
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const view = useStore((s) => s.view);
+  const stage = useStore((s) => s.stage);
   const fast = useStore((s) => s.fastEdit);
-  const time = useStore((s) => s.project.env.time);
+  const leftOpen = useStore((s) => s.panel.left);
+  const rightOpen = useStore((s) => s.panel.right);
+
+  const toggleDrawer = (target: StageId) => {
+    if (stage === target && rightOpen) {
+      setStage('project');
+    } else {
+      setStage(target);
+      if (!rightOpen) store.set((s) => ({ panel: { ...s.panel, right: true } }));
+    }
+  };
+
   return (
     <div className="appbar">
-      <div className="brand" onClick={() => store.set({ screen: 'home' })} title="Home">
+      <button
+        className="icon-btn"
+        onClick={() => store.set({ screen: 'home' })}
+        title="Documents & Home"
+        style={{ padding: 0 }}
+      >
         <div className="brand-logo">
-          <Mountain size={16} color="#e8f5e9" />
+          <Mountain size={14} color="#e8f5e9" />
         </div>
-        Groundwork
-      </div>
-      <IconButton label="New project (Ctrl+N)" onClick={newProjectFlow}>
-        <FilePlus2 size={17} />
+      </button>
+
+      <IconButton
+        label="Toggle Library sidebar"
+        active={leftOpen}
+        onClick={() => store.set((s) => ({ panel: { ...s.panel, left: !s.panel.left } }))}
+      >
+        <PanelLeft size={16} />
       </IconButton>
-      <IconButton label="Save (Ctrl+S)" onClick={saveNow}>
-        <Save size={17} />
-      </IconButton>
-      <IconButton label="Import project file" onClick={importFlow}>
-        <Upload size={17} />
-      </IconButton>
-      <IconButton label="Export project file" onClick={exportFlow}>
-        <Download size={17} />
-      </IconButton>
+
       <div className="sep" />
+
+      <AssistantsButton dark align="left" />
+
+      <input
+        className="project-name"
+        value={name}
+        onChange={(e) => store.update((p) => void (p.name = e.target.value), { history: false })}
+      />
+      {dirty && <span className="dirty-dot" title="Unsaved changes" />}
+
+      <div className="sep" />
+
       <IconButton label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => store.undo()}>
-        <Undo2 size={17} />
+        <Undo2 size={15} />
       </IconButton>
       <IconButton label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => store.redo()}>
-        <Redo2 size={17} />
+        <Redo2 size={15} />
       </IconButton>
-      <div className="sep" />
-      <input className="project-name" value={name} onChange={(e) => store.update((p) => void (p.name = e.target.value), { history: false })} />
-      {dirty && <span className="dirty-dot" title="Unsaved changes" />}
+      <IconButton label="Save (Ctrl+S)" onClick={saveNow}>
+        <Save size={15} />
+      </IconButton>
+      <IconButton label="Open project file" onClick={importFlow}>
+        <Upload size={15} />
+      </IconButton>
+      <IconButton label="Export .groundwork.json" onClick={exportFlow}>
+        <Download size={15} />
+      </IconButton>
+
       <div className="grow" />
+
+      {/* Center Mac-style Plan | Split | 3D segmented control */}
       <div className="view-toggle">
-        {(['2d', 'split', '3d'] as ViewMode[]).map((v) => (
-          <button key={v} className={cx(view === v && 'active')} onClick={() => store.set({ view: v, walk: null })} title={v === 'split' ? 'Side by side' : v.toUpperCase() + ' view (Tab toggles)'}>
-            {v === 'split' ? '2D | 3D' : v.toUpperCase()}
+        {(
+          [
+            ['2d', 'Plan'],
+            ['split', 'Split'],
+            ['3d', '3D'],
+          ] as [ViewMode, string][]
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            className={cx(view === v && 'active')}
+            onClick={() => store.set({ view: v, walk: null })}
+            title={v === 'split' ? 'Side by side' : label + ' view (Tab toggles)'}
+          >
+            {label}
           </button>
         ))}
       </div>
-      <div className="time-mini" title="Time of day">
-        <Sun size={14} />
-        <input type="range" min={0} max={24} step={0.25} value={time} onChange={(e) => store.update((p) => void (p.env.time = Number(e.target.value)), { history: false })} />
-        <span style={{ width: 44 }}>{fmtTime(time)}</span>
-      </div>
+
       <div className="grow" />
-      <IconButton label="Fast edit mode (turns off shadows and effects)" active={fast} onClick={() => store.set({ fastEdit: !fast })}>
-        <Zap size={17} />
+
+      {/* Right Mac-style studio actions */}
+      <IconButton
+        label="Capture Property from Address…"
+        onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
+      >
+        <Camera size={16} />
       </IconButton>
-      <IconButton label="Capture Property from Address…" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
-        <Camera size={17} />
+
+      <button
+        className={cx('toolbar-pill', stage === 'presentation' && rightOpen && 'active')}
+        onClick={() => toggleDrawer('presentation')}
+        title="Renders, 360° Panoramas, Photo Design, Video & Export"
+      >
+        <Sparkles size={13} /> Present
+      </button>
+
+      <button
+        className={cx('toolbar-pill', stage === 'construction' && rightOpen && 'active')}
+        onClick={() => toggleDrawer('construction')}
+        title="Markup Layers, Page Layout, PDF & DXF"
+      >
+        <FileText size={13} /> Plans
+      </button>
+
+      <button
+        className={cx('toolbar-pill', stage === 'data' && rightOpen && 'active')}
+        onClick={() => toggleDrawer('data')}
+        title="Quantities, Plant Schedule & Cost Estimates"
+      >
+        <Calculator size={13} /> Data
+      </button>
+
+      <div className="sep" />
+
+      <IconButton label="Client full-screen walkthrough" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
+        <Play size={15} />
       </IconButton>
-      <IconButton label="Media viewer (photos and videos)" onClick={() => store.set({ dialog: { kind: 'media' } })}>
-        <Images size={17} />
+      <IconButton label="Media viewer" onClick={() => store.set({ dialog: { kind: 'media' } })}>
+        <Images size={15} />
       </IconButton>
-      <IconButton label="Configuration (F7)" onClick={() => store.set({ dialog: { kind: 'config' } })}>
-        <Settings size={17} />
+      <IconButton label="Fast edit mode (disables shadows)" active={fast} onClick={() => store.set({ fastEdit: !fast })}>
+        <Zap size={15} />
+      </IconButton>
+      <IconButton label="Settings (F7)" onClick={() => store.set({ dialog: { kind: 'config' } })}>
+        <Settings size={15} />
       </IconButton>
       <IconButton label="Keyboard shortcuts" onClick={() => store.set({ dialog: { kind: 'help' } })}>
-        <HelpCircle size={17} />
+        <HelpCircle size={15} />
       </IconButton>
-      <AssistantsButton dark />
-      <button className="btn btn-primary btn-sm" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
-        <Play size={14} /> Present
-      </button>
+      <IconButton
+        label="Toggle Inspector sidebar"
+        active={rightOpen}
+        onClick={() => store.set((s) => ({ panel: { ...s.panel, right: !s.panel.right } }))}
+      >
+        <PanelRight size={16} />
+      </IconButton>
     </div>
   );
 }
@@ -237,29 +353,6 @@ export function fmtTime(t: number) {
   const m = Math.round((t - Math.floor(t)) * 60);
   const ap = h >= 12 ? 'pm' : 'am';
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${ap}`;
-}
-
-function StageNav() {
-  const stage = useStore((s) => s.stage);
-  let lastGroup = '';
-  return (
-    <div className="stagenav">
-      {STAGES.map((s, i) => {
-        const head = s.group !== lastGroup ? <div className="stage-group">{s.group}</div> : null;
-        lastGroup = s.group;
-        return (
-          <div key={s.id}>
-            {head}
-            <button className={cx('stage-btn', stage === s.id && 'active')} onClick={() => setStage(s.id)} title={s.label}>
-              <span className="stage-num">{i + 1}</span>
-              {s.icon}
-              <span>{s.label}</span>
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
@@ -272,43 +365,28 @@ function PlanOverlay(p: { plan: React.MutableRefObject<PlanCanvas | null> }) {
     };
   }, []);
   const v = p.plan.current?.view;
-  // scale bar: choose a round length around 100px
-  let bar = { px: 100, label: '' };
+  let bar = { px: 80, label: '' };
   if (v) {
     const metric = store.get().config.units === 'metric';
     const unit = metric ? 1 : 0.3048;
-    const target = 100 / v.zoom / unit;
+    const target = 90 / v.zoom / unit;
     const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find((n) => n >= target) ?? 1000;
     bar = { px: nice * unit * v.zoom, label: fmtLen(nice * unit, { short: true }) };
   }
   return (
     <>
-      <svg className="compass" viewBox="-30 -30 60 60" style={{ transform: `rotate(${north}deg)` }}>
-        <circle r="26" fill="rgba(255,255,255,0.9)" stroke="#5b665d" />
-        <path d="M0,-22 L7,6 L0,1 L-7,6 Z" fill="#c92a2a" />
-        <path d="M0,22 L7,6 L0,1 L-7,6 Z" fill="#adb5bd" />
-        <text y="-9" textAnchor="middle" fontSize="9" fontWeight="700" fill="#fff" style={{ display: 'none' }}>
-          N
-        </text>
-        <text y="18" x="13" fontSize="10" fontWeight="800" fill="#1e2620">
-          N
-        </text>
-      </svg>
       <div className="scalebar">
         {bar.label}
         <div className="bar" style={{ width: bar.px }} />
       </div>
-      <div className="vp-tools">
-        <IconButton label="Zoom in" onClick={() => p.plan.current?.zoomBy(1.25)}>
-          <ZoomIn size={16} />
-        </IconButton>
-        <IconButton label="Zoom out" onClick={() => p.plan.current?.zoomBy(0.8)}>
-          <ZoomOut size={16} />
-        </IconButton>
-        <IconButton label="Fit to site (F)" onClick={() => p.plan.current?.fit()}>
-          <Maximize size={16} />
-        </IconButton>
-      </div>
+      <svg className="compass" viewBox="-30 -30 60 60" style={{ transform: `rotate(${north}deg)` }}>
+        <circle r="24" fill="rgba(255,255,255,0.9)" stroke="rgba(30,38,32,0.22)" />
+        <path d="M0,-18 L6,5 L0,1 L-6,5 Z" fill="#c92a2a" />
+        <path d="M0,18 L6,5 L0,1 L-6,5 Z" fill="#adb5bd" />
+        <text y="16" x="11" fontSize="10" fontWeight="800" fill="#1e2620">
+          N
+        </text>
+      </svg>
     </>
   );
 }
@@ -319,29 +397,24 @@ function View3DOverlay() {
   const sel = useStore((s) => s.selection.length);
   return (
     <>
-      <div className="vp-top">
-        {sel > 0 && (
+      {sel > 0 && (
+        <div className="vp-top">
           <div className="floating">
-            <button className={cx('btn btn-sm btn-ghost', gizmo === 'translate' && 'active')} onClick={() => store.set((s) => ({ toolOpts: { ...s.toolOpts, gizmoMode: 'translate' } }))}>
+            <button
+              className={cx('btn btn-sm btn-ghost', gizmo === 'translate' && 'active')}
+              onClick={() => store.set((s) => ({ toolOpts: { ...s.toolOpts, gizmoMode: 'translate' } }))}
+            >
               Move
             </button>
-            <button className={cx('btn btn-sm btn-ghost', gizmo === 'rotate' && 'active')} onClick={() => store.set((s) => ({ toolOpts: { ...s.toolOpts, gizmoMode: 'rotate' } }))}>
+            <button
+              className={cx('btn btn-sm btn-ghost', gizmo === 'rotate' && 'active')}
+              onClick={() => store.set((s) => ({ toolOpts: { ...s.toolOpts, gizmoMode: 'rotate' } }))}
+            >
               Rotate
             </button>
           </div>
-        )}
-        <div className="floating">
-          <IconButton label="Walk (Ctrl+W)" active={walk === 'walk'} onClick={() => store.set({ walk: walk === 'walk' ? null : 'walk' })}>
-            <Footprints size={16} />
-          </IconButton>
-          <IconButton label="Fly (Ctrl+F)" active={walk === 'fly'} onClick={() => store.set({ walk: walk === 'fly' ? null : 'fly' })}>
-            <Plane size={16} />
-          </IconButton>
-          <IconButton label="Frame the site" onClick={() => viewport?.frameSite()}>
-            <Maximize size={16} />
-          </IconButton>
         </div>
-      </div>
+      )}
       {walk && (
         <div className="walk-hud">
           <Kbd>W</Kbd>
@@ -357,7 +430,7 @@ function View3DOverlay() {
 const TOOL_HINTS: Record<string, React.ReactNode> = {
   line: (
     <>
-      Click to add points · click the first point or <Kbd>Enter</Kbd> to finish · type a length then <Kbd>Enter</Kbd> · <Kbd>Shift</Kbd> locks angles · <Kbd>Alt</Kbd> disables snaps
+      Click to add points · click first point or <Kbd>Enter</Kbd> to finish · type a length then <Kbd>Enter</Kbd> · <Kbd>Shift</Kbd> locks angles
     </>
   ),
   polygon: <>Click to add points · double-click or click the first point to finish</>,
@@ -369,7 +442,7 @@ const TOOL_HINTS: Record<string, React.ReactNode> = {
   carve: <>Draw a closed shape inside the selected object to cut a hole</>,
   place: (
     <>
-      Click to place · <Kbd>[</Kbd> <Kbd>]</Kbd> rotate · <Kbd>Ctrl</Kbd> snaps · <Kbd>Esc</Kbd> to stop
+      Click to place · <Kbd>[</Kbd> <Kbd>]</Kbd> rotate · <Kbd>Esc</Kbd> to stop
     </>
   ),
   measure: <>Click and drag to measure distance and elevation change</>,
@@ -380,11 +453,11 @@ const TOOL_HINTS: Record<string, React.ReactNode> = {
   stairs: <>Click the top edge of the steps and drag in the direction they go down</>,
   score: <>Click two points across a concrete slab to add a score line</>,
   'terrain-point': <>Click to add an elevation point</>,
-  'terrain-raise': <>Drag to raise the ground</>,
-  'terrain-lower': <>Drag to lower the ground</>,
-  'terrain-smooth': <>Drag to smooth the ground</>,
-  'terrain-flatten': <>Drag to flatten toward the height where you started</>,
-  'terrain-paint': <>Drag to paint ground cover</>,
+  'terrain-raise': <>Drag on the site to raise the ground</>,
+  'terrain-lower': <>Drag on the site to lower the ground</>,
+  'terrain-smooth': <>Drag on the site to smooth the ground</>,
+  'terrain-flatten': <>Drag to flatten toward the starting height</>,
+  'terrain-paint': <>Drag on the site to paint ground cover</>,
   text: <>Click to place text</>,
   dimension: <>Click two points, then click where the dimension line goes</>,
   callout: <>Click the point to call out, then where the label goes</>,
@@ -392,7 +465,7 @@ const TOOL_HINTS: Record<string, React.ReactNode> = {
   symbol: <>Click to place the symbol</>,
   guide: <>Click two points to create a guide line</>,
   section: <>Click two points to create a cross-section cut</>,
-  'background-scale': <>Click two points a known distance apart on the background image</>,
+  'background-scale': <>Click two points a known distance apart on the plot plan</>,
   triangulate: <>Pick reference points A and B, then click shapes to add layout dimensions</>,
 };
 
@@ -413,7 +486,6 @@ function StatusBar() {
   const grid = useStore((s) => s.showGrid);
   const contours = useStore((s) => s.showContours);
   const slope = useStore((s) => s.slopeMap);
-  const lastSaved = useStore((s) => s.lastSaved);
   const [cur, setCur] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const f = (e: Event) => setCur((e as CustomEvent).detail);
@@ -424,9 +496,10 @@ function StatusBar() {
   const h = cur ? store.site().terrain.heightAt(cur.x, cur.y) : 0;
   return (
     <div className="statusbar">
-      <span style={{ width: 230 }}>{cur ? `X ${fmtLen(cur.x)}   Y ${fmtLen(cur.y)}   Elev ${fmtLen(h)}` : 'Move over the plan'}</span>
-      <span>Snaps:</span>
-      {(['grid', 'endpoint', 'midpoint', 'edge', 'center', 'angle', 'guides'] as const).map((k) => (
+      <span style={{ minWidth: 215, color: 'var(--text-2)' }}>
+        {cur ? `X ${fmtLen(cur.x)}  ·  Y ${fmtLen(cur.y)}  ·  Elev ${fmtLen(h)}` : 'Select a shape in the library to start drawing.'}
+      </span>
+      {(['grid', 'endpoint', 'midpoint', 'edge', 'angle'] as const).map((k) => (
         <button key={k} className={cx('snap', snaps[k] && 'on')} onClick={() => toggle(k)}>
           {k}
         </button>
@@ -441,12 +514,11 @@ function StatusBar() {
       <button className={cx('snap', slope && 'on')} onClick={() => store.set({ slopeMap: !slope })}>
         slope map
       </button>
-      <span>
+      <span style={{ color: 'var(--text-2)' }}>
         {sel ? `${sel} selected · ` : ''}
         {count} objects
       </span>
       <span>{units === 'imperial' ? 'Feet & inches' : 'Meters'}</span>
-      <span>{lastSaved ? `Saved ${new Date(lastSaved).toLocaleTimeString()}` : 'Not saved'}</span>
     </div>
   );
 }

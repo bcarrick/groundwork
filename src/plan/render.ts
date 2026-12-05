@@ -1567,7 +1567,6 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
       break;
     }
     case 'section': {
-      if (style.stage !== 'construction' && style.editor) break;
       const [x0, y0] = W2S(v, o.a.x, o.a.y),
         [x1, y1] = W2S(v, o.b.x, o.b.y);
       ctx.beginPath();

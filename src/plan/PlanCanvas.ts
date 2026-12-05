@@ -274,7 +274,7 @@ export class PlanCanvas {
         slopeMap: s.slopeMap,
         labels: true,
         dims: 'selected',
-        markup: s.stage === 'construction' || s.stage === 'data',
+        markup: true,
         stage: s.stage,
         selection: new Set(s.selection),
         hover: s.hover,
