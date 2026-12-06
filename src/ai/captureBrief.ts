@@ -72,6 +72,7 @@ export function buildCaptureBrief(input: CaptureBriefInput): string {
   }
   const when = day(r.createdAt);
   head.push(`Capture of ${r.resolvedAddress || r.address}${when ? `, ${when}` : ''}${hasPhotos ? ', plus a field visit' : ''}.`);
+  head.push('Task: use Groundwork (via its MCP server tools) to build and render a 3D landscaping design for this property from the inputs below.');
 
   // What's there
   const have: string[] = [];

@@ -62,6 +62,7 @@ describe('buildCaptureBrief', () => {
     assertShape(brief);
     const L = lines(brief);
     assert.match(L[0], /^Capture of 17 Larkspur Way, Springfield, NY, United States, 2026-11-20, plus a field visit\.$/);
+    assert.match(L[1], /^Task: use Groundwork \(via its MCP server tools\) to build and render a 3D landscaping design/);
     assert.match(brief, /Available: 2 field-visit photos; 2 Street View photos; 1 Google satellite image; 3 public aerial\/map images; building outline; parcel outline/);
     assert.match(brief, /lidar \(NY_Fictional_County_2019, 2019; 2 trees\)/);
     assert.match(brief, /address confirmed/);
