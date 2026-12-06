@@ -41,6 +41,8 @@
 	<string>Transcribe recorded field voice memos offline on your device.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Record the camera's compass heading and tilt in field photos.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to your Groundwork Studio team server on this network to sync field visits.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Find the current parcel, trace an edge and tag field photos while the app is open.</string>
 	<key>LSRequiresIPhoneOS</key>

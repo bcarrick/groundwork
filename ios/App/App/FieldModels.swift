@@ -179,6 +179,9 @@ struct Visit: Codable, Identifiable, Equatable {
     var updated: Double
     var revision: Int
     var syncedRevision: Int?
+    var cloudProjectOwner: String? = nil
+    var cloudSyncOwner: String? = nil
+    var cloudSyncedRevision: Int? = nil
     var title: String
     var target: Position
     var parcel: Parcel?
@@ -216,6 +219,9 @@ struct InboxEntry: Codable, Identifiable, Equatable {
     var revision: Int
     var updated: Double
     var bytes: Int
+    var title: String? = nil
+    var packageID: String? = nil
+    var ownerID: String? = nil
 }
 
 // MARK: - Geometry Helpers (exact parity with src/field/model.ts)

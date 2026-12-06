@@ -4,6 +4,7 @@ import UIKit
 @main
 struct GroundworkFieldApp: App {
     @StateObject private var store = FieldStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() { FieldNoteSummary.configureFirebase() }
 
@@ -13,6 +14,9 @@ struct GroundworkFieldApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(store.appearance.colorScheme)
                 .onOpenURL { FieldCrm.handleURL($0) }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { store.triggerCloudSync() }
+                }
         }
     }
 }
@@ -923,6 +927,7 @@ private struct PackTabView: View {
     @EnvironmentObject var store: FieldStore
     let visit: Visit
     let palette: FieldPalette
+    @State private var showCloudProjects = false
 
     var body: some View {
         let pack = store.activePack
@@ -954,6 +959,16 @@ private struct PackTabView: View {
 
             FieldCard(palette: palette) {
                 Text("Handoff").font(.headline).foregroundColor(palette.ink)
+                if FieldCrm.isAvailable && visit.practice != true {
+                    if let name = visit.projectName { Text(name).font(.caption).foregroundColor(palette.muted) }
+                    if store.cloudAccount != nil {
+                        Button("Link CRM project") { showCloudProjects = true }
+                    }
+                    Button(store.cloudAccount == nil ? "Sign in to Groundwork" : "Sync visit to Studio") {
+                        store.queueCloudVisit(visit.id)
+                    }
+                    Text(store.syncLabel(for: visit)).font(.caption).foregroundColor(palette.muted)
+                }
                 Text("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.")
                     .font(.caption).foregroundColor(palette.muted)
                 HStack(spacing: 8) {
@@ -967,11 +982,10 @@ private struct PackTabView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                     }
                     Button {
-                        store.triggerAutoSync()
-                        store.go(.visits)
-                        store.setBanner("Visit saved to My visits.")
+                        store.finishVisit(visit)
                     } label: {
-                        Label("Finish visit", systemImage: "checkmark")
+                        Label(store.cloudAccount != nil && visit.practice != true ? "Finish & sync" : "Finish visit",
+                              systemImage: "checkmark")
                             .font(.caption.bold())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
@@ -981,6 +995,10 @@ private struct PackTabView: View {
                     }
                 }
             }
+        }
+        .onAppear { store.refreshCloudAccount() }
+        .sheet(isPresented: $showCloudProjects) {
+            FieldCrmPicker { project in store.linkCloudProject(project, visitID: visit.id) }
         }
     }
 
@@ -1028,30 +1046,45 @@ private struct FieldSettingsView: View {
             }
 
             FieldCard(palette: palette) {
-                Text("Connect to Groundwork Studio").font(.headline).foregroundColor(palette.ink)
-                Text("Use the same HTTPS server URL and team key on the phone and computer.")
+                Text("Groundwork cloud sync").font(.headline).foregroundColor(palette.ink)
+                Text("Open a visit’s Job pack to sync it to Studio with your Groundwork account.")
                     .font(.caption).foregroundColor(palette.muted)
-                TextField("https://groundwork.example.com", text: $typedUrl)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .padding(10).background(palette.well).foregroundColor(palette.ink)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                SecureField("Team key (24+ chars)", text: $typedKey)
-                    .padding(10).background(palette.well).foregroundColor(palette.ink)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                HStack(spacing: 8) {
-                    Button("Sync now") { store.triggerAutoSync() }
-                        .disabled(!store.network.isOnline || store.teamKey.isEmpty)
-                        .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    Button("Connect / Save") { store.saveTeamSettings(url: typedUrl, key: typedKey) }
-                        .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(palette.primaryBg).foregroundColor(palette.primaryInk)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                if FieldCrm.isAvailable {
+                    Button(store.cloudAccount.map { "Signed in as " + $0 } ?? "Sign in with Google") {
+                        if store.cloudAccount == nil { store.signInForCloud() }
+                    }
+                    .disabled(store.cloudAccount != nil)
+                    Button("Retry queued cloud visits") { store.triggerCloudSync() }
+                        .disabled(store.cloudAccount == nil || !store.network.isOnline)
                 }
-                Text("\(store.pendingSyncCount) pending visits · \(store.network.isOnline ? "Online" : "Offline")")
-                    .font(.caption).foregroundColor(palette.muted)
+            }
+            if !store.teamKey.isEmpty || !store.serverUrl.isEmpty {
+                FieldCard(palette: palette) {
+                    Text("Self-hosted visit inbox").font(.headline).foregroundColor(palette.ink)
+                    Text("Use the same HTTPS server URL and team key on the phone and computer.")
+                        .font(.caption).foregroundColor(palette.muted)
+                    TextField("https://groundwork.example.com", text: $typedUrl)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .padding(10).background(palette.well).foregroundColor(palette.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    SecureField("Team key (24+ chars)", text: $typedKey)
+                        .padding(10).background(palette.well).foregroundColor(palette.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    HStack(spacing: 8) {
+                        Button("Sync now") { store.triggerAutoSync() }
+                            .disabled(!store.network.isOnline || store.teamKey.isEmpty)
+                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Button("Connect / Save") { store.saveTeamSettings(url: typedUrl, key: typedKey) }
+                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    Text("\(store.pendingSyncCount) pending visits · \(store.network.isOnline ? "Online" : "Offline")")
+                        .font(.caption).foregroundColor(palette.muted)
+                }
             }
 
             FieldCard(palette: palette) {
@@ -1061,6 +1094,7 @@ private struct FieldSettingsView: View {
             }
         }
         .onAppear {
+            store.refreshCloudAccount()
             typedUrl = store.serverUrl
             typedKey = store.teamKey
         }
@@ -1081,7 +1115,7 @@ private struct PrivacyView: View {
                 Text("Groundwork uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.")
                     .font(.caption).foregroundColor(palette.muted)
                 Text("Map and sync services").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
-                Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When paired with a team server, visit ZIPs are sent over HTTPS with your team key.")
+                Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Groundwork account you signed in with.")
                     .font(.caption).foregroundColor(palette.muted)
                 if FieldNoteSummary.isAvailable {
                     Text("AI note summaries").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
@@ -1103,8 +1137,8 @@ private struct SyncInboxView: View {
                 .font(.subheadline.bold()).foregroundColor(palette.ink)
             Text("Sync inbox").font(.title2.bold()).foregroundColor(palette.ink)
             FieldCard(palette: palette) {
-                if store.teamKey.isEmpty || store.serverUrl.isEmpty {
-                    Text("Connect a team server and key in Field settings to sync visits automatically.")
+                if store.cloudAccount == nil && (store.teamKey.isEmpty || store.serverUrl.isEmpty) {
+                    Text("Sign in to Groundwork in Field settings to see your synced visits.")
                         .font(.caption).foregroundColor(palette.muted)
                     Button("Open Field settings") { store.go(.settings) }
                         .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
@@ -1119,7 +1153,7 @@ private struct SyncInboxView: View {
                     ForEach(store.inboxEntries) { entry in
                         Button { store.downloadInboxEntry(entry) } label: {
                             HStack {
-                                Text("\(formatDate(entry.updated)) · Rev \(entry.revision) · \(max(1, entry.bytes / 1024)) KB")
+                                Text(entry.title ?? "\(formatDate(entry.updated)) · Rev \(entry.revision)")
                                     .font(.caption.bold()).foregroundColor(palette.ink)
                                 Spacer()
                                 Image(systemName: "square.and.arrow.up").foregroundColor(palette.muted)
@@ -1133,6 +1167,7 @@ private struct SyncInboxView: View {
                 }
             }
         }
+        .onAppear { store.refreshCloudAccount() }
     }
 }
 

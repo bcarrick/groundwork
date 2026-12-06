@@ -70,6 +70,9 @@ final class FieldStore: ObservableObject {
     private var lastGpsTraceTime: Double = 0
     private var activeMemoId: String?
     private var activeMemoZoneId: String?
+    private var cloudSyncRunning = false
+    private var cloudSyncRequested = false
+    @Published var cloudAccount: String?
 
     var activeVisit: Visit? {
         guard let activeId else { return nil }
@@ -77,7 +80,15 @@ final class FieldStore: ObservableObject {
     }
 
     var pendingSyncCount: Int {
-        visits.filter { !($0.practice ?? false) && ($0.syncedRevision ?? 0) < $0.revision }.count
+        let account = FieldCrm.cloudUserID
+        let hasTeamServer = !teamKey.isEmpty && !serverUrl.isEmpty
+        return visits.filter { visit in
+            guard visit.practice != true else { return false }
+            if let owner = visit.cloudSyncOwner {
+                return owner == account && (visit.cloudSyncedRevision ?? 0) < visit.revision
+            }
+            return hasTeamServer && (visit.syncedRevision ?? 0) < visit.revision
+        }.count
     }
 
     init() {
@@ -165,6 +176,7 @@ final class FieldStore: ObservableObject {
         visits[idx].revision += 1
         visits[idx].updated = Date().timeIntervalSince1970 * 1000.0
         saveIndex()
+        if visits[idx].cloudSyncOwner != nil { triggerCloudSync() }
     }
 
     func setBanner(_ msg: String, warning: Bool = false) {
@@ -174,6 +186,9 @@ final class FieldStore: ObservableObject {
 
     func syncLabel(for visit: Visit) -> String {
         if visit.practice ?? false { return "Training only" }
+        if visit.cloudSyncOwner != nil {
+            return (visit.cloudSyncedRevision ?? 0) >= visit.revision ? "Synced to Studio" : "Queued for cloud sync"
+        }
         if teamKey.isEmpty || serverUrl.isEmpty { return "Saved on device" }
         if (visit.syncedRevision ?? 0) >= visit.revision { return "Synced" }
         return network.isOnline ? "Queued for sync" : "Offline · queued"
@@ -630,6 +645,7 @@ final class FieldStore: ObservableObject {
     }
 
     func triggerAutoSync() {
+        triggerCloudSync()
         guard network.isOnline, !teamKey.isEmpty, !serverUrl.isEmpty else { return }
         let server = serverUrl, key = teamKey
         Task {
@@ -653,13 +669,114 @@ final class FieldStore: ObservableObject {
         }
     }
 
+    func refreshCloudAccount() {
+        let owner = FieldCrm.cloudUserID
+        cloudAccount = owner == nil ? nil : FieldCrm.account
+        inboxEntries.removeAll { $0.ownerID != nil && $0.ownerID != owner }
+    }
+
+    func signInForCloud() {
+        Task {
+            do {
+                try await FieldCrm.signIn()
+                refreshCloudAccount()
+                triggerCloudSync()
+            } catch { setBanner(error.localizedDescription, warning: true) }
+        }
+    }
+
+    func linkCloudProject(_ project: FieldCrm.Context, visitID: String) {
+        guard activeId == visitID,
+              let visit = activeVisit,
+              visit.cloudSyncOwner == nil || visit.cloudSyncOwner == project.ownerID else { return }
+        updateActiveVisit {
+            $0.cloudProjectOwner = project.ownerID
+            $0.projectId = project.projectID
+            $0.projectName = project.projectName
+        }
+    }
+
+    func queueCloudVisit(_ visitID: String) {
+        guard let owner = FieldCrm.cloudUserID else {
+            signInForCloud()
+            return
+        }
+        guard let idx = visits.firstIndex(where: { $0.id == visitID }), visits[idx].practice != true else { return }
+        guard (visits[idx].cloudSyncOwner == nil || visits[idx].cloudSyncOwner == owner),
+              (visits[idx].cloudProjectOwner == nil || visits[idx].cloudProjectOwner == owner) else {
+            setBanner("This visit belongs to a different Groundwork account.", warning: true)
+            return
+        }
+        visits[idx].cloudSyncOwner = owner
+        saveIndex()
+        setBanner("Visit queued for cloud sync.")
+        triggerCloudSync()
+    }
+
+    func finishVisit(_ visit: Visit) {
+        go(.visits)
+        if visit.practice != true, FieldCrm.cloudUserID != nil {
+            queueCloudVisit(visit.id)
+        } else {
+            triggerAutoSync()
+            setBanner("Visit saved to My visits.")
+        }
+    }
+
+    func triggerCloudSync() {
+        refreshCloudAccount()
+        guard network.isOnline, let owner = FieldCrm.cloudUserID else { return }
+        if cloudSyncRunning {
+            cloudSyncRequested = true
+            return
+        }
+        cloudSyncRunning = true
+        Task {
+            defer {
+                cloudSyncRunning = false
+                if cloudSyncRequested {
+                    cloudSyncRequested = false
+                    triggerCloudSync()
+                }
+            }
+            let queued = visits.filter {
+                $0.practice != true && $0.cloudSyncOwner == owner && ($0.cloudSyncedRevision ?? 0) < $0.revision
+            }
+            for visit in queued {
+                guard FieldCrm.cloudUserID == owner, network.isOnline else { break }
+                let zip = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-\(UUID()).zip")
+                defer { try? FileManager.default.removeItem(at: zip) }
+                do {
+                    _ = try FieldExport.exportVisitZip(
+                        visit: visit, pack: loadPack(visitId: visit.id),
+                        mediaURL: { try self.mediaURL(visitId: visit.id, relative: $0) }, outURL: zip
+                    )
+                    let revision = try await FieldCrm.uploadVisit(visit, zip: zip, owner: owner)
+                    if let idx = visits.firstIndex(where: { $0.id == visit.id && $0.cloudSyncOwner == owner }) {
+                        visits[idx].cloudSyncedRevision = max(visits[idx].cloudSyncedRevision ?? 0, revision)
+                        saveIndex()
+                        setBanner("Visit synced to Studio.")
+                    }
+                } catch {
+                    setBanner("Cloud sync: " + error.localizedDescription, warning: true)
+                }
+            }
+        }
+    }
+
     func refreshInbox() {
-        guard network.isOnline, !teamKey.isEmpty, !serverUrl.isEmpty else { return }
+        refreshCloudAccount()
+        let useCloud = FieldCrm.cloudUserID != nil
+        guard network.isOnline, useCloud || (!teamKey.isEmpty && !serverUrl.isEmpty) else { return }
         busyText = "Loading sync inbox…"
         Task {
             defer { busyText = "" }
             do {
-                inboxEntries = try await FieldExport.readInbox(server: serverUrl, key: teamKey)
+                if useCloud {
+                    inboxEntries = try await FieldCrm.cloudInbox()
+                } else {
+                    inboxEntries = try await FieldExport.readInbox(server: serverUrl, key: teamKey)
+                }
             } catch {
                 setBanner(error.localizedDescription, warning: true)
             }
@@ -673,7 +790,11 @@ final class FieldStore: ObservableObject {
             do {
                 let dest = FileManager.default.temporaryDirectory
                     .appendingPathComponent("visit-\(entry.id)-r\(entry.revision).groundwork.zip")
-                shareURL = try await FieldExport.downloadInboxZip(server: serverUrl, key: teamKey, entry: entry, dest: dest)
+                if entry.ownerID != nil {
+                    shareURL = try await FieldCrm.downloadCloudVisit(entry, to: dest)
+                } else {
+                    shareURL = try await FieldExport.downloadInboxZip(server: serverUrl, key: teamKey, entry: entry, dest: dest)
+                }
             } catch {
                 setBanner(error.localizedDescription, warning: true)
             }

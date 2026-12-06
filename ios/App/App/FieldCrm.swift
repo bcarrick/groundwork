@@ -1,6 +1,7 @@
 import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
+import FirebaseStorage
 import GoogleSignIn
 import SwiftUI
 import UIKit
@@ -138,6 +139,74 @@ enum FieldCrm {
         guard user.documentID == Auth.auth().currentUser?.uid else { throw LoadError.signedOut }
         return Context(projectID: project.id, ownerID: user.documentID, projectName: project.name,
                        text: blocks.joined(separator: "\n\n"))
+    }
+
+    static var cloudUserID: String? {
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser, user.isEmailVerified else { return nil }
+        return user.uid
+    }
+
+    static func cloudInbox() async throws -> [InboxEntry] {
+        let user = try userDocument()
+        let result = try await user.collection("fieldVisits").order(by: "updatedAt", descending: true)
+            .limit(to: 50).getDocuments(source: .server)
+        guard cloudUserID == user.documentID else { throw LoadError.signedOut }
+        return result.documents.compactMap { document in
+            guard let revision = document.get("revision") as? Int,
+                  let bytes = document.get("bytes") as? Int,
+                  let updated = document.get("updatedAt") as? Timestamp,
+                  let packageID = document.get("packageId") as? String else { return nil }
+            return InboxEntry(id: document.documentID, revision: revision,
+                              updated: updated.dateValue().timeIntervalSince1970 * 1000, bytes: bytes,
+                              title: document.get("title") as? String, packageID: packageID, ownerID: user.documentID)
+        }
+    }
+
+    static func downloadCloudVisit(_ entry: InboxEntry, to destination: URL) async throws -> URL {
+        guard let owner = entry.ownerID, cloudUserID == owner, let packageID = entry.packageID else {
+            throw LoadError.signedOut
+        }
+        let path = "users/\(owner)/fieldVisits/\(entry.id)/\(packageID)"
+        let file = try await Storage.storage().reference(withPath: path).writeAsync(toFile: destination)
+        guard cloudUserID == owner else {
+            try? FileManager.default.removeItem(at: file)
+            throw LoadError.signedOut
+        }
+        return file
+    }
+
+    static func uploadVisit(_ visit: Visit, zip: URL, owner: String) async throws -> Int {
+        let user = try userDocument()
+        guard user.documentID == owner else { throw LoadError.signedOut }
+        let index = user.collection("fieldVisits").document(visit.id)
+        let remoteRevision = try await index.getDocument(source: .server).get("revision") as? Int ?? 0
+        if remoteRevision >= visit.revision { return remoteRevision }
+
+        let bytes = try zip.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard bytes > 4 && bytes <= 120 * 1024 * 1024 else { throw LoadError.tooLarge }
+        let packageID = UUID().uuidString.lowercased() + ".zip"
+        let path = "users/\(owner)/fieldVisits/\(visit.id)/\(packageID)"
+        let metadata = StorageMetadata()
+        metadata.contentType = "application/zip"
+        _ = try await Storage.storage().reference(withPath: path).putFileAsync(from: zip, metadata: metadata)
+        guard cloudUserID == owner else { throw LoadError.signedOut }
+        let fields: [String: Any] = [
+            "schemaVersion": 1, "revision": visit.revision, "title": String(visit.title.prefix(240)),
+            "projectId": visit.projectId ?? "", "updatedAt": FieldValue.serverTimestamp(),
+            "bytes": bytes, "packageId": packageID,
+        ]
+        let result = try await database.runTransaction { transaction, error in
+            do {
+                let current = try transaction.getDocument(index).get("revision") as? Int ?? 0
+                if current >= visit.revision { return current }
+                transaction.setData(fields, forDocument: index)
+                return visit.revision
+            } catch let failure as NSError {
+                error?.pointee = failure
+                return nil
+            }
+        }
+        return result as? Int ?? 0
     }
 
     static func saveSummary(_ text: String, id: UUID, visitID: String, context: Context) async throws {

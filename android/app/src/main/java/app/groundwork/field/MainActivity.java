@@ -76,6 +76,9 @@ public class MainActivity extends AppCompatActivity {
 
     // Sync / status
     private boolean online = true;
+    private boolean cloudSyncRunning;
+    private boolean cloudSyncRequested;
+    private FieldCrm.Picker cloudPicker;
     private String bannerText = "";
     private boolean bannerWarning = false;
     private String busyText = "";
@@ -151,9 +154,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         startLocationUpdates();
-        if (online && !data.teamKey.isEmpty() && !data.serverUrl.isEmpty()) {
-            triggerAutoSync();
-        }
+        if (data != null) triggerAutoSync();
     }
 
     @Override
@@ -165,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (cloudPicker != null) cloudPicker.dismiss();
         if (noteSummaryDialog != null) noteSummaryDialog.dismiss();
         super.onDestroy();
         if (connectivityManager != null && networkCallback != null) {
@@ -339,10 +341,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private int pendingSyncCount() {
+        String account = FieldCrm.cloudUserId(this);
+        boolean hasTeamServer = !data.teamKey.isEmpty() && !data.serverUrl.isEmpty();
         int count = 0;
         for (int i = 0; i < data.visits.length(); i++) {
-            JSONObject v = data.visits.optJSONObject(i);
-            if (v != null && !v.optBoolean("practice") && v.optInt("syncedRevision", 0) < v.optInt("revision", 1)) {
+            JSONObject visit = data.visits.optJSONObject(i);
+            if (visit == null || visit.optBoolean("practice")) continue;
+            int revision = visit.optInt("revision", 1);
+            String owner = visit.optString("cloudSyncOwner");
+            if (owner.isEmpty()) {
+                if (hasTeamServer && visit.optInt("syncedRevision") < revision) count++;
+            } else if (owner.equals(account) && visit.optInt("cloudSyncedRevision") < revision) {
                 count++;
             }
         }
@@ -351,6 +360,10 @@ public class MainActivity extends AppCompatActivity {
 
     private String syncStatusLabel(JSONObject visit) {
         if (visit.optBoolean("practice")) return "Training only";
+        if (!visit.optString("cloudSyncOwner").isEmpty()) {
+            return visit.optInt("cloudSyncedRevision") >= visit.optInt("revision", 1)
+                    ? "Synced to Studio" : "Queued for cloud sync";
+        }
         if (data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return "Saved on device";
         if (visit.optInt("syncedRevision", 0) >= visit.optInt("revision", 1)) return "Synced";
         return online ? "Queued for sync" : "Offline · queued";
@@ -1159,6 +1172,36 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout handoff = cardView();
         handoff.addView(label("Handoff", 17, color(R.color.gw_ink), true));
+        if (FieldCrm.isAvailable(this) && !visit.optBoolean("practice")) {
+            String owner = FieldCrm.cloudUserId(this);
+            String project = visit.optString("projectName", "");
+            if (!project.isEmpty()) handoff.addView(label(project, 13, color(R.color.gw_muted), false));
+            if (owner != null) {
+                Button link = styledButton("Link CRM project", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+                link.setOnClickListener(v -> cloudPicker = new FieldCrm.Picker(this, bg, selected -> {
+                    String claimed = visit.optString("cloudSyncOwner", "");
+                    if (!claimed.isEmpty() && !claimed.equals(selected.ownerId())) return;
+                    set(visit, "cloudProjectOwner", selected.ownerId());
+                    set(visit, "projectId", selected.projectId());
+                    set(visit, "projectName", selected.projectName());
+                    try { data.edit(visit); }
+                    catch (IOException error) { setBanner(error.getMessage(), true); return; }
+                    if (!claimed.isEmpty()) triggerCloudSync();
+                    render();
+                }));
+                handoff.addView(link);
+            }
+            Button sync = styledButton(owner == null ? "Sign in to Groundwork" : "Sync visit to Studio",
+                    color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+            sync.setOnClickListener(v -> queueCloudVisit(visit));
+            handoff.addView(sync);
+            if (!visit.optString("cloudSyncOwner").isEmpty()) {
+                String status = visit.optInt("cloudSyncedRevision") >= visit.optInt("revision", 1)
+                        ? "Synced to Studio" : "Queued for cloud sync";
+                handoff.addView(label(status, 13, color(R.color.gw_muted), false));
+            }
+        }
+
         handoff.addView(label("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.",
                 13, color(R.color.gw_muted), false));
         LinearLayout hRow = row();
@@ -1167,12 +1210,17 @@ public class MainActivity extends AppCompatActivity {
         expBtn.setOnClickListener(v -> exportAndShareZip(visit));
         hRow.addView(expBtn);
 
-        Button finishBtn = styledButton("Finish visit", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        boolean finishToCloud = !visit.optBoolean("practice") && FieldCrm.cloudUserId(this) != null;
+        Button finishBtn = styledButton(finishToCloud ? "Finish & sync" : "Finish visit",
+                color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
         addLeftMargin(finishBtn, 8);
         finishBtn.setOnClickListener(v -> {
-            triggerAutoSync();
             go(Page.VISITS);
-            setBanner("Visit saved to My visits.", false);
+            if (finishToCloud) queueCloudVisit(visit);
+            else {
+                triggerAutoSync();
+                setBanner("Visit saved to My visits.", false);
+            }
         });
         hRow.addView(finishBtn);
         handoff.addView(hRow);
@@ -1208,31 +1256,50 @@ public class MainActivity extends AppCompatActivity {
         appCard.addView(themeRow);
         root.addView(appCard);
 
-        // Team sync card
-        LinearLayout syncCard = cardView();
-        syncCard.addView(label("Connect to Groundwork Studio", 16, color(R.color.gw_ink), true));
-        syncCard.addView(label("Use the same HTTPS server URL and team key on the phone and computer.", 12, color(R.color.gw_muted), false));
-        EditText urlInput = input("https://groundwork.example.com", data.serverUrl, InputType.TYPE_TEXT_VARIATION_URI);
-        addTopMargin(urlInput, 8);
-        syncCard.addView(urlInput);
-        EditText keyInput = input("Team key (24+ chars)", data.teamKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        addTopMargin(keyInput, 6);
-        syncCard.addView(keyInput);
+        if (FieldCrm.isAvailable(this)) {
+            LinearLayout cloud = cardView();
+            cloud.addView(label("Groundwork cloud sync", 16, color(R.color.gw_ink), true));
+            cloud.addView(label("Open a visit’s Job pack to sync it to Studio with your Groundwork account.",
+                    12, color(R.color.gw_muted), false));
+            boolean signedIn = FieldCrm.cloudUserId(this) != null;
+            Button action = styledButton(signedIn ? "Retry queued cloud visits" : "Sign in with Google",
+                    color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+            action.setEnabled(online);
+            action.setOnClickListener(v -> {
+                if (signedIn) triggerCloudSync();
+                else signInForCloud();
+            });
+            cloud.addView(action);
+            root.addView(cloud);
+        }
 
-        LinearLayout sActs = row();
-        addTopMargin(sActs, 10);
-        Button syncNow = styledButton("Sync now", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
-        syncNow.setEnabled(online && !data.teamKey.isEmpty() && !data.serverUrl.isEmpty());
-        syncNow.setOnClickListener(v -> triggerAutoSync());
-        sActs.addView(syncNow);
+        if (!data.teamKey.isEmpty() || !data.serverUrl.isEmpty()) {
+            // Team sync card
+            LinearLayout syncCard = cardView();
+            syncCard.addView(label("Self-hosted visit inbox", 16, color(R.color.gw_ink), true));
+            syncCard.addView(label("Use the same HTTPS server URL and team key on the phone and computer.", 12, color(R.color.gw_muted), false));
+            EditText urlInput = input("https://groundwork.example.com", data.serverUrl, InputType.TYPE_TEXT_VARIATION_URI);
+            addTopMargin(urlInput, 8);
+            syncCard.addView(urlInput);
+            EditText keyInput = input("Team key (24+ chars)", data.teamKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            addTopMargin(keyInput, 6);
+            syncCard.addView(keyInput);
 
-        Button saveCfg = styledButton("Connect / Save", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
-        addLeftMargin(saveCfg, 8);
-        saveCfg.setOnClickListener(v -> saveTeamSettings(urlInput.getText().toString(), keyInput.getText().toString()));
-        sActs.addView(saveCfg);
-        syncCard.addView(sActs);
-        syncCard.addView(label(pendingSyncCount() + " pending visits · " + (online ? "Online" : "Offline"), 12, color(R.color.gw_muted), false));
-        root.addView(syncCard);
+            LinearLayout sActs = row();
+            addTopMargin(sActs, 10);
+            Button syncNow = styledButton("Sync now", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            syncNow.setEnabled(online && !data.teamKey.isEmpty() && !data.serverUrl.isEmpty());
+            syncNow.setOnClickListener(v -> triggerAutoSync());
+            sActs.addView(syncNow);
+
+            Button saveCfg = styledButton("Connect / Save", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+            addLeftMargin(saveCfg, 8);
+            saveCfg.setOnClickListener(v -> saveTeamSettings(urlInput.getText().toString(), keyInput.getText().toString()));
+            sActs.addView(saveCfg);
+            syncCard.addView(sActs);
+            syncCard.addView(label(pendingSyncCount() + " pending visits · " + (online ? "Online" : "Offline"), 12, color(R.color.gw_muted), false));
+            root.addView(syncCard);
+        }
 
         LinearLayout privCard = cardView();
         Button privBtn = styledButton("Privacy and data", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
@@ -1255,7 +1322,7 @@ public class MainActivity extends AppCompatActivity {
         TextView h2 = label("Map and sync services", 15, color(R.color.gw_ink), true);
         addTopMargin(h2, 10);
         card.addView(h2);
-        card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When paired with a team server, visit ZIPs are sent over HTTPS with your team key.", 13, color(R.color.gw_muted), false));
+        card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Groundwork account you signed in with.", 13, color(R.color.gw_muted), false));
         if (FieldNoteSummary.isAvailable(this)) {
             TextView summaryPrivacy = label("AI note summaries", 15, color(R.color.gw_ink), true);
             addTopMargin(summaryPrivacy, 10);
@@ -1274,8 +1341,9 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout card = cardView();
         addTopMargin(card, 10);
-        if (data.teamKey.isEmpty() || data.serverUrl.isEmpty()) {
-            card.addView(label("Connect a team server and key in Field settings to sync visits automatically.", 13, color(R.color.gw_muted), false));
+        String owner = FieldCrm.cloudUserId(this);
+        if (owner == null && (data.teamKey.isEmpty() || data.serverUrl.isEmpty())) {
+            card.addView(label("Sign in to Groundwork in Field settings to see your synced visits.", 13, color(R.color.gw_muted), false));
             Button cfg = styledButton("Open Field settings", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
             addTopMargin(cfg, 8);
             cfg.setOnClickListener(v -> go(Page.SETTINGS));
@@ -1288,8 +1356,10 @@ public class MainActivity extends AppCompatActivity {
             if (!online) card.addView(label("Offline. Queued visits will sync when connected.", 13, color(R.color.gw_muted), false));
             SimpleDateFormat df = new SimpleDateFormat("MMM d, h:mm a", Locale.US);
             for (JSONObject entry : inboxEntries) {
+                if (entry.has("ownerId") && !Objects.equals(owner, entry.optString("ownerId"))) continue;
+                if (!entry.has("ownerId") && owner != null) continue;
                 LinearLayout rowBox = innerBox();
-                rowBox.addView(label(df.format(new Date(entry.optLong("updated"))) + " · Rev " + entry.optInt("revision")
+                rowBox.addView(label(entry.optString("title", df.format(new Date(entry.optLong("updated")))) + " · Rev " + entry.optInt("revision")
                         + " · " + Math.max(1, entry.optLong("bytes") / 1024) + " KB", 13, color(R.color.gw_ink), true));
                 rowBox.setOnClickListener(v -> downloadAndShareInboxEntry(entry));
                 card.addView(rowBox);
@@ -1834,6 +1904,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void triggerAutoSync() {
+        triggerCloudSync();
         if (!online || data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return;
         bg.execute(() -> {
             File tmpDir = new File(getCacheDir(), "sync-tmp");
@@ -1857,13 +1928,87 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void signInForCloud() {
+        cloudPicker = new FieldCrm.Picker(this, bg, ignored -> {}, () -> {
+            triggerCloudSync();
+            render();
+        });
+    }
+
+    private void queueCloudVisit(JSONObject visit) {
+        String owner = FieldCrm.cloudUserId(this);
+        if (owner == null) {
+            signInForCloud();
+            return;
+        }
+        try {
+            if (!data.queueCloudVisit(visit.optString("id"), owner)) {
+                setBanner("This visit is unavailable for sync on this account.", true);
+                return;
+            }
+            setBanner("Visit queued for cloud sync.", false);
+            triggerCloudSync();
+        } catch (IOException error) {
+            setBanner(error.getMessage(), true);
+        }
+    }
+
+    private void triggerCloudSync() {
+        if (!online || data == null || isDestroyed()) return;
+        String owner = FieldCrm.cloudUserId(this);
+        if (owner == null) return;
+        if (cloudSyncRunning) {
+            cloudSyncRequested = true;
+            return;
+        }
+        List<JSONObject> queued = new ArrayList<>();
+        for (int i = 0; i < data.visits.length(); i++) {
+            JSONObject visit = data.visits.optJSONObject(i);
+            if (visit == null || visit.optBoolean("practice") || !owner.equals(visit.optString("cloudSyncOwner"))
+                    || visit.optInt("cloudSyncedRevision") >= visit.optInt("revision", 1)) continue;
+            try { queued.add(new JSONObject(visit.toString())); }
+            catch (JSONException error) { setBanner("Could not read a queued visit.", true); }
+        }
+        if (queued.isEmpty()) return;
+        cloudSyncRunning = true;
+        bg.execute(() -> {
+            String failure = null;
+            for (JSONObject visit : queued) {
+                if (!owner.equals(FieldCrm.cloudUserId(this))) break;
+                String id = visit.optString("id");
+                File zip = new File(new File(getCacheDir(), "cloud-sync"), "visit-" + uuid() + ".zip");
+                try {
+                    FieldExport.exportVisitZip(data, visit, data.loadPack(id), zip);
+                    int revision = FieldCrm.uploadVisit(this, visit, zip, owner);
+                    data.acknowledgeCloudVisit(id, owner, revision);
+                } catch (Exception error) {
+                    failure = error.getMessage();
+                    if (failure == null) failure = "Could not upload the visit.";
+                } finally {
+                    zip.delete();
+                }
+            }
+            String problem = failure;
+            ui.post(() -> {
+                cloudSyncRunning = false;
+                if (isDestroyed()) return;
+                setBanner(problem == null ? "Visit synced to Studio." : "Cloud sync: " + problem, problem != null);
+                if (cloudSyncRequested) {
+                    cloudSyncRequested = false;
+                    triggerCloudSync();
+                }
+            });
+        });
+    }
+
     private void refreshInbox() {
-        if (!online || data.teamKey.isEmpty() || data.serverUrl.isEmpty()) return;
+        boolean useCloud = FieldCrm.cloudUserId(this) != null;
+        if (!online || (!useCloud && (data.teamKey.isEmpty() || data.serverUrl.isEmpty()))) return;
         busyText = "Loading sync inbox…";
         render();
         bg.execute(() -> {
             try {
-                JSONArray arr = FieldExport.readInbox(data.serverUrl, data.teamKey);
+                JSONArray arr = useCloud ? FieldCrm.cloudInbox(this) : FieldExport.readInbox(data.serverUrl, data.teamKey);
                 List<JSONObject> list = new ArrayList<>();
                 for (int i = 0; i < arr.length(); i++) list.add(arr.optJSONObject(i));
                 ui.post(() -> {
@@ -1886,7 +2031,8 @@ public class MainActivity extends AppCompatActivity {
                 String id = entry.optString("id");
                 int rev = entry.optInt("revision");
                 File zip = new File(new File(getCacheDir(), "exports"), "visit-" + id + "-r" + rev + ".groundwork.zip");
-                FieldExport.downloadInboxZip(data.serverUrl, data.teamKey, id, rev, zip);
+                if (entry.has("ownerId")) FieldCrm.downloadCloudVisit(this, entry, zip);
+                else FieldExport.downloadInboxZip(data.serverUrl, data.teamKey, id, rev, zip);
                 ui.post(() -> {
                     busyText = "";
                     render();

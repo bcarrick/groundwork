@@ -2,6 +2,7 @@ package app.groundwork.field;
 
 import android.app.Activity;
 import android.content.Context;
+import android.net.Uri;
 import android.os.CancellationSignal;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -25,6 +26,7 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
@@ -36,11 +38,15 @@ import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.FirebaseFirestoreSettings;
 import com.google.firebase.firestore.MemoryCacheSettings;
 import com.google.firebase.firestore.Source;
+import com.google.firebase.storage.FirebaseStorage;
+import com.google.firebase.storage.StorageMetadata;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.UUID;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -180,11 +186,81 @@ final class FieldCrm {
         });
     }
 
+    static String cloudUserId(Context context) {
+        if (FirebaseApp.getApps(context).isEmpty()) return null;
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        return user != null && user.isEmailVerified() ? user.getUid() : null;
+    }
+
+    static JSONArray cloudInbox(Context context) throws Exception {
+        DocumentReference user = userDocument();
+        var query = user.collection("fieldVisits")
+                .orderBy("updatedAt", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(50);
+        JSONArray entries = new JSONArray();
+        for (DocumentSnapshot row : Tasks.await(query.get(Source.SERVER))) {
+            var updated = row.getTimestamp("updatedAt");
+            entries.put(FieldData.obj("id", row.getId(), "title", row.getString("title"),
+                    "updated", updated == null ? 0 : updated.toDate().getTime(),
+                    "bytes", row.getLong("bytes"), "revision", row.getLong("revision"),
+                    "ownerId", user.getId(), "packageId", row.getString("packageId")));
+        }
+        if (!user.getId().equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        return entries;
+    }
+
+    static void downloadCloudVisit(Context context, JSONObject entry, File destination) throws Exception {
+        String owner = entry.getString("ownerId");
+        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        String path = "users/" + owner + "/fieldVisits/" + entry.getString("id") + "/" + entry.getString("packageId");
+        File folder = destination.getParentFile();
+        if (folder != null && !folder.isDirectory() && !folder.mkdirs()) throw new CrmException("Could not open the export folder.");
+        Tasks.await(FirebaseStorage.getInstance().getReference().child(path).getFile(destination));
+        if (!owner.equals(cloudUserId(context))) {
+            destination.delete();
+            throw new CrmException("Your Groundwork account changed.");
+        }
+    }
+
+    static int uploadVisit(Context context, JSONObject visit, File zip, String owner) throws Exception {
+        DocumentReference user = userDocument();
+        if (!owner.equals(user.getId())) throw new CrmException("Your Groundwork account changed.");
+        String id = visit.getString("id");
+        int revision = visit.getInt("revision");
+        DocumentReference index = user.collection("fieldVisits").document(id);
+        Long remote = Tasks.await(index.get(Source.SERVER)).getLong("revision");
+        if (remote != null && remote >= revision) return remote.intValue();
+
+        long bytes = zip.length();
+        if (bytes <= 4 || bytes > 120 * 1024 * 1024) throw new CrmException("The visit ZIP exceeds the cloud upload limit.");
+        String packageId = UUID.randomUUID() + ".zip";
+        String path = "users/" + owner + "/fieldVisits/" + id + "/" + packageId;
+        var metadata = new StorageMetadata.Builder().setContentType("application/zip").build();
+        Tasks.await(FirebaseStorage.getInstance().getReference().child(path).putFile(Uri.fromFile(zip), metadata));
+        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        String title = visit.optString("title", "Field visit");
+        if (title.trim().isEmpty()) title = "Field visit";
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("schemaVersion", 1);
+        fields.put("revision", revision);
+        fields.put("title", title.substring(0, title.offsetByCodePoints(0, Math.min(title.codePointCount(0, title.length()), 240))));
+        fields.put("projectId", visit.isNull("projectId") ? "" : visit.optString("projectId"));
+        fields.put("updatedAt", FieldValue.serverTimestamp());
+        fields.put("bytes", bytes);
+        fields.put("packageId", packageId);
+        return Tasks.await(Database.INSTANCE.runTransaction(transaction -> {
+            Long current = transaction.get(index).getLong("revision");
+            if (current != null && current >= revision) return current.intValue();
+            transaction.set(index, fields);
+            return revision;
+        }));
+    }
+
     static final class Picker {
         private final Activity activity;
         private final Executor background;
         private final Executor main;
         private final Consumer<ProjectContext> onSelect;
+        private final Runnable afterSignIn;
         private final CredentialManager credentials;
         private final CancellationSignal signInCancellation = new CancellationSignal();
         private final AlertDialog dialog;
@@ -194,6 +270,11 @@ final class FieldCrm {
         private boolean loading;
 
         Picker(Activity activity, Executor background, Consumer<ProjectContext> onSelect) {
+            this(activity, background, onSelect, null);
+        }
+
+        Picker(Activity activity, Executor background, Consumer<ProjectContext> onSelect, Runnable afterSignIn) {
+            this.afterSignIn = afterSignIn;
             this.activity = activity;
             this.background = background;
             this.onSelect = onSelect;
@@ -301,7 +382,13 @@ final class FieldCrm {
                         FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(token, null))
                                 .addOnCompleteListener(main, task -> {
                                     if (!dialog.isShowing()) return;
-                                    if (task.isSuccessful()) loadProjects();
+                                    if (task.isSuccessful()) {
+                                        if (afterSignIn == null) loadProjects();
+                                        else {
+                                            dismiss();
+                                            afterSignIn.run();
+                                        }
+                                    }
                                     else signInFailed();
                                 });
                     } catch (RuntimeException error) {

@@ -101,7 +101,13 @@ Open `http://127.0.0.1:5180/field/` on the development Mac. The practice visit u
 
 iPhone users install the browser version from Safari’s **Share → Add to Home Screen**. Android users install it from Chrome’s **Install app** menu. Serve it over trusted HTTPS for installation and on-device capture outside localhost. The offline pack uses the public 2023 NYS orthoimagery service for Monroe County, approximately 12-inch resolution, and USGS 3DEP bare-earth elevation. Esri imagery is an online layer. GPS accuracy is shown in the field app. Record tape measurements for dimensions that need higher precision.
 
-### Connect mobile and Studio
+### Sync visits to the Groundwork cloud
+
+Sign in to the same Google account as the Groundwork web app in **Field settings**. In a regular visit’s **Job pack → Handoff**, optionally choose **Link CRM project**, then tap **Finish & sync**. Use **Sync visit to Studio** to upload without closing the visit. A queued visit stays on the phone and retries when the connection returns or the app reopens. Only that account can upload a visit already queued for it. Practice visits can be exported for training.
+
+On the Groundwork website, open **Field visits** with the same account to review the inbox and open a shared design. Full visit ZIPs are stored privately in Firebase Storage, and Firestore tracks the latest successful revision under `users/{uid}/fieldVisits/{visitId}`. Cloud Storage requires billing-linked Blaze plus a provisioned bucket and deployed Storage and Firestore rules. The standard mobile app does not need a server address or a team key for this flow.
+
+### Use an existing self-hosted visit inbox
 
 Run one Node server with `GW_FIELD_KEY` set to a random secret of at least 24 characters and `GW_FIELD_DATA` set to a persistent private directory outside `dist`. By default the server binds to `127.0.0.1:5180`. For use from phones, place it behind your HTTPS reverse proxy, or supply `GW_TLS_CERT` and `GW_TLS_KEY` and bind to the intended interface using `GW_HOST`. The server must be reachable by the phone and Studio, including from outside the shop when field sync is needed. Share the key only with your crew. The inbox stores the latest two uploaded revisions per visit. Server operators control access to the data directory and handle removal and backups there.
 

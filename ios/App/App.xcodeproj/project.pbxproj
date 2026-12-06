@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA1300000000000000000002 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = AA1300000000000000000001 /* FirebaseStorage */; };
 		AA1200000000000000000002 /* FieldCrm.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1200000000000000000001 /* FieldCrm.swift */; };
 		AA1200000000000000000005 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000004 /* FirebaseAuth */; };
 		AA1200000000000000000007 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000006 /* FirebaseFirestore */; };
@@ -58,6 +59,7 @@
 			files = (
 				AA1200000000000000000005 /* FirebaseAuth in Frameworks */,
 				AA1200000000000000000007 /* FirebaseFirestore in Frameworks */,
+				AA1300000000000000000002 /* FirebaseStorage in Frameworks */,
 				AA1200000000000000000009 /* GoogleSignIn in Frameworks */,
 				AA1100000000000000000006 /* FirebaseAILogic in Frameworks */,
 				AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */,
@@ -127,6 +129,7 @@
 			packageProductDependencies = (
 				AA1200000000000000000004 /* FirebaseAuth */,
 				AA1200000000000000000006 /* FirebaseFirestore */,
+				AA1300000000000000000001 /* FirebaseStorage */,
 				AA1200000000000000000008 /* GoogleSignIn */,
 				AA1100000000000000000009 /* FirebaseAILogic */,
 				AA110000000000000000000A /* FirebaseAppCheck */,
@@ -372,6 +375,7 @@
 			package = AA1200000000000000000003;
 			productName = GoogleSignIn;
 		};
+		AA1300000000000000000001 /* FirebaseStorage */ = {isa = XCSwiftPackageProductDependency; package = AA1100000000000000000008; productName = FirebaseStorage; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 504EC2FC1FED79650016851F /* Project object */;

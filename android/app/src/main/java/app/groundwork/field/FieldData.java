@@ -84,6 +84,27 @@ final class FieldData {
         }
     }
 
+    synchronized boolean queueCloudVisit(String id, String owner) throws IOException {
+        JSONObject visit = find(visits, id);
+        if (visit == null || visit.optBoolean("practice")) return false;
+        String existing = visit.optString("cloudSyncOwner", "");
+        String projectOwner = visit.optString("cloudProjectOwner", "");
+        if (!existing.isEmpty() && !owner.equals(existing)) return false;
+        if (!projectOwner.isEmpty() && !owner.equals(projectOwner)) return false;
+        set(visit, "cloudSyncOwner", owner);
+        save();
+        return true;
+    }
+
+    synchronized void acknowledgeCloudVisit(String id, String owner, int revision) throws IOException {
+        JSONObject visit = find(visits, id);
+        if (visit != null && owner.equals(visit.optString("cloudSyncOwner"))
+                && revision > visit.optInt("cloudSyncedRevision")) {
+            set(visit, "cloudSyncedRevision", revision);
+            save();
+        }
+    }
+
     File visitDir(String visitId) throws IOException {
         if (visitId == null || !visitId.matches("[a-f0-9-]{36}")) {
             throw new IOException("Invalid visit id.");
