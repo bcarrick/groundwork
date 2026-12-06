@@ -208,7 +208,6 @@ private struct VisitsHomeView: View {
                     .foregroundColor(palette.heroMuted)
                 Button {
                     store.candidates = []
-                    store.addressResults = []
                     store.go(.setup)
                 } label: {
                     Label("New visit", systemImage: "plus")
@@ -287,6 +286,7 @@ private struct NewVisitSetupView: View {
     @EnvironmentObject var store: FieldStore
     let palette: FieldPalette
     @State private var query = ""
+    @FocusState private var addressFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -298,7 +298,10 @@ private struct NewVisitSetupView: View {
                 .font(.caption).foregroundColor(palette.muted)
 
             FieldCard(palette: palette) {
-                Button { store.lookupByGPS() } label: {
+                Button {
+                    addressFocused = false
+                    store.lookupByGPS()
+                } label: {
                     Label("Use my location (Monroe County parcel)", systemImage: "location.fill")
                         .font(.subheadline.bold())
                         .frame(maxWidth: .infinity)
@@ -308,15 +311,26 @@ private struct NewVisitSetupView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
-                TextField("Street address, Rochester, NY or lat, lon", text: $query)
+                TextField("Street address or latitude, longitude", text: $query)
                     .padding(10)
                     .background(palette.well)
                     .foregroundColor(palette.ink)
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.line, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .onSubmit { store.lookupAddress(query) }
+                    .focused($addressFocused)
+                    .textContentType(.fullStreetAddress)
+                    .submitLabel(.search)
+                    .onChange(of: query) { _, value in store.suggestAddresses(value) }
+                    .onSubmit(searchAddress)
 
-                Button { store.lookupAddress(query) } label: {
+                ForEach(store.addressSuggestions) { suggestion in
+                    addressRow(suggestion.label) {
+                        addressFocused = false
+                        store.lookupAddress(suggestion.label, magicKey: suggestion.magicKey)
+                    }
+                }
+
+                Button(action: searchAddress) {
                     Label("Search address or coordinates", systemImage: "magnifyingglass")
                         .font(.subheadline.bold())
                         .frame(maxWidth: .infinity)
@@ -326,21 +340,17 @@ private struct NewVisitSetupView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
-                ForEach(store.addressResults) { r in
-                    Button {
-                        Task { await store.lookupParcel(point: r.point, label: r.label, accuracy: nil) }
-                    } label: {
-                        HStack {
-                            Image(systemName: "mappin.and.ellipse").foregroundColor(palette.accentDot)
-                            Text(r.label).font(.subheadline).foregroundColor(palette.ink)
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(palette.muted)
-                        }
-                        .padding(10)
-                        .background(palette.well)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                if !store.addressStatus.isEmpty {
+                    Text(store.addressStatus)
+                        .font(.caption)
+                        .foregroundColor(palette.muted)
+                }
+
+                ForEach(store.addressResults) { result in
+                    addressRow(result.label) {
+                        addressFocused = false
+                        store.selectAddress(result)
                     }
-                    .buttonStyle(.plain)
                 }
 
                 ForEach(store.candidates) { c in
@@ -348,6 +358,26 @@ private struct NewVisitSetupView: View {
                 }
             }
         }
+    }
+
+    private func searchAddress() {
+        addressFocused = false
+        store.lookupAddress(query)
+    }
+
+    private func addressRow(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: "mappin.and.ellipse").foregroundColor(palette.accentDot)
+                Text(label).font(.subheadline).foregroundColor(palette.ink)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(palette.muted)
+            }
+            .padding(10)
+            .background(palette.well)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
     }
 }
 

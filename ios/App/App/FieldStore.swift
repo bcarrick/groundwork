@@ -52,7 +52,10 @@ final class FieldStore: ObservableObject {
     @Published var teamKey: String = ""
 
     @Published var candidates: [ParcelCandidate] = []
-    @Published var addressResults: [AddressCandidate] = []
+    @Published private(set) var addressResults: [AddressCandidate] = []
+    @Published private(set) var addressSuggestions: [FieldGis.AddressSuggestion] = []
+    @Published private(set) var addressStatus = ""
+    private var addressTask: Task<Void, Never>?
     @Published var inboxEntries: [InboxEntry] = []
 
     @Published var bannerText: String = ""
@@ -195,6 +198,8 @@ final class FieldStore: ObservableObject {
     }
 
     func go(_ next: FieldPage) {
+        if page == .setup && next != .setup { resetAddressLookup() }
+        if next == .setup { candidates = [] }
         page = next
         if next == .visits {
             activeId = nil
@@ -204,6 +209,7 @@ final class FieldStore: ObservableObject {
     }
 
     func openVisit(_ visit: Visit) {
+        if page == .setup { resetAddressLookup() }
         activeId = visit.id
         activePack = loadPack(visitId: visit.id)
         selectedZoneId = nil
@@ -261,55 +267,114 @@ final class FieldStore: ObservableObject {
         }
     }
 
-    func lookupByGPS() {
-        guard let fix = location.fix else {
-            location.start()
-            setBanner("Waiting for GPS signal. Try again or enter an address.", warning: true)
-            return
-        }
-        Task { await lookupParcel(point: fix.point, label: "Current location", accuracy: fix.accuracy) }
+    private func resetAddressLookup() {
+        addressTask?.cancel()
+        addressTask = nil
+        addressResults = []
+        addressSuggestions = []
+        addressStatus = ""
+        candidates = []
     }
 
-    func lookupAddress(_ query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        busyText = "Searching addresses…"
-        candidates = []
-        addressResults = []
-        Task {
-            defer { busyText = "" }
+    func lookupByGPS() {
+        guard let fix = location.fix else {
+            resetAddressLookup()
+            location.start()
+            addressStatus = "Waiting for GPS signal. Try again or enter an address."
+            return
+        }
+        selectAddress(AddressCandidate(label: "Current location", point: fix.point), accuracy: fix.accuracy)
+    }
+
+    func suggestAddresses(_ query: String) {
+        resetAddressLookup()
+        bannerText = ""
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard FieldGis.canSuggestAddresses(text), network.isOnline else { return }
+        addressTask = Task {
             do {
-                let results = try await FieldGis.addressSearch(trimmed)
-                if results.isEmpty {
-                    setBanner("No matching addresses. Include city and state, or enter lat, lon.", warning: true)
-                } else if results.count == 1 {
-                    await lookupParcel(point: results[0].point, label: results[0].label, accuracy: nil)
-                } else {
-                    addressResults = results
-                }
+                try await Task.sleep(for: .milliseconds(350))
+                let suggestions = try await FieldGis.addressSuggestions(text)
+                guard !Task.isCancelled else { return }
+                addressSuggestions = suggestions
             } catch {
-                setBanner(error.localizedDescription, warning: true)
+                // A completed search can show connection errors without interrupting typing.
             }
         }
     }
 
-    func lookupParcel(point: Position, label: String, accuracy: Double?) async {
-        busyText = "Loading Monroe County parcels…"
-        candidates = []
-        addressResults = []
-        defer { busyText = "" }
+    func lookupAddress(_ query: String, magicKey: String? = nil) {
+        resetAddressLookup()
+        bannerText = ""
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
         do {
-            let matches = network.isOnline ? try await FieldGis.parcelsAt(lon: point[0], lat: point[1]) : []
+            if magicKey == nil, let coordinates = try FieldGis.coordinates(in: text) {
+                selectAddress(coordinates)
+                return
+            }
+        } catch {
+            addressStatus = error.localizedDescription
+            return
+        }
+
+        guard text.count >= 4 else {
+            addressStatus = "Enter a street address or coordinates."
+            return
+        }
+        guard network.isOnline else {
+            addressStatus = "Address search needs an internet connection. You can still use GPS or coordinates."
+            return
+        }
+        addressStatus = "Searching addresses…"
+        addressTask = Task {
+            do {
+                let results = try await FieldGis.addressSearch(text, magicKey: magicKey)
+                guard !Task.isCancelled else { return }
+                if magicKey != nil, let match = results.first {
+                    await lookupParcel(match, accuracy: nil)
+                } else if !results.isEmpty {
+                    addressStatus = ""
+                    addressResults = results
+                } else {
+                    let suggestions = magicKey == nil ? try await FieldGis.addressSuggestions(text) : []
+                    guard !Task.isCancelled else { return }
+                    addressSuggestions = suggestions
+                    addressStatus = suggestions.isEmpty
+                        ? "No matching New York address. Check the street number and add a city or ZIP code."
+                        : ""
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                addressStatus = "Address search is unavailable. Check your connection and try again."
+            }
+        }
+    }
+
+    func selectAddress(_ match: AddressCandidate, accuracy: Double? = nil) {
+        resetAddressLookup()
+        bannerText = ""
+        addressTask = Task { await lookupParcel(match, accuracy: accuracy) }
+    }
+
+    private func lookupParcel(_ match: AddressCandidate, accuracy: Double?) async {
+        guard !Task.isCancelled else { return }
+        addressStatus = "Loading Monroe County parcels…"
+        do {
+            let matches = network.isOnline ? try await FieldGis.parcelsAt(lon: match.point[0], lat: match.point[1]) : []
+            guard !Task.isCancelled else { return }
+            addressStatus = ""
             if matches.isEmpty {
-                candidates = [ParcelCandidate(label: label, point: point, parcel: nil, gps: accuracy)]
+                candidates = [ParcelCandidate(label: match.label, point: match.point, parcel: nil, gps: accuracy)]
             } else {
                 candidates = matches.map {
-                    ParcelCandidate(label: $0.record.address ?? label, point: point, parcel: $0, gps: accuracy)
+                    ParcelCandidate(label: $0.record.address ?? match.label, point: match.point, parcel: $0, gps: accuracy)
                 }
             }
         } catch {
-            candidates = [ParcelCandidate(label: label, point: point, parcel: nil, gps: accuracy)]
-            setBanner("Parcel lookup failed: \(error.localizedDescription)", warning: true)
+            guard !Task.isCancelled else { return }
+            candidates = [ParcelCandidate(label: match.label, point: match.point, parcel: nil, gps: accuracy)]
+            addressStatus = "Parcel lookup is unavailable. You can continue with the selected location."
         }
     }
 

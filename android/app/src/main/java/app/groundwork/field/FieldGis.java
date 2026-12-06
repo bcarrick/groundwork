@@ -16,7 +16,7 @@ final class FieldGis {
     static final String NYS_ORTHO_URL =
             "https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer";
     static final String NYS_ADDRESS_URL =
-            "https://gisservices.its.ny.gov/arcgis/rest/services/Locators/Street_and_Address_Composite/GeocodeServer";
+            "https://nysgeohub.ny.gov/arcgis/rest/services/Geocoder/NYS_Geocoder/GeocodeServer";
     static final String USA_STRUCTURES_URL =
             "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0";
     static final String USGS_3DEP_URL =
@@ -29,38 +29,75 @@ final class FieldGis {
     private static final String USA_FIELDS =
             "PROP_ADDR,PROP_CITY,PROP_ST,PROP_ZIP,SQMETERS,HEIGHT,OCC_CLS,PRIM_OCC,COUNTY,STATE";
     private static final Pattern COORD_PATTERN =
-            Pattern.compile("^(-?\\d+(?:\\.\\d+)?)\\s*[, ]\\s*(-?\\d+(?:\\.\\d+)?)$");
+            Pattern.compile("^([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?:\\s*,\\s*|\\s+)([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))$");
+    private static final String ADDRESS_BIAS = "-77.61,43.15"; // Rochester, NY
+    private static final Set<String> PROPERTY_TYPES = new HashSet<>(Arrays.asList(
+            "PointAddress", "Subaddress", "StreetAddress", "StreetInt"));
 
     interface Progress { void onStatus(String message); }
 
-    static List<JSONObject> addressSearch(String text) throws IOException, JSONException {
-        String trimmed = text == null ? "" : text.trim();
-        Matcher m = COORD_PATTERN.matcher(trimmed);
-        if (m.matches()) {
-            double lat = Double.parseDouble(m.group(1));
-            double lon = Double.parseDouble(m.group(2));
-            JSONArray pt = point(lon, lat);
-            if (!valid(pt)) throw new IOException("Enter latitude and longitude in decimal degrees.");
-            return Collections.singletonList(obj("label", trimmed, "point", pt));
+    static boolean canSuggestAddresses(String query) {
+        return query.length() >= 5 && query.codePoints().anyMatch(Character::isLetter);
+    }
+
+    static JSONArray coordinates(String query) throws IOException {
+        Matcher match = COORD_PATTERN.matcher(query);
+        if (!match.matches()) return null;
+        double lat = Double.parseDouble(match.group(1));
+        double lon = Double.parseDouble(match.group(2));
+        if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            throw new IOException("Enter latitude between −90 and 90 and longitude between −180 and 180.");
         }
-        if (trimmed.length() < 4) throw new IOException("Enter a street address or latitude, longitude.");
-        String url = NYS_ADDRESS_URL + "/findAddressCandidates?SingleLine=" + enc(trimmed)
-                + "&maxLocations=6&outSR=4326&matchOutOfRange=false&f=json";
-        JSONObject body = new JSONObject(httpText(url, 15_000));
-        if (body.has("error")) throw new IOException("The NYS address service returned an error. Try GPS or enter coordinates.");
-        JSONArray candidates = body.optJSONArray("candidates");
+        return point(lon, lat);
+    }
+
+    static List<JSONObject> addressSuggestions(String query) throws IOException, JSONException {
+        JSONObject body = addressResponse("suggest", "text=" + enc(query)
+                + "&maxSuggestions=5&returnCollections=false");
+        JSONArray suggestions = body.getJSONArray("suggestions");
         List<JSONObject> results = new ArrayList<>();
-        if (candidates != null) {
-            for (int i = 0; i < candidates.length(); i++) {
-                JSONObject c = candidates.optJSONObject(i);
-                if (c == null || c.optDouble("score", 0) < 80.0) continue;
-                JSONObject loc = c.optJSONObject("location");
-                if (loc == null) continue;
-                JSONArray pt = point(loc.optDouble("x"), loc.optDouble("y"));
-                if (valid(pt)) results.add(obj("label", c.optString("address"), "point", pt));
+        Set<String> labels = new HashSet<>();
+        for (int i = 0; i < suggestions.length(); i++) {
+            JSONObject suggestion = suggestions.optJSONObject(i);
+            if (suggestion == null || suggestion.optBoolean("isCollection")) continue;
+            String label = suggestion.optString("text");
+            String key = suggestion.optString("magicKey");
+            if (!label.isEmpty() && !key.isEmpty() && labels.add(label)) {
+                results.add(obj("label", label, "magicKey", key));
             }
         }
         return results;
+    }
+
+    static List<JSONObject> addressSearch(String query, String magicKey) throws IOException, JSONException {
+        String params = "SingleLine=" + enc(query) + "&outSR=4326&outFields=Addr_type&matchOutOfRange=false";
+        params += magicKey == null ? "&maxLocations=6" : "&maxLocations=1&magicKey=" + enc(magicKey);
+        JSONArray candidates = addressResponse("findAddressCandidates", params).getJSONArray("candidates");
+        List<JSONObject> results = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < candidates.length(); i++) {
+            JSONObject candidate = candidates.optJSONObject(i);
+            if (candidate == null || candidate.optDouble("score", 0) < 80) continue;
+            JSONObject attributes = candidate.optJSONObject("attributes");
+            if (attributes == null || !PROPERTY_TYPES.contains(attributes.optString("Addr_type"))) continue;
+            JSONObject location = candidate.optJSONObject("location");
+            String label = candidate.optString("address");
+            if (location == null || label.isEmpty()) continue;
+            double lon = location.optDouble("x");
+            double lat = location.optDouble("y");
+            if (!Double.isFinite(lon) || !Double.isFinite(lat)) continue;
+            JSONArray pt = point(lon, lat);
+            if (valid(pt) && seen.add(label + "|" + pt)) results.add(obj("label", label, "point", pt));
+        }
+        return results;
+    }
+
+    private static JSONObject addressResponse(String operation, String params) throws IOException, JSONException {
+        String url = NYS_ADDRESS_URL + "/" + operation + "?" + params
+                + "&location=" + enc(ADDRESS_BIAS) + "&category=Address&f=json";
+        JSONObject body = new JSONObject(httpText(url, 10_000));
+        if (body.has("error")) throw new IOException("The NYS address service returned an error.");
+        return body;
     }
 
     static List<JSONObject> parcelsAt(double lon, double lat) throws IOException, JSONException {

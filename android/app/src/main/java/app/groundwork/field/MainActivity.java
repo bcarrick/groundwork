@@ -11,8 +11,12 @@ import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.net.*;
 import android.os.*;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
@@ -60,7 +64,14 @@ public class MainActivity extends AppCompatActivity {
     // Setup / search state
     private final List<JSONObject> candidates = new ArrayList<>();
     private final List<JSONObject> addressResults = new ArrayList<>();
+    private final List<JSONObject> addressSuggestions = new ArrayList<>();
     private String searchQuery = "";
+    private String addressStatus = "";
+    private int addressLookupVersion;
+    private Runnable pendingAddressSuggestion;
+    private EditText addressInput;
+    private LinearLayout suggestionRows;
+    private LinearLayout addressRows;
     private boolean autoLookupDone = false;
 
     // Notes / recording state
@@ -166,6 +177,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cancelAddressLookup();
         if (cloudPicker != null) cloudPicker.dismiss();
         if (noteSummaryDialog != null) noteSummaryDialog.dismiss();
         super.onDestroy();
@@ -372,6 +384,8 @@ public class MainActivity extends AppCompatActivity {
     // ---- Rendering ----
 
     private void render() {
+        int addressCursor = page == Page.SETUP && addressInput != null && addressInput.hasFocus()
+                ? addressInput.getSelectionEnd() : -1;
         bodyContainer.removeAllViews();
         bodyContainer.addView(buildHeader());
 
@@ -391,7 +405,13 @@ public class MainActivity extends AppCompatActivity {
 
         switch (page) {
             case VISITS: renderVisits(content); break;
-            case SETUP: renderSetup(content); break;
+            case SETUP:
+                renderSetup(content);
+                if (addressCursor >= 0) {
+                    addressInput.requestFocus();
+                    addressInput.setSelection(Math.min(addressCursor, addressInput.length()));
+                }
+                break;
             case WORKSPACE: renderWorkspace(content); break;
             case SETTINGS: renderSettings(content); break;
             case PRIVACY: renderPrivacy(content); break;
@@ -470,8 +490,8 @@ public class MainActivity extends AppCompatActivity {
 
         Button newBtn = styledButton("+ New visit", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
         newBtn.setOnClickListener(v -> {
-            candidates.clear();
-            addressResults.clear();
+            cancelAddressLookup();
+            searchQuery = "";
             go(Page.SETUP);
         });
         hero.addView(newBtn);
@@ -545,33 +565,69 @@ public class MainActivity extends AppCompatActivity {
         gpsBtn.setOnClickListener(v -> lookupByGps());
         card.addView(gpsBtn);
 
-        EditText searchInput = input("Street address, Rochester, NY or lat, lon", searchQuery, InputType.TYPE_CLASS_TEXT);
-        addTopMargin(searchInput, 12);
-        card.addView(searchInput);
+        addressInput = input("Street address or latitude, longitude", searchQuery,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS);
+        addressInput.setSingleLine(true);
+        addressInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        addressInput.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            lookupByAddress(searchQuery.trim(), null);
+            return true;
+        });
+        addressInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchQuery = s.toString();
+                suggestAddresses(searchQuery.trim());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        addTopMargin(addressInput, 12);
+        card.addView(addressInput);
+
+        suggestionRows = new LinearLayout(this);
+        suggestionRows.setOrientation(LinearLayout.VERTICAL);
+        card.addView(suggestionRows);
 
         Button searchBtn = styledButton("Search address or coordinates", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
         addTopMargin(searchBtn, 8);
-        searchBtn.setOnClickListener(v -> {
-            searchQuery = searchInput.getText().toString().trim();
-            lookupByAddress(searchQuery);
-        });
+        searchBtn.setOnClickListener(v -> lookupByAddress(searchQuery.trim(), null));
         card.addView(searchBtn);
 
-        for (JSONObject r : addressResults) {
-            LinearLayout rowCard = innerBox();
-            rowCard.addView(label(r.optString("label"), 14, color(R.color.gw_ink), true));
-            rowCard.setOnClickListener(v -> {
-                JSONArray pt = r.optJSONArray("point");
-                lookupParcel(lon(pt), lat(pt), r.optString("label"), null);
-            });
-            card.addView(rowCard);
-        }
-
-        for (JSONObject c : candidates) {
-            card.addView(candidateRow(c));
-        }
-
+        addressRows = new LinearLayout(this);
+        addressRows.setOrientation(LinearLayout.VERTICAL);
+        card.addView(addressRows);
+        renderAddressMatches();
         root.addView(card);
+    }
+
+    private void renderAddressMatches() {
+        suggestionRows.removeAllViews();
+        for (JSONObject suggestion : addressSuggestions) {
+            String label = suggestion.optString("label");
+            suggestionRows.addView(addressRow(label, () -> lookupByAddress(label, suggestion.optString("magicKey"))));
+        }
+
+        addressRows.removeAllViews();
+        if (!addressStatus.isEmpty()) {
+            TextView status = label(addressStatus, 13, color(R.color.gw_muted), false);
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            addTopMargin(status, 8);
+            addressRows.addView(status);
+        }
+        for (JSONObject result : addressResults) {
+            String label = result.optString("label");
+            JSONArray pt = result.optJSONArray("point");
+            addressRows.addView(addressRow(label, () -> lookupParcel(lon(pt), lat(pt), label, null)));
+        }
+        for (JSONObject candidate : candidates) addressRows.addView(candidateRow(candidate));
+    }
+
+    private View addressRow(String text, Runnable choose) {
+        Button result = styledButton(text, color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+        addTopMargin(result, 6);
+        result.setOnClickListener(v -> choose.run());
+        return result;
     }
 
     private View candidateRow(JSONObject candidate) {
@@ -1371,6 +1427,7 @@ public class MainActivity extends AppCompatActivity {
     // ---- Actions ----
 
     private void go(Page next) {
+        if (page == Page.SETUP && next != Page.SETUP) leaveAddressSetup();
         page = next;
         if (next == Page.VISITS) {
             data.selected = "";
@@ -1381,6 +1438,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openVisit(JSONObject visit) {
+        if (page == Page.SETUP) leaveAddressSetup();
         data.selected = visit.optString("id");
         try { data.save(); } catch (Exception ignored) {}
         activePack = data.loadPack(data.selected);
@@ -1508,50 +1566,136 @@ public class MainActivity extends AppCompatActivity {
 
     private void lookupByGps() {
         if (latestLocation == null) {
+            dismissAddressKeyboard();
+            cancelAddressLookup();
             requestInitialPermissions();
-            setBanner("Waiting for GPS signal. Try again or enter an address.", true);
+            addressStatus = "Waiting for GPS signal. Try again or enter an address.";
+            renderAddressMatches();
             return;
         }
         lookupParcel(latestLocation.getLongitude(), latestLocation.getLatitude(), "Current location", (double) latestLocation.getAccuracy());
     }
 
-    private void lookupByAddress(String q) {
-        if (q.isEmpty()) return;
-        busyText = "Searching addresses…";
+    private void cancelAddressLookup() {
+        addressLookupVersion++;
+        if (pendingAddressSuggestion != null) {
+            ui.removeCallbacks(pendingAddressSuggestion);
+            pendingAddressSuggestion = null;
+        }
+        addressStatus = "";
         candidates.clear();
         addressResults.clear();
-        render();
+        addressSuggestions.clear();
+    }
+
+    private void leaveAddressSetup() {
+        cancelAddressLookup();
+        addressInput = null;
+        suggestionRows = null;
+        addressRows = null;
+    }
+
+    private boolean isCurrentAddressLookup(int version) {
+        return page == Page.SETUP && version == addressLookupVersion && !isDestroyed();
+    }
+
+    private void dismissAddressKeyboard() {
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(addressInput.getWindowToken(), 0);
+        addressInput.clearFocus();
+    }
+
+    private void suggestAddresses(String query) {
+        cancelAddressLookup();
+        renderAddressMatches();
+        if (!online || !FieldGis.canSuggestAddresses(query)) return;
+        int version = addressLookupVersion;
+        pendingAddressSuggestion = () -> {
+            pendingAddressSuggestion = null;
+            bg.execute(() -> {
+                try {
+                    List<JSONObject> suggestions = FieldGis.addressSuggestions(query);
+                    ui.post(() -> {
+                        if (!isCurrentAddressLookup(version)) return;
+                        addressSuggestions.addAll(suggestions);
+                        renderAddressMatches();
+                    });
+                } catch (Exception ignored) {
+                    // A completed search can show connection errors without interrupting typing.
+                }
+            });
+        };
+        ui.postDelayed(pendingAddressSuggestion, 350);
+    }
+
+    private void lookupByAddress(String query, String magicKey) {
+        dismissAddressKeyboard();
+        cancelAddressLookup();
+        try {
+            JSONArray coordinates = magicKey == null ? FieldGis.coordinates(query) : null;
+            if (coordinates != null) {
+                lookupParcel(lon(coordinates), lat(coordinates), query, null);
+                return;
+            }
+        } catch (IOException e) {
+            addressStatus = e.getMessage();
+            renderAddressMatches();
+            return;
+        }
+
+        if (query.length() < 4 || !online) {
+            addressStatus = query.length() < 4 ? "Enter a street address or coordinates."
+                    : "Address search needs an internet connection. You can still use GPS or coordinates.";
+            renderAddressMatches();
+            return;
+        }
+
+        addressStatus = "Searching addresses…";
+        renderAddressMatches();
+        int version = addressLookupVersion;
         bg.execute(() -> {
             try {
-                List<JSONObject> res = FieldGis.addressSearch(q);
+                List<JSONObject> matches = FieldGis.addressSearch(query, magicKey);
+                List<JSONObject> suggestions = matches.isEmpty() && magicKey == null
+                        ? FieldGis.addressSuggestions(query) : Collections.emptyList();
                 ui.post(() -> {
-                    busyText = "";
-                    if (res.isEmpty()) {
-                        setBanner("No matching addresses. Include city and state, or enter lat, lon.", true);
-                    } else if (res.size() == 1) {
-                        JSONArray pt = res.get(0).optJSONArray("point");
-                        lookupParcel(lon(pt), lat(pt), res.get(0).optString("label"), null);
-                    } else {
-                        addressResults.addAll(res);
-                        render();
+                    if (!isCurrentAddressLookup(version)) return;
+                    if (magicKey != null && !matches.isEmpty()) {
+                        JSONObject match = matches.get(0);
+                        JSONArray pt = match.optJSONArray("point");
+                        lookupParcel(lon(pt), lat(pt), match.optString("label"), null);
+                        return;
                     }
+                    addressResults.addAll(matches);
+                    addressSuggestions.addAll(suggestions);
+                    addressStatus = matches.isEmpty() && suggestions.isEmpty()
+                            ? "No matching New York address. Check the street number and add a city or ZIP code."
+                            : "";
+                    renderAddressMatches();
                 });
             } catch (Exception e) {
-                ui.post(() -> { busyText = ""; setBanner(e.getMessage(), true); });
+                ui.post(() -> {
+                    if (!isCurrentAddressLookup(version)) return;
+                    addressStatus = "Address search is unavailable. Check your connection and try again.";
+                    renderAddressMatches();
+                });
             }
         });
     }
 
     private void lookupParcel(double lon, double lat, String labelText, Double accuracy) {
-        busyText = "Loading Monroe County parcels…";
-        candidates.clear();
-        addressResults.clear();
-        render();
+        dismissAddressKeyboard();
+        cancelAddressLookup();
+        addressStatus = "Loading Monroe County parcels…";
+        renderAddressMatches();
+        int version = addressLookupVersion;
+        boolean shouldLookUp = online;
         bg.execute(() -> {
             try {
-                List<JSONObject> matches = online ? FieldGis.parcelsAt(lon, lat) : Collections.emptyList();
+                List<JSONObject> matches = shouldLookUp ? FieldGis.parcelsAt(lon, lat) : Collections.emptyList();
                 ui.post(() -> {
-                    busyText = "";
+                    if (!isCurrentAddressLookup(version)) return;
+                    addressStatus = "";
                     if (matches.isEmpty()) {
                         candidates.add(obj("label", labelText, "point", point(lon, lat), "gps", accuracy));
                     } else {
@@ -1560,13 +1704,14 @@ public class MainActivity extends AppCompatActivity {
                             candidates.add(obj("label", addr, "point", point(lon, lat), "parcel", p, "gps", accuracy));
                         }
                     }
-                    render();
+                    renderAddressMatches();
                 });
             } catch (Exception e) {
                 ui.post(() -> {
-                    busyText = "";
+                    if (!isCurrentAddressLookup(version)) return;
                     candidates.add(obj("label", labelText, "point", point(lon, lat), "gps", accuracy));
-                    setBanner("Parcel lookup failed: " + e.getMessage(), true);
+                    addressStatus = "Parcel lookup is unavailable. You can continue with the selected location.";
+                    renderAddressMatches();
                 });
             }
         });

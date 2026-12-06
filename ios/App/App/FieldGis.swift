@@ -3,7 +3,7 @@ import Foundation
 enum FieldGis {
     static let monroeParcelsURL = "https://services1.arcgis.com/yisUfwZZ4fyubK3R/arcgis/rest/services/Monroe_County_Parcels/FeatureServer/0"
     static let nysOrthoURL = "https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer"
-    static let nysAddressURL = "https://gisservices.its.ny.gov/arcgis/rest/services/Locators/Street_and_Address_Composite/GeocodeServer"
+    static let nysAddressURL = "https://nysgeohub.ny.gov/arcgis/rest/services/Geocoder/NYS_Geocoder/GeocodeServer"
     static let usaStructuresURL = "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0"
     static let usgs3depURL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
     static let esriTileTemplate = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d"
@@ -17,43 +17,94 @@ enum FieldGis {
         let url: URL
     }
 
-    static func addressSearch(_ text: String) async throws -> [AddressCandidate] {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(whereSeparator: { $0 == "," || $0 == " " }).compactMap { Double($0) }
-        if parts.count == 2 && trimmed.range(of: #"^-?\d+(?:\.\d+)?\s*[, ]\s*-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
-            let pt: Position = [parts[1], parts[0]]
-            guard FieldGeo.validPosition(pt) else {
-                throw NSError(domain: "FieldGis", code: 1, userInfo: [NSLocalizedDescriptionKey: "Enter latitude and longitude in decimal degrees."])
-            }
-            return [AddressCandidate(label: trimmed, point: pt)]
+    struct AddressSuggestion: Identifiable {
+        let label: String
+        let magicKey: String
+        var id: String { magicKey }
+    }
+
+    private static let coordinatePattern = #"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*,\s*|\s+)([+-]?(?:\d+(?:\.\d*)?|\.\d+))$"#
+    private static let addressBias = "-77.61,43.15" // Rochester, NY
+
+    static func canSuggestAddresses(_ query: String) -> Bool {
+        query.count >= 5 && query.rangeOfCharacter(from: .letters) != nil
+    }
+
+    static func coordinates(in query: String) throws -> AddressCandidate? {
+        guard query.range(of: coordinatePattern, options: .regularExpression) != nil else { return nil }
+        let parts = query.split { $0 == "," || $0.isWhitespace }.compactMap { Double($0) }
+        guard parts.count == 2 else { return nil }
+        let point: Position = [parts[1], parts[0]]
+        guard FieldGeo.validPosition(point) else {
+            throw NSError(domain: "FieldGis", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Enter latitude between −90 and 90 and longitude between −180 and 180."
+            ])
         }
-        guard trimmed.count >= 4 else {
-            throw NSError(domain: "FieldGis", code: 2, userInfo: [NSLocalizedDescriptionKey: "Enter a street address or latitude, longitude."])
+        return AddressCandidate(label: query, point: point)
+    }
+
+    static func addressSuggestions(_ query: String) async throws -> [AddressSuggestion] {
+        let json = try await addressResponse("suggest", [
+            URLQueryItem(name: "text", value: query),
+            URLQueryItem(name: "maxSuggestions", value: "5"),
+            URLQueryItem(name: "returnCollections", value: "false")
+        ])
+        guard let suggestions = json["suggestions"] as? [[String: Any]] else { throw addressServiceError }
+        var labels = Set<String>()
+        return suggestions.compactMap { item in
+            guard item["isCollection"] as? Bool != true,
+                  let label = item["text"] as? String, !label.isEmpty,
+                  let key = item["magicKey"] as? String, !key.isEmpty,
+                  labels.insert(label).inserted else { return nil }
+            return AddressSuggestion(label: label, magicKey: key)
         }
-        var comps = URLComponents(string: "\(nysAddressURL)/findAddressCandidates")!
-        comps.queryItems = [
-            URLQueryItem(name: "SingleLine", value: trimmed),
-            URLQueryItem(name: "maxLocations", value: "6"),
+    }
+
+    static func addressSearch(_ query: String, magicKey: String? = nil) async throws -> [AddressCandidate] {
+        var items = [
+            URLQueryItem(name: "SingleLine", value: query),
+            URLQueryItem(name: "maxLocations", value: magicKey == nil ? "6" : "1"),
             URLQueryItem(name: "outSR", value: "4326"),
-            URLQueryItem(name: "matchOutOfRange", value: "false"),
+            URLQueryItem(name: "outFields", value: "Addr_type"),
+            URLQueryItem(name: "matchOutOfRange", value: "false")
+        ]
+        if let magicKey { items.append(URLQueryItem(name: "magicKey", value: magicKey)) }
+        let json = try await addressResponse("findAddressCandidates", items)
+        guard let candidates = json["candidates"] as? [[String: Any]] else { throw addressServiceError }
+        let propertyTypes: Set<String> = ["PointAddress", "Subaddress", "StreetAddress", "StreetInt"]
+        var seen = Set<String>()
+        return candidates.compactMap { candidate in
+            guard let score = candidate["score"] as? Double, score >= 80,
+                  let attributes = candidate["attributes"] as? [String: Any],
+                  let type = attributes["Addr_type"] as? String, propertyTypes.contains(type),
+                  let label = candidate["address"] as? String, !label.isEmpty,
+                  let location = candidate["location"] as? [String: Any],
+                  let x = location["x"] as? Double, let y = location["y"] as? Double,
+                  FieldGeo.validPosition([x, y]) else { return nil }
+            let match = AddressCandidate(label: label, point: [x, y])
+            return seen.insert(match.id).inserted ? match : nil
+        }
+    }
+
+    private static var addressServiceError: NSError {
+        NSError(domain: "FieldGis", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "Address search is unavailable. Check your connection and try again."
+        ])
+    }
+
+    private static func addressResponse(_ operation: String, _ items: [URLQueryItem]) async throws -> [String: Any] {
+        var components = URLComponents(string: "\(nysAddressURL)/\(operation)")!
+        components.queryItems = items + [
+            URLQueryItem(name: "location", value: addressBias),
+            URLQueryItem(name: "category", value: "Address"),
             URLQueryItem(name: "f", value: "json")
         ]
-        let data = try await httpData(comps.url!, timeout: 15)
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw NSError(domain: "FieldGis", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid address lookup response."])
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let data = try await httpData(components.url!, timeout: 10)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], json["error"] == nil else {
+            throw addressServiceError
         }
-        if json["error"] != nil {
-            throw NSError(domain: "FieldGis", code: 4, userInfo: [NSLocalizedDescriptionKey: "The NYS address service returned an error."])
-        }
-        let candidates = json["candidates"] as? [[String: Any]] ?? []
-        return candidates.compactMap { c in
-            guard let score = c["score"] as? Double, score >= 80,
-                  let addr = c["address"] as? String,
-                  let loc = c["location"] as? [String: Any],
-                  let x = loc["x"] as? Double, let y = loc["y"] as? Double,
-                  FieldGeo.validPosition([x, y]) else { return nil }
-            return AddressCandidate(label: addr, point: [x, y])
-        }
+        return json
     }
 
     static func parcelsAt(lon: Double, lat: Double) async throws -> [Parcel] {
