@@ -4,11 +4,12 @@
 // built in memory and downloaded as a ZIP; the captured design can be opened straight into the editor.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
+import { Camera, Download, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Copy, Check } from 'lucide-react';
 import { store, addObjects } from '../app/store';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
 import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
 import {
+  buildCapturePrompt,
   runPropertyCapture,
   searchAddresses,
   type AddressMatch,
@@ -68,6 +69,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [lastReport, setLastReport] = useState<PropertyReport | null>(null);
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const folderRef = useRef<string | null>(null);
 
@@ -439,6 +441,23 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <>
               <Button onClick={() => setPhase('setup')}>New Capture</Button>
+              {lastReport && (
+                <Button
+                  icon={copiedPrompt ? <Check size={14} /> : <Copy size={14} />}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(buildCapturePrompt(lastReport));
+                      setCopiedPrompt(true);
+                      store.toast('Copied capture prompt to clipboard', 'success');
+                      setTimeout(() => setCopiedPrompt(false), 2000);
+                    } catch {
+                      store.toast('Could not copy prompt — open context.md in the ZIP', 'info');
+                    }
+                  }}
+                >
+                  {copiedPrompt ? 'Copied' : 'Copy Prompt'}
+                </Button>
+              )}
               {outputFolder && captureFolderFileCount(outputFolder) > 0 && (
                 <Button icon={<Download size={14} />} disabled={zipping} onClick={downloadZip}>
                   {zipping ? 'Zipping…' : 'Download ZIP'}
