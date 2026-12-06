@@ -7,7 +7,7 @@ Run it either way (Blender 4.2 or newer):
 
 It imports design.glb, sets meters, sorts objects into House / Hardscape / Structures / Plants /
 Furniture / Lighting / Terrain collections, adds a sun and sky for the design's time of day, a camera
-for every saved view, the design's landscape lights, drapes the aerial photo on the terrain, and saves
+for every saved view plus a "Design Overview" camera framing the new work, the design's landscape lights, drapes the aerial photo on the terrain, and saves
 <project>.blend next to this script with every texture packed inside.
 
 Blender axes match the design plan: +X east, +Y north, +Z up, meters, origin at the site center.
@@ -25,6 +25,8 @@ from mathutils import Vector
 DRAPE_AERIAL = None      # None = as the design had it in Groundwork; True / False to force
 ADD_SKY = True           # physical sky matched to the sun
 ADD_CAMERAS = True       # one camera per saved view
+ADD_OVERVIEW_CAMERA = True  # a "Design Overview" camera framing the landscaping, from the side with the most work
+ACTIVE_CAMERA = None     # camera name to render from; None = first view you saved in Groundwork, else Design Overview
 ADD_LIGHTS = True        # landscape / string lights as Blender lights
 LIGHT_POWER_SCALE = 1.0  # multiply every landscape light's power
 RENDER_ENGINE = "EEVEE"  # "EEVEE" or "CYCLES"
@@ -328,7 +330,8 @@ def add_lights(cols, lights, on):
 
 
 def add_cameras(scene, cols, cams):
-    first = None
+    """One camera per saved view. Returns (camera, auto) pairs; auto = added by Groundwork, not the designer."""
+    made = []
     for c in cams:
         data = bpy.data.cameras.new(c["name"])
         data.sensor_fit = "VERTICAL"
@@ -344,9 +347,64 @@ def add_cameras(scene, cols, cams):
         if c.get("time") is not None:
             ob["groundwork_time_of_day"] = c["time"]
         cols["Cameras"].objects.link(ob)
-        first = first or ob
-    if first:
-        scene.camera = first
+        made.append((ob, bool(c.get("auto"))))
+    return made
+
+
+WORK_COLLECTIONS = ("Hardscape", "Structures", "Plants", "Furniture", "Lighting")
+
+
+def add_overview_camera(scene, cols):
+    """Frame everything in the landscaping collections, looking at it from the side of the house it is on."""
+    pts = []
+    for name in WORK_COLLECTIONS:
+        col = cols.get(name)
+        if not col:
+            continue
+        for ob in col.all_objects:
+            if ob.type == "MESH":
+                pts += [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    if not pts:
+        return None
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    center = (lo + hi) / 2
+    size = max(hi.x - lo.x, hi.y - lo.y, 6.0)
+    # bounding-box centers: glTF meshes often keep their origin at the site center
+    house = [sum((ob.matrix_world @ Vector(c) for c in ob.bound_box), Vector()) / 8
+             for ob in (cols["House"].all_objects if cols.get("House") else []) if ob.type == "MESH"]
+    away = Vector((center.x, center.y, 0)) - (sum(house, Vector()) / len(house) if house else Vector())
+    away.z = 0
+    if away.length < 0.5:
+        away = Vector((0.55, -0.9, 0))  # nothing to go by: Groundwork's own overview angle (from the south-east)
+    away.normalize()
+    side = Vector((-away.y, away.x, 0)) * 0.45  # a little off-axis so it reads as 3D
+    data = bpy.data.cameras.new("Design Overview")
+    data.sensor_fit = "VERTICAL"
+    data.lens_unit = "FOV"
+    data.angle_y = math.radians(50)
+    data.clip_start = 0.05
+    data.clip_end = 5000
+    ob = bpy.data.objects.new("Design Overview", data)
+    target = Vector((center.x, center.y, lo.z + 1.0))
+    ob.location = target + (away + side).normalized() * size * 0.95 + Vector((0, 0, size * 0.55))
+    ob.rotation_euler = (target - ob.location).to_track_quat("-Z", "Y").to_euler()
+    cols["Cameras"].objects.link(ob)
+    return ob
+
+
+def pick_camera(scene, saved, overview):
+    """ACTIVE_CAMERA if set, else the first view the designer saved, else the overview, else any camera."""
+    every = [ob for ob, _ in saved] + ([overview] if overview else [])
+    chosen = None
+    if ACTIVE_CAMERA:
+        chosen = next((ob for ob in every if ob.name == ACTIVE_CAMERA), None)
+        if not chosen:
+            log("No camera named %r; using the default" % ACTIVE_CAMERA)
+    chosen = chosen or next((ob for ob, auto in saved if not auto), None) or overview or (every[0] if every else None)
+    if chosen:
+        scene.camera = chosen
+        log("Active camera: " + chosen.name)
 
 
 def render_settings(scene):
@@ -407,8 +465,9 @@ def main():
     add_world(scene, info["sun"])
     if ADD_LIGHTS and info.get("lights"):
         add_lights(cols, info["lights"], bool(info.get("lights_on")))
-    if ADD_CAMERAS:
-        add_cameras(scene, cols, info.get("cameras", []))
+    saved = add_cameras(scene, cols, info.get("cameras", [])) if ADD_CAMERAS else []
+    overview = add_overview_camera(scene, cols) if ADD_OVERVIEW_CAMERA else None
+    pick_camera(scene, saved, overview)
     render_settings(scene)
     remove_empty_collections(cols)
 

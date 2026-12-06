@@ -185,10 +185,12 @@ export async function buildBlenderPackage(opts: BlenderExportOptions = {}) {
   const a = sunState.azimuth + ((project.site.north ?? 0) * Math.PI) / 180;
   const sunDir = [Math.sin(a) * Math.cos(sunState.elevation), Math.cos(a) * Math.cos(sunState.elevation), Math.sin(sunState.elevation)].map(r4);
 
-  const cameras = project.cameras.map((c) => ({ name: c.name, position: toBlender(c.position), target: toBlender(c.target), fov: c.fov, time: c.time ?? null, date: c.sunDate ?? null }));
+  // `auto` marks the street-side "Property Approach" view Property Capture adds on its own, so the .blend can
+  // open on a view the designer saved (or on an overview of the design) instead.
+  const cameras = project.cameras.map((c) => ({ name: c.name, position: toBlender(c.position), target: toBlender(c.target), fov: c.fov, time: c.time ?? null, date: c.sunDate ?? null, auto: c.id === 'property-approach' }));
   if (!cameras.length) {
     const c = viewport.getCamera();
-    cameras.push({ name: 'Current view', position: toBlender(c.position), target: toBlender(c.target), fov: c.fov, time: null, date: null });
+    cameras.push({ name: 'Current view', position: toBlender(c.position), target: toBlender(c.target), fov: c.fov, time: null, date: null, auto: true });
   }
 
   const lights = viewport.sync.lights.map((L) => {
