@@ -8,3 +8,8 @@ dist-single/
 
 # Generated client proposal PDFs
 proposals/
+
+# Local build secrets (e.g. VITE_GOOGLE_MAPS_KEY)
+.env
+.env.*
+!.env.example
