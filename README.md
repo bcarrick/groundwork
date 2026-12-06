@@ -53,6 +53,10 @@ With nothing selected, the right-hand inspector shows Project Settings in four t
 
 The first time you use each tool, shape or mode, a short tip explains it and lists its keys (⌘ on a Mac, Ctrl elsewhere). Each tip shows once; turn tips off, or show them all again, under Settings → Tool tips. The tips live in `src/ui/tips.tsx`, and Groundwork Windows and Groundwork Native use the same ids and text.
 
+## Phones and tablets
+
+On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-friendly viewer instead of the editor: orbit and pinch the 3D view or pan the plan, tap anything to see what it is, jump between saved views and times of day, and see the estimate. The design itself is view-only there; client details, notes, the pipeline stage and the project name can be edited, and they save and sync as usual. Home becomes a single column. Add `?layout=desktop` (or tap "open the full editor") to use the full editor on a tablet with a keyboard and mouse, and `?layout=auto` to go back.
+
 ## Property Capture
 
 **Capture Property** (Home screen, or Site → Capture Property from Address) searches an address, lets you click the right building on the aerial, and collects:

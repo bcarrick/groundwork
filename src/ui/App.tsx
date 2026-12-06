@@ -5,6 +5,9 @@ import { flushSave } from '../app/persistence';
 import { onCloseRequestedNative, setWindowTitleNative } from '../app/desktop';
 import { Home } from './Home';
 import { Editor } from './Editor';
+import { MobileEditor } from './MobileEditor';
+import { useMobileLayout } from './device';
+import './mobile.css';
 import { Dialogs } from './Dialogs';
 import { SignIn, SignInBusy } from './SignIn';
 import { useAuth } from '../cloud/auth';
@@ -16,6 +19,11 @@ export function App() {
   const dirty = useStore((s) => s.dirty);
   const toasts = useStore((s) => s.toasts);
   const auth = useAuth();
+  const mobile = useMobileLayout();
+  useEffect(() => {
+    store.set({ viewOnly: mobile });
+    document.documentElement.classList.toggle('mobile', mobile);
+  }, [mobile]);
   const userId = auth.status === 'signed-in' ? auth.user?.uid ?? null : null;
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [progress, setProgress] = useState('Opening your projects…');
@@ -103,7 +111,7 @@ export function App() {
     <>
       {gate ?? (
         <>
-          {screen === 'home' ? <Home /> : <Editor />}
+          {screen === 'home' ? <Home /> : mobile ? <MobileEditor /> : <Editor />}
           <Dialogs />
         </>
       )}

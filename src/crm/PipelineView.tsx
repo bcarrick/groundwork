@@ -30,6 +30,7 @@ import {
 import { exportClientsAndPipeline, type CrmExportPlatform } from './exports';
 import { updateProjectCrmFromHome, deleteProject, renameProject, duplicateProject, exportSavedProject, type ProjectMeta } from '../app/persistence';
 import { store } from '../app/store';
+import { useMobileLayout } from '../ui/device';
 import { fmtMoney } from '../lib/units';
 import { IconButton, cx } from '../ui/kit';
 
@@ -154,6 +155,7 @@ export function PipelineView({
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<ProjectStatus | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const mobile = useMobileLayout();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem(SORT_KEY) as SortKey) || 'edited');
@@ -405,6 +407,7 @@ export function PipelineView({
               <option value="value">Estimate</option>
             </select>
           </label>
+          {!mobile && (
           <div style={{ position: 'relative' }}>
             <button
               className="btn btn-sm"
@@ -438,6 +441,8 @@ export function PipelineView({
             )}
           </div>
 
+          )}
+          {!mobile && (
           <div className="view-toggle">
             <button className={cx(layout === 'grid' && 'active')} onClick={() => setLayout('grid')} title="Card grid view">
               <LayoutGrid size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
@@ -448,6 +453,7 @@ export function PipelineView({
               Pipeline
             </button>
           </div>
+          )}
         </div>
       </div>
 
@@ -456,7 +462,7 @@ export function PipelineView({
         <div className="empty">
           No saved projects yet. Create a new document, capture a property, or load the Sample Backyard to start your pipeline.
         </div>
-      ) : layout === 'grid' ? (
+      ) : layout === 'grid' || mobile ? (
         filtered.length === 0 ? (
           <div className="empty">No projects match this filter or search.</div>
         ) : (

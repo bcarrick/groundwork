@@ -3,6 +3,7 @@ import {
   Mountain,
   Save,
   Loader2,
+  Smartphone,
   AlertCircle,
   Undo2,
   Redo2,
@@ -70,6 +71,7 @@ import {
 import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
 import { TipCoach } from './tips';
+import { isTouchDevice, setLayoutOverride } from './device';
 import { useSyncStatus } from '../cloud/sync';
 import { fmtLen, fmtMoney } from '../lib/units';
 import { computeEstimate } from '../data/smartData';
@@ -306,6 +308,11 @@ function AppBar() {
       <div className="sep" />
 
       <AssistantsButton dark align="left" />
+      {isTouchDevice() && (
+        <button className="toolbar-pill" title="Back to the touch-friendly viewer" onClick={() => setLayoutOverride(null)}>
+          <Smartphone size={13} /> Mobile view
+        </button>
+      )}
 
       <input
         className="project-name"

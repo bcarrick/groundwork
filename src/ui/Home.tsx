@@ -48,6 +48,7 @@ import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
 import { AssistantsButton } from '../agent/AssistantsMenu';
 import { AccountChip } from './AccountChip';
+import { useMobileLayout } from './device';
 import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
 
 function fmtBytes(n: number) {
@@ -96,6 +97,7 @@ const PROJECT_FILE = /\.(gwnative|json)$/i;
 
 /** First-run welcome: shown instead of an empty project list. */
 function Welcome() {
+  const mobile = useMobileLayout();
   return (
     <div className="welcome">
       <div className="welcome-art" aria-hidden="true">
@@ -120,11 +122,17 @@ function Welcome() {
         </svg>
       </div>
       <h2>Design your first outdoor space</h2>
-      <p>Start from a blank lot, pull in a real property from its address, or explore a finished sample. Everything saves automatically.</p>
+      <p>
+        {mobile
+          ? 'Projects you design on a computer show up here, ready to view and present. You can also pull in a property from its address or explore a finished sample.'
+          : 'Start from a blank lot, pull in a real property from its address, or explore a finished sample. Everything saves automatically.'}
+      </p>
       <div className="welcome-actions">
-        <button className="btn btn-primary btn-lg" onClick={newProjectFlow}>
-          <FilePlus2 size={16} /> New project
-        </button>
+        {!mobile && (
+          <button className="btn btn-primary btn-lg" onClick={newProjectFlow}>
+            <FilePlus2 size={16} /> New project
+          </button>
+        )}
         <button className="btn btn-lg" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
           <Camera size={16} /> Start from an address
         </button>
@@ -146,6 +154,7 @@ function Welcome() {
 export function Home() {
   const [recents, setRecents] = useState<ProjectMeta[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const mobile = useMobileLayout();
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [clients, setClients] = useState<ClientRecord[]>([]);
@@ -364,6 +373,7 @@ export function Home() {
           </>
         )}
 
+        <div className="home-side-tools">
         <div className="home-side-group">Tools</div>
         <button className="home-nav-item" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
           <Camera size={15} />
@@ -377,11 +387,12 @@ export function Home() {
           <Upload size={15} />
           Open a file…
         </button>
+        </div>
 
         <div className="home-side-foot">
           <AccountChip />
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <AssistantsButton dark align="left" dropUp />
+            {!mobile && <AssistantsButton dark align="left" dropUp />}
             <IconButton label="Settings" onClick={() => store.set({ dialog: { kind: 'config' } })}>
               <Settings size={15} />
             </IconButton>
@@ -440,6 +451,7 @@ export function Home() {
             <>
               <div className="home-section-label">Start something new</div>
               <div className="home-quick-row">
+                {!mobile && (
                 <button className="home-quick-card" onClick={newProjectFlow}>
                   <div className="home-quick-ic">
                     <FilePlus2 size={18} />
@@ -449,6 +461,7 @@ export function Home() {
                     <p>A blank lot you size yourself, optionally loaded from an address.</p>
                   </div>
                 </button>
+                )}
                 <button
                   className="home-quick-card"
                   onClick={() => store.set({ dialog: { kind: 'property-capture' } })}

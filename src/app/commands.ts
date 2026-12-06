@@ -282,6 +282,11 @@ export function installShortcuts() {
     if (isTyping()) return;
     if (s.dialog) return;
     const mod = ev.ctrlKey || ev.metaKey;
+    // View-only (phones, tablets): keep view keys, ignore anything that edits the design.
+    if (s.viewOnly) {
+      const vk = ev.key.toLowerCase();
+      if (!(vk === 'tab' || vk === 'f' || (mod && (vk === 'o' || vk === 's')))) return;
+    }
     if (tools.key(ev)) {
       ev.preventDefault();
       return;

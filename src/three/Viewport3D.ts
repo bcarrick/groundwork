@@ -468,7 +468,7 @@ export class Viewport3D {
   private updateGizmo() {
     const s = store.get();
     const sel = s.selection.map((id) => getObj(id)).filter(Boolean) as AnyObject[];
-    const movable = sel.length > 0 && s.tool === 'select' && !s.presentation && !s.walk && sel.every((o) => !o.locked && o.type !== 'terrainLine' && o.type !== 'markup');
+    const movable = sel.length > 0 && s.tool === 'select' && !s.presentation && !s.walk && !s.viewOnly && sel.every((o) => !o.locked && o.type !== 'terrainLine' && o.type !== 'markup');
     if (!movable) {
       if (this.transform.object) this.transform.detach();
       return;

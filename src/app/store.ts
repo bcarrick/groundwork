@@ -114,6 +114,8 @@ export interface AppState {
   lastSaved: number | null;
   /** Library autosave status, shown next to the project name. */
   saveState: 'idle' | 'saving' | 'error';
+  /** Phones and tablets: the design can be looked at and its text details edited, but not drawn or moved. */
+  viewOnly: boolean;
   library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
@@ -203,6 +205,7 @@ class Store {
       dirty: false,
       lastSaved: null,
       saveState: 'idle',
+      viewOnly: false,
       library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
