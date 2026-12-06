@@ -21,6 +21,7 @@ import { loadGis } from './gis';
 import { CaptureTargetPicker } from './CaptureTargetPicker';
 
 const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
+const BUILD_GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '').trim();
 
 interface Thumb {
   id: string;
@@ -38,6 +39,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [searchError, setSearchError] = useState('');
 
   const [googleKey, setGoogleKey] = useState(() => {
+    if (BUILD_GOOGLE_KEY) return BUILD_GOOGLE_KEY;
     try {
       return localStorage.getItem(GKEY_STORAGE) || '';
     } catch {
@@ -51,7 +53,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
     usgsAerial: true,
     osmMap: true,
     streetView: !!googleKey,
-    googleSatellite: false,
+    googleSatellite: !!BUILD_GOOGLE_KEY,
     coverage: 'standard',
   }));
 
@@ -111,11 +113,13 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const startCapture = async () => {
     if (!selectedMatch) return;
     const key = googleKey.trim();
-    try {
-      if (key) localStorage.setItem(GKEY_STORAGE, key);
-      else localStorage.removeItem(GKEY_STORAGE);
-    } catch {
-      /* ignore */
+    if (!BUILD_GOOGLE_KEY) {
+      try {
+        if (key) localStorage.setItem(GKEY_STORAGE, key);
+        else localStorage.removeItem(GKEY_STORAGE);
+      } catch {
+        /* ignore */
+      }
     }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -310,13 +314,21 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 <Toggle value={options.osmMap} onChange={(v) => setOptions({ ...options, osmMap: v })} label="300 m OpenStreetMap context map" />
               </Row>
               <Row label="Street View">
-                <Toggle value={options.streetView} onChange={(v) => setOptions({ ...options, streetView: v })} label="Google Street View (uses your API key)" />
+                <Toggle
+                  value={options.streetView}
+                  onChange={(v) => setOptions({ ...options, streetView: v })}
+                  label={BUILD_GOOGLE_KEY ? 'Google Street View' : 'Google Street View (uses your API key)'}
+                />
               </Row>
               <Row label="Google Satellite">
-                <Toggle value={options.googleSatellite} onChange={(v) => setOptions({ ...options, googleSatellite: v })} label="Google Static Satellite zoom 19 (uses API key)" />
+                <Toggle
+                  value={options.googleSatellite}
+                  onChange={(v) => setOptions({ ...options, googleSatellite: v })}
+                  label={BUILD_GOOGLE_KEY ? 'Google Static Satellite zoom 19' : 'Google Static Satellite zoom 19 (uses API key)'}
+                />
               </Row>
 
-              {(options.streetView || options.googleSatellite) && (
+              {!BUILD_GOOGLE_KEY && (options.streetView || options.googleSatellite) && (
                 <>
                   <Row label="Google API Key">
                     <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static / Maps Static API)" />
