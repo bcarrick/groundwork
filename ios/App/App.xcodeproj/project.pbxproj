@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA1200000000000000000002 /* FieldCrm.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1200000000000000000001 /* FieldCrm.swift */; };
+		AA1200000000000000000005 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000004 /* FirebaseAuth */; };
+		AA1200000000000000000007 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000006 /* FirebaseFirestore */; };
+		AA1200000000000000000009 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000008 /* GoogleSignIn */; };
 		AA1100000000000000000002 /* FieldNoteSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000001 /* FieldNoteSummary.swift */; };
 		AA1100000000000000000004 /* Firebase in Resources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000003 /* Firebase */; };
 		AA1100000000000000000006 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = AA1100000000000000000009 /* FirebaseAILogic */; };
@@ -26,6 +30,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AA120000000000000000000A /* FirebaseSettings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = FirebaseSettings.xcconfig; sourceTree = "<group>"; };
+		AA1200000000000000000001 /* FieldCrm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldCrm.swift; sourceTree = "<group>"; };
 		AA1100000000000000000001 /* FieldNoteSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldNoteSummary.swift; sourceTree = "<group>"; };
 		AA1100000000000000000003 /* Firebase */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Firebase; sourceTree = "<group>"; };
 		AA1100000000000000000005 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
@@ -50,6 +56,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA1200000000000000000005 /* FirebaseAuth in Frameworks */,
+				AA1200000000000000000007 /* FirebaseFirestore in Frameworks */,
+				AA1200000000000000000009 /* GoogleSignIn in Frameworks */,
 				AA1100000000000000000006 /* FirebaseAILogic in Frameworks */,
 				AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */,
 			);
@@ -77,6 +86,8 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				AA120000000000000000000A /* FirebaseSettings.xcconfig */,
+				AA1200000000000000000001 /* FieldCrm.swift */,
 				AA1100000000000000000001 /* FieldNoteSummary.swift */,
 				AA1100000000000000000003 /* Firebase */,
 				AA1100000000000000000005 /* App.entitlements */,
@@ -114,6 +125,9 @@
 			);
 			name = App;
 			packageProductDependencies = (
+				AA1200000000000000000004 /* FirebaseAuth */,
+				AA1200000000000000000006 /* FirebaseFirestore */,
+				AA1200000000000000000008 /* GoogleSignIn */,
 				AA1100000000000000000009 /* FirebaseAILogic */,
 				AA110000000000000000000A /* FirebaseAppCheck */,
 			);
@@ -146,6 +160,7 @@
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
+				AA1200000000000000000003 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
@@ -176,6 +191,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA1200000000000000000002 /* FieldCrm.swift in Sources */,
 				AA1100000000000000000002 /* FieldNoteSummary.swift in Sources */,
 				AA1000000000000000000002 /* GroundworkFieldApp.swift in Sources */,
 				AA1000000000000000000004 /* FieldModels.swift in Sources */,
@@ -243,6 +259,7 @@
 		};
 		504EC3171FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA120000000000000000000A /* FirebaseSettings.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
@@ -265,6 +282,7 @@
 		};
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA120000000000000000000A /* FirebaseSettings.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
@@ -318,6 +336,14 @@
 				minimumVersion = 12.19.2;
 			};
 		};
+		AA1200000000000000000003 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.1.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -330,6 +356,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAppCheck;
+		};
+		AA1200000000000000000004 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1100000000000000000008;
+			productName = FirebaseAuth;
+		};
+		AA1200000000000000000006 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1100000000000000000008;
+			productName = FirebaseFirestore;
+		};
+		AA1200000000000000000008 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1200000000000000000003;
+			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

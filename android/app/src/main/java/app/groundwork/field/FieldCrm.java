@@ -1,0 +1,334 @@
+package app.groundwork.field;
+
+import android.app.Activity;
+import android.content.Context;
+import android.os.CancellationSignal;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
+import androidx.credentials.ClearCredentialStateRequest;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.ClearCredentialException;
+import androidx.credentials.exceptions.GetCredentialException;
+
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
+import com.google.firebase.firestore.FirebaseFirestoreSettings;
+import com.google.firebase.firestore.MemoryCacheSettings;
+import com.google.firebase.firestore.Source;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+final class FieldCrm {
+    record Project(String id, String name, String address, String option) {}
+    record ProjectContext(String projectId, String ownerId, String projectName, String text) {}
+
+    private static final class CrmException extends Exception {
+        CrmException(String message) { super(message); }
+    }
+
+    private static final class Database {
+        static final FirebaseFirestore INSTANCE = open();
+
+        private static FirebaseFirestore open() {
+            FirebaseFirestore database = FirebaseFirestore.getInstance();
+            database.setFirestoreSettings(new FirebaseFirestoreSettings.Builder(database.getFirestoreSettings())
+                    .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build());
+            return database;
+        }
+    }
+
+    private static int googleClientIdResource(Context context) {
+        return context.getResources().getIdentifier("default_web_client_id", "string", context.getPackageName());
+    }
+
+    static boolean isAvailable(Context context) {
+        return FieldNoteSummary.isAvailable(context) && googleClientIdResource(context) != 0;
+    }
+
+    private static DocumentReference userDocument() throws CrmException {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null || !user.isEmailVerified()) {
+            throw new CrmException("Sign in with the Google account you use for Groundwork.");
+        }
+        return Database.INSTANCE.collection("users").document(user.getUid());
+    }
+
+    private static String text(Object value) {
+        return value instanceof String string ? string.trim() : "";
+    }
+
+    private static List<Project> projects() throws Exception {
+        List<Project> projects = new ArrayList<>();
+        for (DocumentSnapshot doc : Tasks.await(userDocument().collection("projects").get(Source.SERVER))) {
+            if (Boolean.TRUE.equals(doc.getBoolean("deleted")) || !(doc.get("meta") instanceof Map<?, ?> meta)) continue;
+            String name = text(meta.get("name"));
+            projects.add(new Project(doc.getId(), name.isEmpty() ? "Untitled project" : name,
+                    text(meta.get("address")), text(meta.get("optionLabel"))));
+        }
+        projects.sort(Comparator.comparing(Project::name, String.CASE_INSENSITIVE_ORDER));
+        return projects;
+    }
+
+    private static ProjectContext loadContext(Project project) throws Exception {
+        DocumentReference user = userDocument();
+        DocumentReference reference = user.collection("projects").document(project.id());
+        DocumentSnapshot record = Tasks.await(reference.get(Source.SERVER));
+        Long count = record.getLong("chunks");
+        Long version = record.getLong("version");
+        String changed = "The project changed or was removed. Refresh and try again.";
+        if (!record.exists() || Boolean.TRUE.equals(record.getBoolean("deleted"))
+                || count == null || count < 1 || version == null) throw new CrmException(changed);
+        if (count > 64) throw new CrmException("This project is too large to load on the phone.");
+
+        StringBuilder json = new StringBuilder();
+        for (int index = 0; index < count; index++) {
+            DocumentSnapshot chunk = Tasks.await(reference.collection("chunks")
+                    .document(version + "_" + index).get(Source.SERVER));
+            String part = chunk.getString("d");
+            if (part == null) throw new CrmException(changed);
+            json.append(part);
+        }
+
+        JSONObject crm = new JSONObject(json.toString()).optJSONObject("crm");
+        List<String> blocks = new ArrayList<>();
+        String clientId = crm == null ? "" : text(crm.opt("clientId"));
+        if (clientId.isEmpty()) clientId = text(record.get("meta.clientId"));
+        if (!clientId.isEmpty() && !clientId.contains("/")) {
+            DocumentSnapshot client = Tasks.await(user.collection("clients").document(clientId).get(Source.SERVER));
+            String notes = text(client.get("rec.notes"));
+            if (!notes.isEmpty() && !Boolean.TRUE.equals(client.getBoolean("deleted"))) {
+                blocks.add("Client notes and wish list\n" + notes);
+            }
+        }
+        JSONArray revisions = crm == null ? null : crm.optJSONArray("revisions");
+        if (revisions != null) {
+            List<String> requests = new ArrayList<>();
+            for (int index = 0; index < revisions.length(); index++) {
+                JSONObject revision = revisions.optJSONObject(index);
+                if (revision == null || revision.optBoolean("done")) continue;
+                String request = text(revision.opt("text"));
+                if (!request.isEmpty()) requests.add("• " + request);
+            }
+            if (!requests.isEmpty()) blocks.add("Open change requests\n" + String.join("\n", requests));
+        }
+        if (!user.getId().equals(userDocument().getId())) {
+            throw new CrmException("Your Groundwork account changed. Reopen the CRM to try again.");
+        }
+        return new ProjectContext(project.id(), user.getId(), project.name(), String.join("\n\n", blocks));
+    }
+
+    static Task<Void> saveSummary(
+            String text, String id, String visitId, ProjectContext context) {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null || !user.isEmailVerified() || !user.getUid().equals(context.ownerId())) {
+            return Tasks.forException(new CrmException("Sign in with the account that owns this project."));
+        }
+        DocumentReference project = Database.INSTANCE.collection("users").document(user.getUid())
+                .collection("projects").document(context.projectId());
+        DocumentReference summary = project.collection("fieldSummaries").document(id);
+        return Database.INSTANCE.runTransaction(transaction -> {
+            DocumentSnapshot record = transaction.get(project);
+            if (!record.exists() || Boolean.TRUE.equals(record.getBoolean("deleted"))) {
+                throw new FirebaseFirestoreException(
+                        "The project was removed.", FirebaseFirestoreException.Code.NOT_FOUND);
+            }
+            DocumentSnapshot previous = transaction.get(summary);
+            if (!previous.exists()) {
+                Map<String, Object> fields = new HashMap<>();
+                fields.put("schemaVersion", 1);
+                fields.put("text", text);
+                fields.put("visitId", visitId);
+                fields.put("reviewedAt", FieldValue.serverTimestamp());
+                transaction.set(summary, fields);
+            } else if (!text.equals(previous.getString("text")) || !visitId.equals(previous.getString("visitId"))) {
+                throw new FirebaseFirestoreException(
+                        "A different summary already uses this ID.", FirebaseFirestoreException.Code.ALREADY_EXISTS);
+            }
+            return null;
+        });
+    }
+
+    static final class Picker {
+        private final Activity activity;
+        private final Executor background;
+        private final Executor main;
+        private final Consumer<ProjectContext> onSelect;
+        private final CredentialManager credentials;
+        private final CancellationSignal signInCancellation = new CancellationSignal();
+        private final AlertDialog dialog;
+        private final LinearLayout content;
+        private List<Project> projects;
+        private String status = "";
+        private boolean loading;
+
+        Picker(Activity activity, Executor background, Consumer<ProjectContext> onSelect) {
+            this.activity = activity;
+            this.background = background;
+            this.onSelect = onSelect;
+            main = ContextCompat.getMainExecutor(activity);
+            credentials = CredentialManager.create(activity);
+            ScrollView scroll = new ScrollView(activity);
+            content = new LinearLayout(activity);
+            content.setOrientation(LinearLayout.VERTICAL);
+            int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
+            content.setPadding(padding, 0, padding, 0);
+            scroll.addView(content);
+            dialog = new AlertDialog.Builder(activity).setTitle("Groundwork CRM")
+                    .setView(scroll).setNegativeButton("Close", null).show();
+            dialog.setOnDismissListener(ignored -> signInCancellation.cancel());
+            if (FirebaseAuth.getInstance().getCurrentUser() != null) loadProjects();
+            else render();
+        }
+
+        void dismiss() { dialog.dismiss(); }
+
+        private void button(String title, Runnable action) {
+            Button button = new Button(activity);
+            button.setAllCaps(false);
+            button.setText(title);
+            button.setEnabled(!loading);
+            button.setOnClickListener(view -> action.run());
+            content.addView(button);
+        }
+
+        private void label(String text) {
+            TextView label = new TextView(activity);
+            label.setText(text);
+            content.addView(label);
+        }
+
+        private void render() {
+            content.removeAllViews();
+            FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+            if (user == null) button("Sign in with Google", this::signIn);
+            else {
+                label(user.getEmail());
+                button("Sign out", this::signOut);
+                if (projects == null) button("Load projects", this::loadProjects);
+                else if (projects.isEmpty()) label("No synced projects found.");
+                else {
+                    for (Project project : projects) {
+                        List<String> details = new ArrayList<>();
+                        if (!project.address().isEmpty()) details.add(project.address());
+                        if (!project.option().isEmpty()) details.add(project.option());
+                        String title = project.name() + (details.isEmpty() ? "" : "\n" + String.join(" · ", details));
+                        button(title, () -> load(() -> loadContext(project), context -> {
+                            onSelect.accept(context);
+                            dismiss();
+                        }));
+                    }
+                }
+            }
+            if (loading) content.addView(new ProgressBar(activity));
+            if (!status.isEmpty()) label(status);
+        }
+
+        private void loadProjects() {
+            load(FieldCrm::projects, result -> projects = result);
+        }
+
+        private interface Read<T> { T read() throws Exception; }
+
+        private <T> void load(Read<T> read, Consumer<T> success) {
+            loading = true;
+            status = "";
+            render();
+            CompletableFuture.supplyAsync(() -> {
+                try { return read.read(); }
+                catch (Exception error) { throw new CompletionException(error); }
+            }, background).whenCompleteAsync((value, error) -> {
+                if (!dialog.isShowing()) return;
+                loading = false;
+                if (error == null) success.accept(value);
+                else {
+                    Throwable cause = error.getCause();
+                    status = cause instanceof CrmException ? cause.getMessage()
+                            : "Couldn’t access the CRM. Check your connection and use the Google account you use for Groundwork.";
+                }
+                if (dialog.isShowing()) render();
+            }, main);
+        }
+
+        private void signIn() {
+            loading = true;
+            status = "";
+            render();
+            String clientId = activity.getString(googleClientIdResource(activity));
+            var option = new GetSignInWithGoogleOption.Builder(clientId).build();
+            var request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+            credentials.getCredentialAsync(activity, request, signInCancellation, main, new CredentialManagerCallback<>() {
+                @Override public void onResult(GetCredentialResponse result) {
+                    if (!dialog.isShowing()) return;
+                    if (!(result.getCredential() instanceof CustomCredential credential)
+                            || !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
+                        signInFailed();
+                        return;
+                    }
+                    try {
+                        String token = GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken();
+                        FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                                .addOnCompleteListener(main, task -> {
+                                    if (!dialog.isShowing()) return;
+                                    if (task.isSuccessful()) loadProjects();
+                                    else signInFailed();
+                                });
+                    } catch (RuntimeException error) {
+                        signInFailed();
+                    }
+                }
+                @Override public void onError(@NonNull GetCredentialException error) { signInFailed(); }
+            });
+        }
+
+        private void signInFailed() {
+            if (!dialog.isShowing()) return;
+            loading = false;
+            status = "Couldn’t sign in. Try again with the Google account you use for Groundwork.";
+            render();
+        }
+
+        private void signOut() {
+            FirebaseAuth.getInstance().signOut();
+            projects = null;
+            status = "";
+            credentials.clearCredentialStateAsync(new ClearCredentialStateRequest(), null, main,
+                    new CredentialManagerCallback<Void, ClearCredentialException>() {
+                        @Override public void onResult(Void result) {}
+                        @Override public void onError(@NonNull ClearCredentialException error) {}
+                    });
+            render();
+        }
+    }
+}

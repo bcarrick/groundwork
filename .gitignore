@@ -16,3 +16,5 @@ artifacts/
 *.keystore
 *.p12
 *.mobileprovision
+
+/ios/App/Firebase.local.xcconfig

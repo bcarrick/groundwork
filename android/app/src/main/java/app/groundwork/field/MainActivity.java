@@ -1052,11 +1052,11 @@ public class MainActivity extends AppCompatActivity {
         JSONArray notes = items(visit, "notes");
         if (FieldNoteSummary.isAvailable(this)) {
             String summaryInput = FieldNoteSummary.scopedText(notes, selectedZoneId);
-            if (!summaryInput.isEmpty()) {
+            if (!summaryInput.isEmpty() || FieldCrm.isAvailable(this)) {
                 Button summarize = styledButton("Summarize notes with AI",
                         color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
                 addTopMargin(summarize, 8);
-                summarize.setOnClickListener(v -> noteSummaryDialog = FieldNoteSummary.show(this, summaryInput));
+                summarize.setOnClickListener(v -> noteSummaryDialog = FieldNoteSummary.show(this, bg, summaryInput, visit.optString("id")));
                 card.addView(summarize);
             }
         }
@@ -1260,7 +1260,7 @@ public class MainActivity extends AppCompatActivity {
             TextView summaryPrivacy = label("AI note summaries", 15, color(R.color.gw_ink), true);
             addTopMargin(summaryPrivacy, 10);
             card.addView(summaryPrivacy);
-            card.addView(label("If you request a summary, the saved note text and transcripts in that scope are sent to Google Gemini through Firebase AI Logic after you confirm.",
+            card.addView(label("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Groundwork project.",
                     13, color(R.color.gw_muted), false));
         }
         root.addView(card);

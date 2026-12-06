@@ -12,6 +12,7 @@ struct GroundworkFieldApp: App {
             RootFieldView()
                 .environmentObject(store)
                 .preferredColorScheme(store.appearance.colorScheme)
+                .onOpenURL { FieldCrm.handleURL($0) }
         }
     }
 }
@@ -829,7 +830,7 @@ private struct NotesTabView: View {
                 let scoped = visit.notes.filter { $0.zoneId == store.selectedZoneId }.reversed()
                 if FieldNoteSummary.isAvailable {
                     let input = FieldNoteSummary.Input(notes: scoped.map(\.text))
-                    if !input.text.isEmpty {
+                    if !input.text.isEmpty || FieldCrm.isAvailable {
                         Button {
                             summaryInput = input
                         } label: {
@@ -913,7 +914,7 @@ private struct NotesTabView: View {
             }
         }
         .sheet(item: $summaryInput) { input in
-            FieldNoteSummarySheet(input: input)
+            FieldNoteSummarySheet(input: input, visitID: visit.id)
         }
     }
 }
@@ -1084,7 +1085,7 @@ private struct PrivacyView: View {
                     .font(.caption).foregroundColor(palette.muted)
                 if FieldNoteSummary.isAvailable {
                     Text("AI note summaries").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
-                    Text("If you request a summary, the saved note text and transcripts in that scope are sent to Google Gemini through Firebase AI Logic after you confirm.")
+                    Text("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Groundwork project.")
                         .font(.caption).foregroundColor(palette.muted)
                 }
             }
