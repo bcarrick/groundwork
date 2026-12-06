@@ -10,6 +10,7 @@ import { flushSave, duplicateProjectAsOption, loadProject } from '../app/persist
 import { getClient } from '../crm/clients';
 import { uid } from '../lib/random';
 import { Modal } from '../ui/Dialogs';
+import { Markdown } from './Markdown';
 import { Button, Segmented, TextInput, Toggle } from '../ui/kit';
 import { planProposals, runDesignAgent, optionInstructions, explainAiError, modelName, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
 
@@ -344,8 +345,14 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
           >
             {log.map((l) => (
               <div key={l.id} style={{ color: l.tone === 'err' ? '#e03131' : l.tone === 'ok' ? '#2f9e44' : undefined, fontWeight: l.tone === 'ok' ? 600 : undefined, margin: l.tone === 'say' ? '6px 0' : undefined }}>
-                {l.tone === 'info' ? '· ' : ''}
-                {l.text}
+                {l.tone === 'say' ? (
+                  <Markdown text={l.text} />
+                ) : (
+                  <>
+                    {l.tone === 'info' ? '· ' : ''}
+                    {l.text}
+                  </>
+                )}
               </div>
             ))}
             {phase === 'building' && <div className="muted">…</div>}
