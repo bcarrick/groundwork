@@ -13,6 +13,7 @@ import { projectFileText } from '../../src/app/interop';
 import {
   importedProjectId,
   importedProjectName,
+  downloadErrorMessage,
   packagePath,
   parseVisitDoc,
   resolveLink,
@@ -126,6 +127,24 @@ describe('account isolation (client side)', () => {
     assert.throws(() => packagePath('uid-alice', visit({ packageId: '../../uid-bob/fieldVisits/x/y.zip' })));
     assert.throws(() => packagePath('uid-alice', visit({ id: '..' })));
     assert.throws(() => packagePath('../uid-bob', visit()));
+  });
+});
+
+describe('download errors', () => {
+  test('a blocked download while online points at the CORS setting, not the connection', () => {
+    const msg = downloadErrorMessage('storage/retry-limit-exceeded', true, 'raw');
+    assert.match(msg, /blocked before it reached Groundwork/);
+    assert.match(msg, /CORS/);
+    assert.doesNotMatch(msg, /connection/i);
+  });
+  test('the same failure while offline says so', () => {
+    assert.match(downloadErrorMessage('storage/retry-limit-exceeded', false, 'raw'), /You’re offline/);
+  });
+  test('known Storage errors get plain messages; others pass through', () => {
+    assert.match(downloadErrorMessage('storage/object-not-found', true, 'raw'), /isn’t in the cloud yet/);
+    assert.match(downloadErrorMessage('storage/unauthorized', true, 'raw'), /can’t download/);
+    assert.match(downloadErrorMessage('storage/canceled', true, 'raw'), /canceled/);
+    assert.equal(downloadErrorMessage('storage/quota-exceeded', true, 'raw text'), 'raw text');
   });
 });
 

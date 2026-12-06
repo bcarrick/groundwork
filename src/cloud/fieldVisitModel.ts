@@ -100,3 +100,21 @@ export function resolveLink<P extends LinkableProject>(visit: Pick<FieldVisit, '
   const project = projects.find((p) => p.id === visit.projectId);
   return project ? { kind: 'linked', project } : { kind: 'missing', projectId: visit.projectId };
 }
+
+/**
+ * What to tell the designer when a package download fails, from the Storage error code. `online` is
+ * navigator.onLine: when the SDK gives up retrying while the browser is online, the request was most likely
+ * blocked before it reached Groundwork (the bucket's CORS setting doesn't allow this site, or a network filter).
+ */
+export function downloadErrorMessage(code: string, online: boolean, fallback: string): string {
+  if (code === 'storage/object-not-found') return 'The visit’s package isn’t in the cloud yet. Wait for the phone to finish uploading, then try again.';
+  if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') return 'Your account can’t download this visit’s package.';
+  if (code === 'storage/cannot-slice-blob' || code === 'storage/server-file-wrong-size') return 'The package changed while downloading. Try again.';
+  if (code === 'storage/retry-limit-exceeded' || code === 'storage/unknown') {
+    return online
+      ? 'The download was blocked before it reached Groundwork. Cloud Storage probably isn’t set to allow downloads from this site (its CORS setting); whoever manages Groundwork’s Firebase project can fix that. Then try again.'
+      : 'You’re offline. Connect to the internet and try again.';
+  }
+  if (code === 'storage/canceled') return 'The download was canceled. Try again.';
+  return fallback;
+}

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { db, storage } from './firebase';
 import { useAuth } from './auth';
 import { useOnline } from './fieldSummaries';
-import { packagePath, parseVisitDoc, sortVisits, type FieldVisit } from './fieldVisitModel';
+import { downloadErrorMessage, packagePath, parseVisitDoc, sortVisits, type FieldVisit } from './fieldVisitModel';
 
 export type FieldVisitsState =
   | { status: 'loading' }
@@ -62,18 +62,23 @@ export function useFieldVisits(): { uid: string | null; state: FieldVisitsState 
   return { uid, state: out };
 }
 
+/**
+ * How long the Storage SDK keeps retrying a failed download (its default is 2 minutes). A blocked request (CORS)
+ * looks like a network error and is retried too, so keep this short enough that the button doesn't sit on
+ * "Importing…": a 235 KB package normally arrives in well under a second.
+ */
+export const DOWNLOAD_RETRY_MS = 15_000;
+
 function storageMessage(e: unknown): string {
   const code = (e as { code?: string }).code ?? '';
-  if (code === 'storage/object-not-found') return 'The visit’s package isn’t in the cloud yet. Wait for the phone to finish uploading, then try again.';
-  if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') return 'Your account can’t download this visit’s package.';
-  if (code === 'storage/retry-limit-exceeded' || code === 'storage/canceled') return 'The download didn’t finish. Check your connection and try again.';
-  if (code === 'storage/cannot-slice-blob' || code === 'storage/server-file-wrong-size') return 'The package changed while downloading. Try again.';
-  return e instanceof Error ? e.message : String(e);
+  return downloadErrorMessage(code, navigator.onLine, e instanceof Error ? e.message : String(e));
 }
 
 /** Download a visit's package ZIP from the signed-in account's own Storage folder. */
 export async function downloadVisitPackage(uid: string, visit: FieldVisit): Promise<Uint8Array> {
   if (visit.bytes > MAX_PACKAGE_BYTES) throw new Error(`This visit’s package is too large to import (${Math.round(visit.bytes / 1048576)} MB).`);
+  if (!navigator.onLine) throw new Error(downloadErrorMessage('storage/retry-limit-exceeded', false, ''));
+  storage.maxOperationRetryTime = DOWNLOAD_RETRY_MS;
   let blob: Blob;
   try {
     blob = await getBlob(ref(storage, packagePath(uid, visit)), MAX_PACKAGE_BYTES);
