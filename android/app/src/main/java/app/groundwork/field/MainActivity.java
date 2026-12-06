@@ -18,6 +18,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
@@ -71,6 +72,7 @@ public class MainActivity extends AppCompatActivity {
     private String activeMemoZoneId;
     private boolean recording = false;
     private MediaPlayer audioPlayer;
+    private AlertDialog noteSummaryDialog;
 
     // Sync / status
     private boolean online = true;
@@ -163,6 +165,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (noteSummaryDialog != null) noteSummaryDialog.dismiss();
         super.onDestroy();
         if (connectivityManager != null && networkCallback != null) {
             try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
@@ -1047,6 +1050,16 @@ public class MainActivity extends AppCompatActivity {
         card.addView(acts);
 
         JSONArray notes = items(visit, "notes");
+        if (FieldNoteSummary.isAvailable(this)) {
+            String summaryInput = FieldNoteSummary.scopedText(notes, selectedZoneId);
+            if (!summaryInput.isEmpty()) {
+                Button summarize = styledButton("Summarize notes with AI",
+                        color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+                addTopMargin(summarize, 8);
+                summarize.setOnClickListener(v -> noteSummaryDialog = FieldNoteSummary.show(this, summaryInput));
+                card.addView(summarize);
+            }
+        }
         SimpleDateFormat df = new SimpleDateFormat("MMM d, h:mm a", Locale.US);
         for (int i = notes.length() - 1; i >= 0; i--) {
             JSONObject n = notes.optJSONObject(i);
@@ -1243,6 +1256,13 @@ public class MainActivity extends AppCompatActivity {
         addTopMargin(h2, 10);
         card.addView(h2);
         card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When paired with a team server, visit ZIPs are sent over HTTPS with your team key.", 13, color(R.color.gw_muted), false));
+        if (FieldNoteSummary.isAvailable(this)) {
+            TextView summaryPrivacy = label("AI note summaries", 15, color(R.color.gw_ink), true);
+            addTopMargin(summaryPrivacy, 10);
+            card.addView(summaryPrivacy);
+            card.addView(label("If you request a summary, the saved note text and transcripts in that scope are sent to Google Gemini through Firebase AI Logic after you confirm.",
+                    13, color(R.color.gw_muted), false));
+        }
         root.addView(card);
     }
 

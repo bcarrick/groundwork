@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA1100000000000000000002 /* FieldNoteSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000001 /* FieldNoteSummary.swift */; };
+		AA1100000000000000000004 /* Firebase in Resources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000003 /* Firebase */; };
+		AA1100000000000000000006 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = AA1100000000000000000009 /* FirebaseAILogic */; };
+		AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = AA110000000000000000000A /* FirebaseAppCheck */; };
 		4F1E1D000000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4F1E1D000000000000000003 /* PrivacyInfo.xcprivacy */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
@@ -22,6 +26,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AA1100000000000000000001 /* FieldNoteSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldNoteSummary.swift; sourceTree = "<group>"; };
+		AA1100000000000000000003 /* Firebase */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Firebase; sourceTree = "<group>"; };
+		AA1100000000000000000005 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		4F1E1D000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -43,6 +50,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA1100000000000000000006 /* FirebaseAILogic in Frameworks */,
+				AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -68,6 +77,9 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				AA1100000000000000000001 /* FieldNoteSummary.swift */,
+				AA1100000000000000000003 /* Firebase */,
+				AA1100000000000000000005 /* App.entitlements */,
 				AA1000000000000000000001 /* GroundworkFieldApp.swift */,
 				AA1000000000000000000003 /* FieldModels.swift */,
 				AA1000000000000000000005 /* FieldGis.swift */,
@@ -101,6 +113,10 @@
 			dependencies = (
 			);
 			name = App;
+			packageProductDependencies = (
+				AA1100000000000000000009 /* FirebaseAILogic */,
+				AA110000000000000000000A /* FirebaseAppCheck */,
+			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
@@ -129,6 +145,9 @@
 				Base,
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
+			packageReferences = (
+				AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -143,6 +162,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA1100000000000000000004 /* Firebase in Resources */,
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				4F1E1D000000000000000004 /* PrivacyInfo.xcprivacy in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
@@ -156,6 +176,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA1100000000000000000002 /* FieldNoteSummary.swift in Sources */,
 				AA1000000000000000000002 /* GroundworkFieldApp.swift in Sources */,
 				AA1000000000000000000004 /* FieldModels.swift in Sources */,
 				AA1000000000000000000006 /* FieldGis.swift in Sources */,
@@ -246,6 +267,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = G7Z6VGL633;
@@ -286,6 +308,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.19.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA1100000000000000000009 /* FirebaseAILogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAILogic;
+		};
+		AA110000000000000000000A /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 504EC2FC1FED79650016851F /* Project object */;
 }

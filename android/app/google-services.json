@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "286435275079",
+    "project_id": "armstrong-property-care-55f43",
+    "storage_bucket": "armstrong-property-care-55f43.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:286435275079:android:d3680dc55067a2c61d9c62",
+        "android_client_info": {
+          "package_name": "app.groundwork.field"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD88e6cHg0F5wCThWSsZY91-TpO-_WYQyo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

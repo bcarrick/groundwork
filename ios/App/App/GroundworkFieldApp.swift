@@ -5,6 +5,8 @@ import UIKit
 struct GroundworkFieldApp: App {
     @StateObject private var store = FieldStore()
 
+    init() { FieldNoteSummary.configureFirebase() }
+
     var body: some Scene {
         WindowGroup {
             RootFieldView()
@@ -778,6 +780,7 @@ private struct NotesTabView: View {
 
     @State private var noteText = ""
     @State private var editingId: String?
+    @State private var summaryInput: FieldNoteSummary.Input?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -824,6 +827,21 @@ private struct NotesTabView: View {
                 }
 
                 let scoped = visit.notes.filter { $0.zoneId == store.selectedZoneId }.reversed()
+                if FieldNoteSummary.isAvailable {
+                    let input = FieldNoteSummary.Input(notes: scoped.map(\.text))
+                    if !input.text.isEmpty {
+                        Button {
+                            summaryInput = input
+                        } label: {
+                            Label("Summarize notes with AI", systemImage: "sparkles")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(palette.secondaryBg)
+                                .foregroundColor(palette.secondaryInk)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
                 ForEach(Array(scoped)) { n in
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(n.file == nil ? "Observation" : "Voice memo") · \(formatDate(n.created))")
@@ -893,6 +911,9 @@ private struct NotesTabView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+        .sheet(item: $summaryInput) { input in
+            FieldNoteSummarySheet(input: input)
         }
     }
 }
@@ -1061,6 +1082,11 @@ private struct PrivacyView: View {
                 Text("Map and sync services").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
                 Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When paired with a team server, visit ZIPs are sent over HTTPS with your team key.")
                     .font(.caption).foregroundColor(palette.muted)
+                if FieldNoteSummary.isAvailable {
+                    Text("AI note summaries").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
+                    Text("If you request a summary, the saved note text and transcripts in that scope are sent to Google Gemini through Firebase AI Logic after you confirm.")
+                        .font(.caption).foregroundColor(palette.muted)
+                }
             }
         }
     }
