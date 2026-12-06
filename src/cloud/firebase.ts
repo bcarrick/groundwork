@@ -27,7 +27,7 @@ export const app = initializeApp(firebaseConfig);
  * Firebase console (Security → App Check → Apps → this web app) and paste its site key here. On localhost the
  * debug provider is used instead: the browser console prints a debug token to register under Manage debug tokens.
  */
-export const APP_CHECK_SITE_KEY = '';
+export const APP_CHECK_SITE_KEY = '6LfZXEAuAAAAAMtaj-zRjWvtip38ePwkT3u0A-Ev';
 const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 if (isLocal) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 if (APP_CHECK_SITE_KEY || isLocal) {
