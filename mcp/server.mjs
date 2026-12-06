@@ -369,8 +369,8 @@ tool('save_project', "Save the design in the app's browser storage (it appears u
 
 tool(
   'export_ar',
-  "Export the design as a 3D model the user's browser downloads: glb (default) for Blender, Unity, Android AR and the web; usdz for AR Quick Look on iPhone, iPad and Vision Pro; obj for other 3D apps.",
-  { format: z.enum(['glb', 'usdz', 'obj']).optional(), include_terrain: z.boolean().optional().describe('include the ground (default true for glb/obj, false for usdz)') },
+  "Export the design as a 3D model the user's browser downloads: glb (default) for Blender, Unity, Android AR and the web; usdz for AR Quick Look on iPhone, iPad and Vision Pro; obj for other 3D apps; blender for a ZIP (GLB, aerial photo, build_blend.py and double-click launchers) that builds an organized, ready-to-render .blend file with collections, sun, cameras for saved views and lights.",
+  { format: z.enum(['glb', 'usdz', 'obj', 'blender']).optional(), include_terrain: z.boolean().optional().describe('include the ground (default true for glb/obj, false for usdz; always included for blender)') },
   { timeout: 120000 },
 );
 

@@ -113,7 +113,7 @@ Claude works best when you give it real measurements. It can estimate layout and
 | `set_environment` | Time of day, season, sky, surroundings, lights, fire |
 | `render_3d`, `render_plan` | Images Claude uses to check its work |
 | `get_quantities` | Areas, materials, plant schedule and cost estimate |
-| `export_ar` | Download the design as GLB, USDZ (AR Quick Look) or OBJ |
+| `export_ar` | Download the design as GLB, USDZ (AR Quick Look), OBJ, or a Blender package (`format: "blender"`) that builds an organized .blend |
 | `save_project`, `undo` | Save to the browser; undo changes |
 
 Coordinates use the project's units (feet or meters), with the origin at the site center, x pointing east and y pointing north. Lengths can also be strings like `12'6"` or `3.5m`.
