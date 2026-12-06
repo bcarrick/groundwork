@@ -175,6 +175,12 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
           const msg = explainAiError(e);
           push(msg, 'err');
           setBuilt((b) => [...b, { id: copy.id, name: copy.name, summary: '', error: msg }]);
+          // Quota, App Check and setup errors will fail every remaining option the same way: stop here.
+          if (/\b429\b|RESOURCE_EXHAUSTED|quota|appCheck\/|App attestation|SERVICE_DISABLED/i.test((e as Error)?.message ?? '')) {
+            const left = chosen.length - i - 1;
+            if (left > 0) push(`Stopped: the remaining ${left} option${left === 1 ? ' was' : 's were'} not started.`, 'err');
+            break;
+          }
         } finally {
           store.set({ dirty: true });
           await flushSave();
@@ -361,11 +367,14 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
 
         {phase === 'done' && built.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <b>Options built from “{beforeName.current}”</b>
+            <b>Options from “{beforeName.current}”</b>
             {built.map((b) => (
               <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {b.error ? <AlertTriangle size={14} color="#e03131" /> : <Check size={14} color="#2f9e44" />}
-                <span className="grow">{b.name}</span>
+                <span className="grow">
+                  {b.name}
+                  {b.error && <span style={{ color: '#e03131', fontSize: 12 }}> — not finished (the copy may be incomplete)</span>}
+                </span>
                 <Button small icon={<FolderOpen size={13} />} onClick={() => void openOption(b.id)} disabled={project.id === b.id}>
                   {project.id === b.id ? 'Open now' : 'Open'}
                 </Button>

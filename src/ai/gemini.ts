@@ -4,11 +4,11 @@
 //      several proposal options (structured JSON).
 //   2. runDesignAgent(): carry out one option, or an edit request, by calling the same design tools the
 //      MCP connector uses (runAgentTool), live in the editor. Every change is one undo step.
-import { getAI, getGenerativeModel, GoogleAIBackend, type FunctionCall, type FunctionResponsePart, type GenerativeModel, type Part } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, type Part } from 'firebase/ai';
 import { app } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
-import { DESIGN_TOOL_DECLARATIONS, DESIGN_TOOL_NAMES } from './toolDeclarations';
+import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
 
 /** Default model. Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
 export const DEFAULT_MODEL = 'gemini-4-hydrogen';
@@ -31,10 +31,12 @@ function service() {
 /** Turn Firebase AI errors into something a designer can act on. */
 export function explainAiError(e: unknown): string {
   const msg = (e as Error)?.message ?? String(e);
-  if (/app.?check|attestation|appCheck/i.test(msg)) return 'Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts.';
-  if (/api.*not.*(enabled|been used)|SERVICE_DISABLED|firebasevertexai|firebaseml/i.test(msg)) return 'Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API).';
-  if (/not found|404|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${modelName()}" is not available. Set a different one with localStorage['${MODEL_KEY}'] and reload.`;
-  if (/quota|429|RESOURCE_EXHAUSTED/i.test(msg)) return 'Gemini quota reached. Wait a minute and try again, or upgrade the Firebase project to the Blaze plan.';
+  // Every Firebase AI error names its service host, so match on the error status/reason, never the URL.
+  const detail = ` (${msg.slice(0, 400)})`;
+  if (/appCheck\/|App attestation failed|app check token/i.test(msg)) return 'Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts.' + detail;
+  if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return 'Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API).' + detail;
+  if (/\b404\b|NOT_FOUND|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${modelName()}" is not available. Set a different one with localStorage['${MODEL_KEY}'] and reload.` + detail;
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return 'Gemini quota reached. Wait a minute and try again, or upgrade the Firebase project to the Blaze plan.' + detail;
   return msg;
 }
 
@@ -53,11 +55,11 @@ The "before"
 - Keep the house, neighbors, property lines and existing trees unless the plan explicitly removes them. Build around them; keep new work inside the lot and off the house footprint and neighbors.
 
 How to work
-1. Call get_design first. Optionally render_plan to see the aerial and where the house, driveway and yard are.
-2. Look up every plant, item and material id with search_catalog before using it. Prefer plants hardy in the site's USDA zone.
+1. Start from the design summary and the plan image (aerial, house, driveway, yard).
+2. Use only catalog ids you were given. Prefer plants hardy in the site's USDA zone.
 3. Add hardscape (patios, walks), then structures (pergolas, walls, kitchens, fire features), then planting beds and plants, then furniture and lighting.
-4. Check your work with render_plan once or twice and fix overlaps or misplacements with update_object or delete_objects.
-5. Finish with get_quantities and a short plain-language summary (what you added, where, approximate cost). Do not ask questions; make sensible professional choices.`;
+4. Check your work against the plan image and fix overlaps or misplacements with update_object or delete_objects.
+5. Finish with a short plain-language summary (what you added, where, approximate cost). Do not ask questions; make sensible professional choices.`;
 
 // ------------------------------------------------------------------ 1. proposal planning
 
@@ -156,64 +158,149 @@ export interface AgentRun {
   maxTurns?: number;
 }
 
-function designModel(): GenerativeModel {
-  return getGenerativeModel(service(), {
-    model: modelName(),
-    systemInstruction: DESIGN_RULES,
-    tools: [{ functionDeclarations: DESIGN_TOOL_DECLARATIONS }],
-  });
+// Request-efficient builds. The free tier counts requests, not tokens, so instead of one request per tool
+// round trip (20-40 per option) Gemini gets everything up front (design, plan image, catalog digest, tool
+// reference) and answers with the whole ordered list of edits. The app runs them, then sends one review
+// (errors, quantities, fresh plan image) for corrections. About 2-3 requests per option.
+
+/** Tools Gemini may put in a batch. Read-only tools are run by the app and their results sent along. */
+const EDIT_TOOLS = ['add_object', 'add_opening', 'place_plants', 'place_items', 'update_object', 'delete_objects', 'set_terrain', 'set_environment'];
+
+const BATCH_SCHEMA = {
+  type: 'object',
+  properties: {
+    actions: {
+      type: 'array',
+      description: 'Edits to run in order.',
+      items: {
+        type: 'object',
+        properties: {
+          tool: { type: 'string', enum: EDIT_TOOLS },
+          args_json: { type: 'string', description: 'The tool arguments as a JSON object string, following the tool reference.' },
+        },
+        required: ['tool', 'args_json'],
+      },
+    },
+    done: { type: 'boolean', description: 'true when the design is complete and needs no more edits' },
+    summary: { type: 'string', description: 'plain-language summary for the designer: what was added, where, approximate cost' },
+  },
+  required: ['actions', 'done', 'summary'],
+} as const;
+
+/** Tool reference for the prompt, generated from the same declarations the MCP-equivalent tools use. */
+function toolReference(): string {
+  return DESIGN_TOOL_DECLARATIONS.filter((d) => EDIT_TOOLS.includes(d.name))
+    .map((d) => `${d.name}: ${d.description}\n  args: ${JSON.stringify((d.parameters as any)?.properties ?? {})}`)
+    .join('\n');
 }
 
-async function runCall(call: FunctionCall, onEvent: AgentRun['onEvent'], withImages: boolean): Promise<FunctionResponsePart> {
-  onEvent?.({ kind: 'tool', name: call.name, args: call.args });
+/** Compact catalog so Gemini never spends a request searching for ids. Plants are filtered to the site's zone. */
+async function catalogDigest(zone?: number | null): Promise<string> {
+  const [{ PLANTS }, { MATERIALS }, { ITEMS }] = await Promise.all([import('../plants/catalog'), import('../materials/catalog'), import('../items/catalog')]);
+  const plants = PLANTS.filter((p) => !zone || (zone >= p.zones[0] && zone <= p.zones[1]));
+  const group = <T,>(list: T[], cat: (t: T) => string, line: (t: T) => string) => {
+    const m = new Map<string, string[]>();
+    for (const t of list) m.set(cat(t), [...(m.get(cat(t)) ?? []), line(t)]);
+    return [...m].map(([c, l]) => `[${c}] ${l.join('; ')}`).join('\n');
+  };
+  return [
+    `PLANTS${zone ? ` (hardy in zone ${zone})` : ''} — id=common name:`,
+    group(plants, (p) => p.category, (p) => `${p.id}=${p.common}`),
+    'MATERIALS — id=name:',
+    group(MATERIALS, (m) => m.category, (m) => `${m.id}=${m.name}`),
+    'ITEMS — id=name:',
+    group(ITEMS, (i) => i.category, (i) => `${i.id}=${i.name}`),
+  ].join('\n');
+}
+
+function imagePart(img?: { data: string; mimeType: string }): Part[] {
+  return img ? [{ type: 'inlineData', inlineData: { mimeType: img.mimeType, data: img.data } }] : [];
+}
+
+async function planImage(): Promise<Part[]> {
   try {
-    if (!DESIGN_TOOL_NAMES.includes(call.name)) throw new Error(`Unknown tool ${call.name}`);
-    const r = await runAgentTool(call.name, call.args ?? {});
-    onEvent?.({ kind: 'tool-result', name: call.name, ok: true, text: r.text });
-    return {
-      type: 'functionResponse',
-      functionResponse: {
-        id: call.id,
-        name: call.name,
-        response: { result: r.text },
-        ...(withImages && r.image ? { parts: [{ type: 'inlineData', inlineData: { mimeType: r.image.mimeType, data: r.image.data } }] } : {}),
-      },
-    };
-  } catch (e) {
-    const text = (e as Error).message;
-    onEvent?.({ kind: 'tool-result', name: call.name, ok: false, text });
-    return { type: 'functionResponse', functionResponse: { id: call.id, name: call.name, response: { error: text } } };
+    return imagePart((await runAgentTool('render_plan', { width: 1024, height: 1024 })).image);
+  } catch {
+    return [];
   }
 }
 
-/** Let Gemini edit the open design with the design tools until it stops calling them. Returns its summary. */
+/** Build or edit the open design with Gemini in a few batched requests. Returns its summary. */
 export async function runDesignAgent(run: AgentRun): Promise<string> {
   if (store.get().screen !== 'editor') throw new Error('Open a project first.');
-  const chat = designModel().startChat();
-  const maxTurns = run.maxTurns ?? 40;
-  let withImages = true;
-  let res = await chat.sendMessage(run.instructions);
-  for (let turn = 0; turn < maxTurns; turn++) {
+  const model = getGenerativeModel(service(), {
+    model: modelName(),
+    systemInstruction: DESIGN_RULES,
+    generationConfig: { responseMimeType: 'application/json', responseSchema: BATCH_SCHEMA as any },
+  });
+  const chat = model.startChat();
+  const reviews = run.maxTurns ?? 2;
+  const stop = () => {
     if (run.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
-    const said = res.response.text?.() ?? '';
-    const calls = res.response.functionCalls() ?? [];
-    if (said.trim() && calls.length) run.onEvent?.({ kind: 'text', text: said.trim() });
-    if (!calls.length) return said.trim() || 'Done.';
-    const replies: FunctionResponsePart[] = [];
-    for (const c of calls) {
-      if (run.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
-      replies.push(await runCall(c, run.onEvent, withImages));
+  };
+
+  run.onEvent?.({ kind: 'tool', name: 'get_design', args: {} });
+  const design = await runAgentTool('get_design', {});
+  run.onEvent?.({ kind: 'tool', name: 'render_plan', args: {} });
+  let msg: Part[] = [
+    {
+      type: 'text',
+      text: [
+        'Return the complete list of edits for this task in one reply, in build order (hardscape, structures, beds, plants, furniture, lighting). Use only ids from the catalog below. Prefer few, larger actions (one place_plants with many positions, not one per plant). New objects get ids you cannot know yet, so do not reference them; you will get a review step with the new ids. Set done=true only if nothing else is needed.',
+        `TASK:\n${run.instructions}`,
+        `CURRENT DESIGN:\n${design.text}`,
+        `TOOL REFERENCE (args_json must match these):\n${toolReference()}`,
+        await catalogDigest(store.get().project.site.zone),
+        'The site plan image with the aerial photo follows.',
+      ].join('\n\n'),
+    },
+    ...(await planImage()),
+  ];
+
+  let summary = '';
+  for (let round = 0; round <= reviews; round++) {
+    stop();
+    run.onEvent?.({ kind: 'text', text: round === 0 ? 'Planning the full build…' : `Reviewing the result (pass ${round})…` });
+    const res = await chat.sendMessage(msg);
+    const out = JSON.parse(res.response.text()) as { actions: { tool: string; args_json: string }[]; done: boolean; summary: string };
+    summary = out.summary || summary;
+    const errors: string[] = [];
+    for (const [i, a] of (out.actions ?? []).entries()) {
+      stop();
+      let args: unknown = {};
+      try {
+        args = JSON.parse(a.args_json || '{}');
+      } catch {
+        errors.push(`#${i + 1} ${a.tool}: args_json is not valid JSON`);
+        continue;
+      }
+      run.onEvent?.({ kind: 'tool', name: a.tool, args });
+      try {
+        if (!EDIT_TOOLS.includes(a.tool)) throw new Error(`${a.tool} is not allowed in a batch`);
+        await runAgentTool(a.tool, args);
+      } catch (e) {
+        const text = (e as Error).message;
+        errors.push(`#${i + 1} ${a.tool}: ${text}`);
+        run.onEvent?.({ kind: 'tool-result', name: a.tool, ok: false, text });
+      }
     }
-    try {
-      res = await chat.sendMessage(replies);
-    } catch (e) {
-      // Older models reject images inside function responses; continue without them.
-      if (!withImages || !replies.some((r) => r.functionResponse.parts)) throw e;
-      withImages = false;
-      res = await chat.sendMessage(replies.map((r) => ({ ...r, functionResponse: { ...r.functionResponse, parts: undefined } })));
-    }
+    if ((out.done && !errors.length) || round === reviews || !out.actions?.length) break;
+    run.onEvent?.({ kind: 'tool', name: 'get_quantities', args: {} });
+    const [now, qty] = [await runAgentTool('get_design', {}), await runAgentTool('get_quantities', {})];
+    msg = [
+      {
+        type: 'text',
+        text: [
+          `Ran ${out.actions.length} edits.${errors.length ? ` These failed:\n${errors.join('\n')}` : ' All succeeded.'}`,
+          `DESIGN NOW (with the new ids):\n${now.text}`,
+          `QUANTITIES AND COST:\n${qty.text}`,
+          'Check the plan image below for overlaps, misplacements, things off the lot or on the house, and the budget. Return only the corrective edits (update_object / delete_objects / additions), or done=true with an empty list and the final summary.',
+        ].join('\n\n'),
+      },
+      ...(await planImage()),
+    ];
   }
-  return 'Stopped after the step limit. Review the design and ask for any remaining changes.';
+  return summary || 'Done.';
 }
 
 /** Instructions for building one proposal option on a copy of the "before". */
