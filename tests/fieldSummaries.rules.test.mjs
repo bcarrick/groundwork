@@ -126,7 +126,11 @@ test('field validation: exact keys, types, schemaVersion 1, reviewedAt == reques
   for (const [i, data] of bad.entries()) {
     await assertFails(setDoc(fsDoc(alice, 'alice', 'p1', `bad-${i}`), data));
   }
-  assert.equal((await env.withSecurityRulesDisabled(async (ctx) => (await getDocs(fsCol(ctx.firestore(), 'alice', 'p1'))).size)), 0);
+  let count = -1;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    count = (await getDocs(fsCol(ctx.firestore(), 'alice', 'p1'))).size;
+  });
+  assert.equal(count, 0, 'no invalid summary was written');
 });
 
 test('non-members and unverified accounts are refused', async () => {
