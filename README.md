@@ -47,6 +47,14 @@ Firebase setup: Google sign-in enabled, `groundwork-apc.web.app` (and any other 
 
 Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
+## Field visits
+
+**Field visits** on Home lists the visits saved in Groundwork Field on a phone for the signed-in account, newest first, from Firestore `users/{uid}/fieldVisits/{visitId}` (version 1: `schemaVersion`, `title`, `revision`, `projectId`, `updatedAt`, `bytes`, `packageId`). Each row shows the CRM project the visit is linked to (or that it's unlinked, or linked to a project that isn't in your projects). **Import design** downloads the visit's ZIP from Storage at `users/{uid}/fieldVisits/{visitId}/{packageId}` and opens the `.gwnative` design inside it with the normal project-file parser. Imports are kept per visit revision: importing the same revision again opens the earlier import, and a newer revision becomes a new project, so edits are never overwritten. A visit linked to a CRM project becomes a new design for the same client; the linked project only gains one activity entry. Code: `src/cloud/fieldVisitModel.ts`, `src/cloud/fieldVisits.ts`, `src/app/fieldVisitImport.ts`, `src/ui/FieldVisits.tsx`.
+
+Firebase setup: Storage enabled, `storage.rules` deployed (`firebase deploy --only storage,firestore:rules`), and CORS on the bucket allowing GET from the app's hosts (the browser downloads packages directly), for example with `gsutil cors set cors.json gs://<bucket>`.
+
+Tests: `npm test` (unit tests, including importing a fictional ZIP and the inbox's states) and `npm run test:rules` (Firestore and Storage rules in the emulators; needs Java).
+
 ## Working in the editor
 
 With nothing selected, the right-hand inspector shows Project Settings in four tabs: **Site** (lot size, site data imports, terrain), **Scene** (time of day, lighting, sky and season), **Analysis** (setbacks, sun hours, drainage) and **Details** (client, pipeline, object list). Only the most-used section of each tab starts open; the others collapse to a one-line summary and remember whether you opened them.

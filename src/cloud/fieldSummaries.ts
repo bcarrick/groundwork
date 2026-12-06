@@ -33,7 +33,7 @@ export function sortSummaries(items: FieldSummary[]): FieldSummary[] {
   return [...items].sort((a, b) => (b.reviewedAt ?? -Infinity) - (a.reviewedAt ?? -Infinity));
 }
 
-function useOnline() {
+export function useOnline() {
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
     const up = () => setOnline(true);

@@ -20,6 +20,7 @@ import {
   Image as ImageIcon,
   Users,
   Kanban,
+  Smartphone,
 } from 'lucide-react';
 import { store } from '../app/store';
 import {
@@ -50,6 +51,8 @@ import { AssistantsButton } from '../agent/AssistantsMenu';
 import { AccountChip } from './AccountChip';
 import { useMobileLayout } from './device';
 import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
+import { FieldVisitsInbox, newVisitCount } from './FieldVisits';
+import { useFieldVisits } from '../cloud/fieldVisits';
 
 function fmtBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -159,7 +162,9 @@ export function Home() {
   const dragDepth = useRef(0);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
-  const [activeNav, setActiveNav] = useState<'recents' | 'clients' | string>('recents');
+  const [activeNav, setActiveNav] = useState<'recents' | 'clients' | 'field-visits' | string>('recents');
+  const fieldVisits = useFieldVisits();
+  const newVisits = newVisitCount(fieldVisits.state, recents);
   const [dirPath, setDirPath] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [entries, setEntries] = useState<DirEntryInfo[]>([]);
@@ -285,6 +290,7 @@ export function Home() {
   );
 
   const activeFolderMeta = quickFolders.find((f) => f.id === activeNav);
+  const navTitle = activeNav === 'clients' ? 'Clients' : activeNav === 'field-visits' ? 'Field visits' : 'Projects';
 
   return (
     <div
@@ -356,6 +362,20 @@ export function Home() {
           {clients.length > 0 && <span className="nav-count">{clients.length}</span>}
         </button>
 
+        <button
+          className={cx('home-nav-item', activeNav === 'field-visits' && 'active')}
+          onClick={() => {
+            setActiveNav('field-visits');
+            setDirPath(null);
+            setSelectedPath(null);
+            setQuery('');
+          }}
+        >
+          <Smartphone size={15} />
+          <span className="grow" style={{ textAlign: 'left' }}>Field visits</span>
+          {newVisits > 0 && <span className="nav-count" title={`${newVisits} not imported yet`}>{newVisits}</span>}
+        </button>
+
         {quickFolders.length > 0 && (
           <>
             <div className="home-side-group">Locations</div>
@@ -413,15 +433,17 @@ export function Home() {
               </IconButton>
             </>
           )}
-          <div className="home-crumb" title={dirPath ?? (activeNav === 'clients' ? 'Clients' : 'Projects')}>
+          <div className="home-crumb" title={dirPath ?? navTitle}>
             {activeNav === 'recents' ? (
               <Kanban size={14} color="#a6cbb0" />
             ) : activeNav === 'clients' ? (
               <Users size={14} color="#a6cbb0" />
+            ) : activeNav === 'field-visits' ? (
+              <Smartphone size={14} color="#a6cbb0" />
             ) : (
               <FolderOpen size={14} color="#a6cbb0" />
             )}
-            <span>{dirPath ? baseName(dirPath) : activeNav === 'clients' ? 'Clients' : 'Projects'}</span>
+            <span>{dirPath ? baseName(dirPath) : navTitle}</span>
           </div>
           {dirPath && (
             <>
@@ -437,7 +459,7 @@ export function Home() {
           <div className="home-search">
             <Search size={14} color="#6e7785" />
             <input
-              placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : 'Search projects, clients, addresses…'}
+              placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : activeNav === 'field-visits' ? 'Search visits…' : 'Search projects, clients, addresses…'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -508,6 +530,15 @@ export function Home() {
                 onRefresh={refreshAll}
               />
             </>
+          ) : activeNav === 'field-visits' ? (
+            <FieldVisitsInbox
+              uid={fieldVisits.uid}
+              state={fieldVisits.state}
+              projects={recents}
+              query={query}
+              onOpenProject={(id) => void openRecent(id)}
+              onRefresh={refreshAll}
+            />
           ) : activeNav === 'clients' ? (
             <ClientDirectory
               clients={clients}

@@ -1,0 +1,22 @@
+[
+  {
+    "origin": [
+      "https://groundwork-apc.web.app",
+      "https://groundwork-apc.firebaseapp.com",
+      "http://localhost:5173",
+      "http://localhost:5178"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Length",
+      "Content-Disposition",
+      "Range",
+      "Authorization",
+      "X-Firebase-Storage-Version",
+      "X-Firebase-GMPID",
+      "X-Firebase-AppCheck"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

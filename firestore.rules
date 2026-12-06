@@ -9,6 +9,7 @@ rules_version = '2';
 //
 // Each person's projects and clients live under users/{uid}, readable and writable only by that person.
 // Field summaries (users/{uid}/projects/{id}/fieldSummaries) are create-only and validated; see below.
+// Field visits (users/{uid}/fieldVisits) are validated on write; their packages are in Storage (storage.rules).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -53,6 +54,31 @@ service cloud.firestore {
 
       match /clients/{clientId} {
         allow read, write: if isMe(userId);
+      }
+
+      // Field visits saved by Groundwork Field (iOS/Android); the web app lists them in its Field visits inbox and
+      // imports their designs. Only the owning account may read or write them. The visit's package (a ZIP with the
+      // design) is in Storage at users/{uid}/fieldVisits/{visitId}/{packageId}; see storage.rules.
+      // Version 1: { schemaVersion: 1, title, revision, projectId ('' if unlinked), updatedAt, bytes, packageId }.
+      function validFieldVisit(d) {
+        return d.keys().hasOnly(['schemaVersion', 'title', 'revision', 'projectId', 'updatedAt', 'bytes', 'packageId'])
+          && d.keys().hasAll(['schemaVersion', 'title', 'revision', 'projectId', 'updatedAt', 'bytes', 'packageId'])
+          && d.schemaVersion is int && d.schemaVersion == 1
+          && d.title is string && d.title.size() <= 500
+          && d.revision is int && d.revision >= 1
+          && d.projectId is string && (d.projectId == '' || d.projectId.matches('^[A-Za-z0-9._-]{1,200}$'))
+          && d.updatedAt is timestamp && d.updatedAt == request.time
+          && d.bytes is int && d.bytes >= 0
+          && d.packageId is string && d.packageId.matches('^[A-Za-z0-9._-]{1,200}$')
+          && d.packageId != '.' && d.packageId != '..';
+      }
+      match /fieldVisits/{visitId} {
+        allow read: if isMe(userId);
+        allow create: if isMe(userId) && visitId.matches('^[A-Za-z0-9._-]{1,200}$') && validFieldVisit(request.resource.data);
+        // A visit's revision never goes backwards, so an older save arriving late can't replace a newer one.
+        allow update: if isMe(userId) && validFieldVisit(request.resource.data)
+          && request.resource.data.revision >= resource.data.revision;
+        allow delete: if isMe(userId);
       }
 
       match /projects/{projectId} {
