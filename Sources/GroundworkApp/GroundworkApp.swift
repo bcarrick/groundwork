@@ -38,5 +38,9 @@ struct GroundworkApp: App {
             PropertyCaptureView()
         }
         .defaultSize(width: 760, height: 780)
+
+        Settings {
+            GroundworkSettingsView()
+        }
     }
 }

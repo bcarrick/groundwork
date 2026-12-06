@@ -457,7 +457,7 @@ struct LibraryView: View {
     }
 }
 
-private struct LibraryTileStyle: ButtonStyle {
+struct LibraryTileStyle: ButtonStyle {
     var selected: Bool
     var outlined = false
 

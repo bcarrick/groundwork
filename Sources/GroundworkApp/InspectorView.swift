@@ -11,7 +11,7 @@ struct InspectorView: View {
     let edit: (String, (inout Project) -> Void) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page: ProjectInspectorPage = .site
+    @AppStorage("groundwork.inspectorTab") private var page: ProjectInspectorPage = .site
 
     private var selection: DesignObject? {
         model.selection.flatMap { project.object(id: $0) }
@@ -120,7 +120,8 @@ struct InspectorView: View {
 
 private enum ProjectInspectorPage: String, CaseIterable, Identifiable {
     case site = "Site"
-    case environment = "Environment"
+    case scene = "Scene"
+    case analysis = "Analysis"
     case details = "Details"
 
     var id: Self { self }
@@ -157,6 +158,8 @@ private struct ProjectInspector: View {
     @State private var showDecalImport = false
     @State private var showDesignLibrary = false
     @State private var showSurveyedProperty = false
+    @State private var showBearings = false
+    @Environment(\.openWindow) private var openWindow
 
     /// Slope angle (degrees, the direction the ground rises along) to the downhill compass side.
     static func downhill(_ angle: Double) -> String {
@@ -180,40 +183,34 @@ private struct ProjectInspector: View {
     var body: some View {
         switch page {
         case .site:
-            site
-            plantingZone
-            source
-            background
+            lot
+            importData
             terrain
-        case .environment:
-            EnvironmentSection(env: project.env, edit: edit)
+        case .scene:
+            EnvironmentSection(env: project.env, lat: project.site.lat, edit: edit)
+        case .analysis:
+            AnalysisSections(project: project, model: model, edit: edit)
         case .details:
-            details
+            ProjectCRMDetailsSection(project: project, edit: edit)
         }
     }
 
-    private var details: some View {
-        ProjectCRMDetailsSection(project: project, edit: edit)
+    private var lotSummary: String {
+        "\(LengthFormat.format(project.site.width, units: project.units)) × \(LengthFormat.format(project.site.depth, units: project.units))"
     }
 
-    private var site: some View {
-        Section("Dimensions") {
-            Picker("Units", selection: Binding(get: { project.units }, set: { v in edit("Change Units") { $0.units = v } })) {
-                Text("Feet & inches").tag(Units.imperial)
-                Text("Meters").tag(Units.metric)
-            }
+    private var lot: some View {
+        InspectorSection("Lot", id: "site-lot", open: true, summary: lotSummary) {
             LengthField(label: "Width", value: project.site.width, units: project.units) { v in
                 edit("Change Site Width") { p in let c = p.site.x + p.site.width / 2; p.site.width = max(3, v); p.site.x = c - p.site.width / 2 }
             }
             LengthField(label: "Depth", value: project.site.depth, units: project.units) { v in
                 edit("Change Site Depth") { p in let c = p.site.y + p.site.depth / 2; p.site.depth = max(3, v); p.site.y = c - p.site.depth / 2 }
             }
-        }
-    }
-
-    private var plantingZone: some View {
-        Section("Plant Selection") {
-            Picker("Hardiness zone", selection: Binding(get: { project.site.zone.map { Int($0) } ?? 0 }, set: { zone in
+            ReleaseSlider(title: "North", format: { "\(Int($0.rounded()))°" }, value: project.site.north, range: -180...180, step: 1) { v in
+                edit("Change North") { $0.site.north = v }
+            }
+            Picker("USDA zone", selection: Binding(get: { project.site.zone.map { Int($0) } ?? 0 }, set: { zone in
                 edit("Change Hardiness Zone") { $0.site.zone = zone == 0 ? nil : Double(zone) }
             })) {
                 Text("Unspecified").tag(0)
@@ -222,42 +219,61 @@ private struct ProjectInspector: View {
             Toggle("Filter plants to this zone", isOn: Binding(get: { project.plantZoneFilter }, set: { filter in
                 edit("Filter Plants by Zone") { $0.plantZoneFilter = filter }
             })).disabled(project.site.zone == nil)
+            MoreFold("Units & plan style", id: "site-lot.more") {
+                Picker("Units", selection: Binding(get: { project.units }, set: { v in edit("Change Units") { $0.units = v } })) {
+                    Text("Feet & inches").tag(Units.imperial)
+                    Text("Meters").tag(Units.metric)
+                }
+                Picker("Plan style", selection: Binding(get: { project.planAppearance ?? .color }, set: { style in
+                    edit("Change Plan Appearance") { $0.planAppearance = style == .color ? nil : style }
+                })) {
+                    ForEach(PlanAppearance.allCases) { style in Text(style.label).tag(style) }
+                }
+            }
         }
     }
 
-    private var source: some View {
-        Section("Site Source") {
-            Button { showLoadLot = true } label: {
-                Label("Load Lot from Address…", systemImage: "map")
+    private var importData: some View {
+        InspectorSection("Bring in site data", id: "site-import", open: true, summary: project.background == nil ? nil : "Overlay loaded") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ImportTile(title: "Load lot", symbol: "map", help: "Aerial photo, terrain and building outlines for an address") { showLoadLot = true }
+                ImportTile(title: "Capture", symbol: "camera.viewfinder", help: "Full Property Capture: aerials, Street View, house outline and terrain, as a new design") {
+                    openWindow(id: PropertyCaptureView.windowID)
+                }
+                ImportTile(title: "Plot plan", symbol: "photo.on.rectangle", help: "Trace over a scanned plot plan or survey image") { showPlotPlan = true }
+                ImportTile(title: "DXF", symbol: "doc.badge.plus", help: "Import a CAD drawing (.dxf)") { showDXF = true }
+                ImportTile(title: "Survey CSV", symbol: "mountain.2", help: "Survey elevations from a CSV or TSV file (x, y, elevation)") { showSurvey = true }
+                ImportTile(title: "Bearings", symbol: "safari", help: "Draw the property line from bearings and distances") { showBearings = true }
             }
+            .padding(.vertical, 2)
             .sheet(isPresented: $showLoadLot) { LoadLotView(project: project, edit: edit) }
-            Button { showPlotPlan = true } label: {
-                Label("Import Plot Plan…", systemImage: "photo.on.rectangle")
-            }
             .sheet(isPresented: $showPlotPlan) { PlotPlanSheet(project: project, model: model, edit: edit) }
-            Button { showDXF = true } label: {
-                Label("Import CAD Drawing…", systemImage: "doc.badge.plus")
-            }
             .sheet(isPresented: $showDXF) { DXFImportSheet(project: project, edit: edit) }
-            Button { showSurvey = true } label: { Label("Import Survey Elevations…", systemImage: "mountain.2") }
             .sheet(isPresented: $showSurvey) { SurveyImportSheet(project: project, edit: edit) }
-            Button { showModelImport = true } label: { Label("Import 3D Model…", systemImage: "cube") }
-            .sheet(isPresented: $showModelImport) { ModelImportSheet(project: project, model: model, edit: edit) }
-            Button { showMaterialImport = true } label: { Label("Import Surface Material…", systemImage: "square.3.layers.3d") }
-            .sheet(isPresented: $showMaterialImport) { MaterialImportSheet(units: project.units, edit: edit) }
-            Button { showDecalImport = true } label: { Label("Import Surface Decal…", systemImage: "square.dashed") }
-            .sheet(isPresented: $showDecalImport) { DecalImportSheet(project: project, model: model, edit: edit) }
-            Button { showDesignLibrary = true } label: { Label("Design Library…", systemImage: "books.vertical") }
-            .sheet(isPresented: $showDesignLibrary) { DesignLibrarySheet(project: project, model: model, edit: edit) }
-            Button { showSurveyedProperty = true } label: { Label("Surveyed Property Detail…", systemImage: "camera.viewfinder") }
-            .sheet(isPresented: $showSurveyedProperty) { SurveyedPropertySheet(project: project, model: model, edit: edit) }
+            .sheet(isPresented: $showBearings) { BearingsSheet(project: project, edit: edit) }
+            background
+            MoreFold("Models, materials & libraries", id: "site-import.more") {
+                Group {
+                    Button { showModelImport = true } label: { Label("Import 3D Model…", systemImage: "cube") }
+                    .sheet(isPresented: $showModelImport) { ModelImportSheet(project: project, model: model, edit: edit) }
+                    Button { showMaterialImport = true } label: { Label("Import Surface Material…", systemImage: "square.3.layers.3d") }
+                    .sheet(isPresented: $showMaterialImport) { MaterialImportSheet(units: project.units, edit: edit) }
+                    Button { showDecalImport = true } label: { Label("Import Surface Decal…", systemImage: "square.dashed") }
+                    .sheet(isPresented: $showDecalImport) { DecalImportSheet(project: project, model: model, edit: edit) }
+                    Button { showDesignLibrary = true } label: { Label("Design Library…", systemImage: "books.vertical") }
+                    .sheet(isPresented: $showDesignLibrary) { DesignLibrarySheet(project: project, model: model, edit: edit) }
+                    Button { showSurveyedProperty = true } label: { Label("Surveyed Property Detail…", systemImage: "camera.viewfinder") }
+                    .sheet(isPresented: $showSurveyedProperty) { SurveyedPropertySheet(project: project, model: model, edit: edit) }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.primary)
+            }
         }
-        .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var background: some View {
         if let bg = project.background {
-            Section("Background Image") {
+            Group {
                 if let src = bg.source { LabeledContent("Source", value: src) }
                 Toggle("Show in plan", isOn: Binding(get: { bg.visible }, set: { v in edit("Show Background") { $0.background?.visible = v } }))
                 Toggle("Drape on 3D terrain", isOn: Binding(get: { bg.show3d }, set: { v in edit("Background in 3D") { $0.background?.show3d = v } }))
@@ -274,7 +290,7 @@ private struct ProjectInspector: View {
     }
 
     private var terrain: some View {
-        Section("Terrain") {
+        InspectorSection("Terrain", id: "site-terrain", open: false, summary: project.terrain.slope.enabled ? "Sloped" : "Flat") {
             MaterialMenu(label: "Ground", ref: project.terrain.material) { r in edit("Change Ground") { $0.terrain.material = r } }
             let slope = project.terrain.slope
             Toggle("Overall slope", isOn: Binding(get: { slope.enabled }, set: { on in
@@ -296,19 +312,22 @@ private struct ProjectInspector: View {
                     edit("Change Slope") { p in ProjectInspector.setSlope(&p, downhill: ProjectInspector.downhill(p.terrain.slope.angle), drop: v) }
                 }
             }
-            HStack {
-                Button("Clear Sculpting") { edit("Clear Sculpting") { $0.terrain.sculpt = nil } }
-                    .disabled(project.terrain.sculpt == nil)
-                Button("Clear Paint") { edit("Clear Paint") { $0.terrain.paint = [] } }
-                    .disabled(project.terrain.paint.isEmpty)
+            MoreFold(id: "site-terrain.more") {
+                HStack {
+                    Button("Clear Sculpting") { edit("Clear Sculpting") { $0.terrain.sculpt = nil } }
+                        .disabled(project.terrain.sculpt == nil)
+                    Button("Clear Paint") { edit("Clear Paint") { $0.terrain.paint = [] } }
+                        .disabled(project.terrain.paint.isEmpty)
+                }
             }
         }
     }
 }
 
-/// Time of day, sun, season, surroundings, lights, fire and fog.
+/// The Scene tab: sun and time, lighting, and sky and season.
 private struct EnvironmentSection: View {
     let env: ProjectEnvironment
+    let lat: Double?
     let edit: (String, (inout Project) -> Void) -> Void
     @State private var skyError: String?
 
@@ -319,77 +338,111 @@ private struct EnvironmentSection: View {
         return f
     }()
 
+    private var lightsValue: String { env.lightsAuto ? "auto" : env.lightsOn ? "on" : "off" }
+
+    private var skyLabel: String {
+        switch env.sky {
+        case "scattered": "Scattered"
+        case "overcast": "Overcast"
+        case "custom": env.importedSky?.name ?? "Custom"
+        default: "Clear"
+        }
+    }
+
+    /// Day / Dusk / Night presets for the time of day.
+    private var dayPart: String {
+        switch env.time {
+        case 6.5..<17.5: "day"
+        case 17.5..<20.5: "dusk"
+        default: "night"
+        }
+    }
+
     var body: some View {
-        Section("Sun & Season") {
-            ReleaseSlider(title: "Time of day", format: Self.clock, value: env.time, range: 0...24, step: 0.25) { v in
+        InspectorSection("Sun & Time", id: "env-sun", open: true, summary: Self.clock(env.time)) {
+            Picker("Light", selection: Binding(get: { dayPart }, set: { part in
+                edit("Change Time of Day") { $0.env.time = ["day": 13, "dusk": 19, "night": 21.5][part] ?? 13 }
+            })) {
+                Text("Day").tag("day")
+                Text("Dusk").tag("dusk")
+                Text("Night").tag("night")
+            }
+            .pickerStyle(.segmented)
+            ReleaseSlider(title: "Time", format: Self.clock, value: env.time, range: 0...24, step: 0.25) { v in
                 edit("Change Time of Day") { $0.env.time = v }
             }
-            Toggle("Real sun position", isOn: Binding(get: { env.realSun }, set: { v in edit("Real Sun") { $0.env.realSun = v } }))
+            Toggle("True sun", isOn: Binding(get: { env.realSun }, set: { v in edit("Real Sun") { $0.env.realSun = v } }))
                 .help("Place the sun for the site's latitude and the date below instead of a typical summer day")
             if env.realSun {
                 DatePicker("Date", selection: Binding(get: { Self.dateFormat.date(from: env.date) ?? Date() },
                                                       set: { d in edit("Change Date") { $0.env.date = Self.dateFormat.string(from: d) } }),
                            displayedComponents: .date)
-            }
-            Picker("Season", selection: Binding(get: { env.season }, set: { v in edit("Change Season") { $0.env.season = v } })) {
-                ForEach(["spring", "summer", "fall", "winter"], id: \.self) { Text($0.capitalized).tag($0) }
-            }
-            ReleaseSlider(title: "Plant growth preview", format: { years in
-                if years < 0.01 { return "As placed" }
-                if years < 1 { return "\(Int((years * 12).rounded())) months" }
-                return "\(years.formatted(.number.precision(.fractionLength(0...2)))) yr"
-            }, value: env.plantGrowthYears ?? 0, range: 0...25, step: 0.25) { years in
-                edit("Change Plant Growth Preview") { $0.env.plantGrowthYears = years == 0 ? nil : years }
-            }
-        }
-        Section("Atmosphere") {
-            Picker("Sky", selection: Binding(get: { env.sky }, set: { sky in edit("Change Sky") { $0.env.sky = sky } })) {
-                Text("Clear").tag("clear")
-                Text("Scattered Clouds").tag("scattered")
-                Text("Overcast").tag("overcast")
-                if let sky = env.importedSky { Text(sky.name).tag("custom") }
-            }
-            Button("Import Panoramic Sky…", action: importSky)
-            if let skyError { Text(skyError).foregroundStyle(.red) }
-            Toggle("Vary ground textures", isOn: Binding(get: { env.groundVariation == true }, set: { enabled in
-                edit("Change Ground Texture Variation") { $0.env.groundVariation = enabled ? true : nil }
-            }))
-            if env.season == "winter" {
-                ReleaseSlider(title: "Falling snow", format: { "\(Int(($0 * 100).rounded()))%" },
-                              value: env.fallingSnow ?? 0, range: 0...1, step: 0.05) { amount in
-                    edit("Change Falling Snow") { $0.env.fallingSnow = amount == 0 ? nil : amount }
-                }
-                ReleaseSlider(title: "Snow cover", format: { "\(Int(($0 * 100).rounded()))%" },
-                              value: env.snowCover ?? 0, range: 0...1, step: 0.1) { cover in
-                    edit("Change Snow Cover") { $0.env.snowCover = cover == 0 ? nil : cover }
+                ReleaseSlider(title: "Latitude", format: { String(format: "%.1f°", $0) }, value: lat ?? 40, range: -66...66, step: 0.1) { v in
+                    edit("Change Latitude") { $0.site.lat = v }
                 }
             }
-            Picker("Animated wildlife", selection: Binding(get: { env.wildlife ?? "none" }, set: { value in
-                edit("Change Wildlife") { $0.env.wildlife = value == "none" ? nil : value }
-            })) {
-                Text("None").tag("none")
-                Text("Birds").tag("birds")
-                Text("Butterflies").tag("butterflies")
-                Text("Mixed").tag("mixed")
-            }
-            Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
-                ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
-            }
-            ReleaseSlider(title: "Fog", format: { $0 < 0.005 ? "None" : "\(Int(($0 * 100).rounded()))%" }, value: env.fog, range: 0...1, step: 0.05) { v in
-                edit("Change Fog") { $0.env.fog = v }
-            }
-            Text("Visible in the live 3D view.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
-        Section("Lighting") {
-            Picker("Landscape lights", selection: Binding(get: { env.lightsAuto ? "auto" : env.lightsOn ? "on" : "off" },
+        InspectorSection("Lighting", id: "env-lights", open: false,
+                         summary: ["auto": "Auto after sunset", "on": "On", "off": "Off"][lightsValue]) {
+            Picker("Landscape lights", selection: Binding(get: { lightsValue },
                                                           set: { v in edit("Landscape Lights") { $0.env.lightsAuto = v == "auto"; $0.env.lightsOn = v == "on" } })) {
                 Text("Auto (on after dusk)").tag("auto")
                 Text("On").tag("on")
                 Text("Off").tag("off")
             }
             Toggle("Fire features lit", isOn: Binding(get: { env.fireOn }, set: { v in edit("Fire Features") { $0.env.fireOn = v } }))
+        }
+        InspectorSection("Sky & Season", id: "env-sky", open: false, summary: "\(skyLabel) · \(env.season.capitalized)") {
+            Picker("Sky", selection: Binding(get: { env.sky }, set: { sky in edit("Change Sky") { $0.env.sky = sky } })) {
+                Text("Clear").tag("clear")
+                Text("Scattered Clouds").tag("scattered")
+                Text("Overcast").tag("overcast")
+                if let sky = env.importedSky { Text(sky.name).tag("custom") }
+            }
+            Picker("Surroundings", selection: Binding(get: { env.surroundings }, set: { v in edit("Change Surroundings") { $0.env.surroundings = v } })) {
+                ForEach(["suburban", "forest", "meadow", "mountains", "desert", "ocean", "none"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            Picker("Season", selection: Binding(get: { env.season }, set: { v in edit("Change Season") { $0.env.season = v } })) {
+                ForEach(["spring", "summer", "fall", "winter"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            ReleaseSlider(title: "Plant growth", format: { years in
+                if years < 0.01 { return "As placed" }
+                if years < 1 { return "\(Int((years * 12).rounded())) months" }
+                return "\(years.formatted(.number.precision(.fractionLength(0...2)))) yr"
+            }, value: env.plantGrowthYears ?? 0, range: 0...25, step: 0.25) { years in
+                edit("Change Plant Growth Preview") { $0.env.plantGrowthYears = years == 0 ? nil : years }
+            }
+            MoreFold("Atmosphere & effects", id: "env-sky.more") {
+                ReleaseSlider(title: "Haze", format: { $0 < 0.005 ? "None" : "\(Int(($0 * 100).rounded()))%" }, value: env.fog, range: 0...1, step: 0.05) { v in
+                    edit("Change Fog") { $0.env.fog = v }
+                }
+                ReleaseSlider(title: "Exposure", format: { String(format: "%.2f", $0) }, value: env.exposure, range: 0.5...1.6, step: 0.02) { v in
+                    edit("Change Exposure") { $0.env.exposure = v }
+                }
+                if env.season == "winter" {
+                    ReleaseSlider(title: "Snow cover", format: { "\(Int(($0 * 100).rounded()))%" },
+                                  value: env.snowCover ?? 0, range: 0...1, step: 0.1) { cover in
+                        edit("Change Snow Cover") { $0.env.snowCover = cover == 0 ? nil : cover }
+                    }
+                    ReleaseSlider(title: "Falling snow", format: { "\(Int(($0 * 100).rounded()))%" },
+                                  value: env.fallingSnow ?? 0, range: 0...1, step: 0.05) { amount in
+                        edit("Change Falling Snow") { $0.env.fallingSnow = amount == 0 ? nil : amount }
+                    }
+                }
+                Toggle("Ground detail", isOn: Binding(get: { env.groundVariation == true }, set: { enabled in
+                    edit("Change Ground Texture Variation") { $0.env.groundVariation = enabled ? true : nil }
+                }))
+                Picker("Animated wildlife", selection: Binding(get: { env.wildlife ?? "none" }, set: { value in
+                    edit("Change Wildlife") { $0.env.wildlife = value == "none" ? nil : value }
+                })) {
+                    Text("None").tag("none")
+                    Text("Birds").tag("birds")
+                    Text("Butterflies").tag("butterflies")
+                    Text("Mixed").tag("mixed")
+                }
+                Button("Import 360° Sky…", action: importSky)
+                if let skyError { Text(skyError).foregroundStyle(.red) }
+            }
         }
     }
 

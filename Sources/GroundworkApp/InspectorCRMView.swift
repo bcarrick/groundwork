@@ -38,8 +38,9 @@ struct ProjectCRMDetailsSection: View {
     }
 
     var body: some View {
-        pipelineSection
         clientAndProjectSection
+        pipelineSection
+        clientLinkSection
         followUpSection
         revisionsSection
         activityLogSection
@@ -48,7 +49,7 @@ struct ProjectCRMDetailsSection: View {
     // MARK: - 1. Pipeline & Proposal Quick Actions
 
     private var pipelineSection: some View {
-        Section("Pipeline & Proposal") {
+        InspectorSection("Pipeline & Proposal", id: "crm-pipeline", open: false, summary: crm.stage.label) {
             Picker("Stage", selection: Binding(
                 get: { crm.stage },
                 set: { newStage in
@@ -123,8 +124,8 @@ struct ProjectCRMDetailsSection: View {
 
     // MARK: - 2. Client Directory Link & Project Info
 
-    private var clientAndProjectSection: some View {
-        Section("Client & Project") {
+    private var clientLinkSection: some View {
+        InspectorSection("Client Directory Link", id: "crm-client-link", open: false, summary: linkedClient?.name ?? "Not linked") {
             Picker("Client Record", selection: Binding<String>(
                 get: { crm.clientID ?? "" },
                 set: { newID in
@@ -164,6 +165,12 @@ struct ProjectCRMDetailsSection: View {
                 .controlSize(.small)
             }
 
+        }
+    }
+
+    private var clientAndProjectSection: some View {
+        InspectorSection("Client & Project", id: "details-client", open: true,
+                         summary: project.info.client.isEmpty ? nil : project.info.client) {
             CommitTextField(label: "Project", value: project.name) { v in edit("Rename Project") { $0.name = v } }
             CommitTextField(label: "Client", value: project.info.client) { v in edit("Change Client") { $0.info.client = v } }
             CommitTextField(label: "Phone", value: project.info.clientPhone) { v in edit("Change Client Phone") { $0.info.clientPhone = v } }
@@ -178,7 +185,8 @@ struct ProjectCRMDetailsSection: View {
 
     private var followUpSection: some View {
         let status = crm.followUpStatus()
-        return Section {
+        return InspectorSection("Follow-Up Reminder", id: "crm-followup", open: false,
+                                summary: crm.nextFollowUpDate.flatMap { CRMDate.parseISO($0) }?.formatted(date: .abbreviated, time: .omitted)) {
             Toggle(isOn: Binding(
                 get: { crm.nextFollowUpDate != nil },
                 set: { enabled in
@@ -265,8 +273,6 @@ struct ProjectCRMDetailsSection: View {
                     .controlSize(.small)
                 }
             }
-        } header: {
-            Text("Follow-Up Reminder")
         }
     }
 
@@ -275,7 +281,8 @@ struct ProjectCRMDetailsSection: View {
     private var revisionsSection: some View {
         let items = crm.revisions
         let openCount = crm.openRevisionCount
-        return Section {
+        return InspectorSection("Revisions & Change Orders", id: "crm-revisions", open: false,
+                                summary: items.isEmpty ? nil : openCount == 0 ? "All done" : "\(openCount) open") {
             if items.isEmpty {
                 Text("Track requested changes before presenting round 2 (e.g. \"Swap maple for river birch\").")
                     .font(.caption)
@@ -336,16 +343,6 @@ struct ProjectCRMDetailsSection: View {
                 }
             }
             .padding(.top, 2)
-        } header: {
-            HStack {
-                Text("Revisions & Change Orders")
-                Spacer()
-                if !items.isEmpty {
-                    Text(openCount == 0 ? "All done" : "\(openCount) open")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(openCount == 0 ? GroundworkStyle.accent : .orange)
-                }
-            }
         }
     }
 
@@ -353,7 +350,8 @@ struct ProjectCRMDetailsSection: View {
 
     private var activityLogSection: some View {
         let activities = crm.activities
-        return Section("Activity Log") {
+        return InspectorSection("Activity Log", id: "crm-activity", open: false,
+                                summary: activities.isEmpty ? nil : "\(activities.count) entr\(activities.count == 1 ? "y" : "ies")") {
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     Picker("Type", selection: $newActivityKind) {

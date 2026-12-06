@@ -220,6 +220,7 @@ struct EditorView: View {
                 .overlay(alignment: .bottomTrailing) { northArrow }
                 .overlay(alignment: .bottomLeading) { PlanAnalysisLegendOverlay(model: model) }
                 .overlay(alignment: .topLeading) { overlapLayerPill }
+                .overlay(alignment: .top) { TipCoach(model: model) }
         }
     }
 

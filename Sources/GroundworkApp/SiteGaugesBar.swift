@@ -231,7 +231,8 @@ private struct BudgetGaugePopover: View {
 
 // MARK: - Impervious & Setback Compliance Popover
 
-private struct CompliancePopover: View {
+struct CompliancePopover: View {
+    var embedded = false
     let report: SiteComplianceReport
     let project: Project
     let model: EditorModel
@@ -244,7 +245,8 @@ private struct CompliancePopover: View {
     @State private var sideFt: Double
     @State private var frontEdge: SetbackEdge
 
-    init(report: SiteComplianceReport, project: Project, model: EditorModel, edit: @escaping (String, (inout Project) -> Void) -> Void) {
+    init(report: SiteComplianceReport, project: Project, model: EditorModel, embedded: Bool = false, edit: @escaping (String, (inout Project) -> Void) -> Void) {
+        self.embedded = embedded
         self.report = report
         self.project = project
         self.model = model
@@ -265,8 +267,10 @@ private struct CompliancePopover: View {
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Impervious & Setback Check", systemImage: "checkmark.shield")
-                    .font(.headline)
+                if !embedded {
+                    Label("Impervious & Setback Check", systemImage: "checkmark.shield")
+                        .font(.headline)
+                }
                 Spacer()
                 Toggle("Show on 2D Plan", isOn: Bindable(model).showSetbacksOverlay)
                     .toggleStyle(.switch)
@@ -305,6 +309,7 @@ private struct CompliancePopover: View {
                     Text("Max %").font(.caption)
                     TextField("45", value: $maxImp, format: .number)
                         .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
                         .frame(width: 52)
                         .onSubmit(saveSettings)
                     Toggle("Count Wood Decks", isOn: $countDecks)
@@ -331,7 +336,13 @@ private struct CompliancePopover: View {
                     setbackField("Front", value: $frontFt)
                     setbackField("Rear", value: $rearFt)
                     setbackField("Sides", value: $sideFt)
-                    Button("Apply") { saveSettings() }
+                    if !embedded {
+                        Button("Apply") { saveSettings() }
+                            .controlSize(.small)
+                    }
+                }
+                if embedded {
+                    Button("Apply Setbacks") { saveSettings() }
                         .controlSize(.small)
                 }
             }
@@ -372,8 +383,8 @@ private struct CompliancePopover: View {
                 }
             }
         }
-        .padding(16)
-        .frame(width: 390)
+        .padding(embedded ? 0 : 16)
+        .frame(width: embedded ? nil : 390)
     }
 
     private func setbackField(_ label: String, value: Binding<Double>) -> some View {
@@ -381,6 +392,7 @@ private struct CompliancePopover: View {
             Text(label).font(.caption2).foregroundStyle(.secondary)
             TextField(label, value: value, format: .number)
                 .textFieldStyle(.roundedBorder)
+                .labelsHidden()
                 .frame(width: 66)
                 .onSubmit(saveSettings)
         }
