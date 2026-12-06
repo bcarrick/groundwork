@@ -75,6 +75,15 @@ function isRateLimit(e: unknown): boolean {
   return /\b429\b|RESOURCE_EXHAUSTED|quota|exhausted/i.test(errText(e));
 }
 
+/**
+ * The Gemini account itself can't pay (prepaid credits used up, billing off or past due). It applies to every
+ * model in the project, so there's no point retrying or falling back: stop and say so.
+ */
+const BILLING_RE = /prepayment credits|credits are depleted|BILLING_DISABLED|billing (?:is )?(?:not enabled|disabled|account)|insufficient (?:funds|credit|balance)|payment required|\b402\b/i;
+export function isBillingError(e: unknown): boolean {
+  return BILLING_RE.test(errText(e));
+}
+
 function isDailyQuota(e: unknown): boolean {
   return isRateLimit(e) && /per ?day|PerDay/i.test(errText(e));
 }
@@ -122,6 +131,10 @@ async function withFallback<T>(
         lastModel = model;
         return r;
       } catch (e) {
+        if (isBillingError(e)) {
+          recordError(model, e);
+          throw e;
+        }
         if (!isRateLimit(e)) throw e;
         recordError(model, e);
         lastErr = e;
@@ -155,6 +168,8 @@ export function explainAiError(e: unknown): string {
   if (/appCheck\/|App attestation failed|app check token/i.test(msg)) return 'Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts.' + detail;
   if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return 'Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API).' + detail;
   if (/\b404\b|NOT_FOUND|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${modelName()}" is not available. Set a different one with localStorage['${MODEL_KEY}'] and reload.` + detail;
+  if (isBillingError(e))
+    return 'Gemini stopped because the project’s AI credits are used up (billing, not a rate limit, so waiting won’t help). Add credits or change the plan in Google AI Studio (ai.studio/projects → this Firebase project → Billing), then try again.' + detail;
   if (/OVERLOADED|overloaded/.test(msg)) return 'Gemini is overloaded right now (Google’s servers are busy; your quota is fine). Try again in a few minutes.' + detail;
   if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return quotaMessage(msg) + (/per ?day|PerDay|per ?minute|PerMinute/i.test(msg) ? '' : detail);
   return msg;

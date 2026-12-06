@@ -12,7 +12,7 @@ import { uid } from '../lib/random';
 import { Modal } from '../ui/Dialogs';
 import { Markdown } from './Markdown';
 import { Button, Segmented, TextInput, Toggle } from '../ui/kit';
-import { planProposals, runDesignAgent, optionInstructions, explainAiError, lastModelUsed, modelOrder, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
+import { planProposals, runDesignAgent, optionInstructions, explainAiError, isBillingError, lastModelUsed, modelOrder, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
 
 type Mode = 'proposals' | 'edit';
 type Phase = 'input' | 'planning' | 'review' | 'building' | 'done';
@@ -175,8 +175,8 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
           const msg = explainAiError(e);
           push(msg, 'err');
           setBuilt((b) => [...b, { id: copy.id, name: copy.name, summary: '', error: msg }]);
-          // Quota, App Check and setup errors will fail every remaining option the same way: stop here.
-          if (/\b429\b|RESOURCE_EXHAUSTED|quota|appCheck\/|App attestation|SERVICE_DISABLED/i.test((e as Error)?.message ?? '')) {
+          // Billing, quota, App Check and setup errors will fail every remaining option the same way: stop here.
+          if (isBillingError(e) || /\b429\b|RESOURCE_EXHAUSTED|quota|appCheck\/|App attestation|SERVICE_DISABLED/i.test((e as Error)?.message ?? '')) {
             const left = chosen.length - i - 1;
             if (left > 0) push(`Stopped: the remaining ${left} option${left === 1 ? ' was' : 's were'} not started.`, 'err');
             break;
