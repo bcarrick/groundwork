@@ -23,5 +23,7 @@ export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 // Firestore keeps its own offline copy, so edits made without a connection upload when it comes back.
 export const db = initializeFirestore(app, {
+  // Project records have optional fields (client, address...) that are undefined when blank; leave them out.
+  ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
