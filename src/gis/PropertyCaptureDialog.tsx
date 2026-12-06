@@ -4,9 +4,9 @@
 // built in memory and downloaded as a ZIP; the captured design can be opened straight into the editor.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
+import { Camera, Download, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
 import { store, addObjects } from '../app/store';
-import { openAndKeep } from '../app/persistence';
+import { listProjects, openAndKeep, type ProjectMeta } from '../app/persistence';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
 import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
 import {
@@ -20,6 +20,8 @@ import {
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
 import { CaptureTargetPicker } from './CaptureTargetPicker';
+import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
+  type AddressLocation, type AddressSuggestion } from './addressLookup';
 
 const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
 const BUILD_GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '').trim();
@@ -38,6 +40,10 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [targetPick, setTargetPick] = useState<{ lat: number; lon: number } | undefined>(undefined);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [savedProjects, setSavedProjects] = useState<ProjectMeta[]>([]);
+  const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
+  const [addressMode, setAddressMode] = useState<'paused' | 'typing' | 'searched'>('paused');
+  const addressRequest = useRef(0);
 
   const [googleKey, setGoogleKey] = useState(() => {
     if (BUILD_GOOGLE_KEY) return BUILD_GOOGLE_KEY;
@@ -93,22 +99,105 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   };
 
   const selectedMatch = matches.find((m) => m.id === selectedId) ?? null;
+  const savedAddressKeys = new Set<string>();
+  const savedMatches = addressMode === 'paused' ? [] : savedProjects.flatMap((project) => {
+    const label = project.address?.trim();
+    if (!label || !matchesAddress(label, address) || savedAddressKeys.has(addressKey(label))) return [];
+    savedAddressKeys.add(addressKey(label));
+    return [{ project, label }];
+  }).slice(0, 5);
+  const exactSavedAddress = savedMatches.some(({ label }) => addressKey(label) === addressKey(address));
+  const publicSuggestions = suggestions.filter(({ label }) => !savedAddressKeys.has(addressKey(label)));
 
-  const doSearch = async () => {
-    const q = address.trim();
-    if (!q || searching) return;
-    setSearching(true);
+  useEffect(() => {
+    let current = true;
+    void listProjects().then((projects) => {
+      if (current) setSavedProjects(projects);
+    }).catch(() => {});
+    return () => { current = false; addressRequest.current++; };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'setup' || addressMode !== 'typing' || exactSavedAddress || !canSuggestAddresses(address)) return;
+    const controller = new AbortController();
+    const version = addressRequest.current;
+    const timer = window.setTimeout(() => {
+      void suggestNysAddresses(address.trim(), controller.signal).then((results) => {
+        if (addressRequest.current === version && !controller.signal.aborted) setSuggestions(results);
+      }).catch(() => {});
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [address, addressMode, exactSavedAddress, phase]);
+
+  const changeAddress = (text: string) => {
+    addressRequest.current++;
+    setAddress(text);
+    setAddressMode('typing');
+    setSuggestions([]);
+    setMatches([]);
+    setSelectedId(null);
+    setTargetPick(undefined);
+    setSearching(false);
     setSearchError('');
+  };
+
+  const doSearch = async (text = address, key?: string) => {
+    const q = text.trim();
+    if (!q) return;
+    const version = ++addressRequest.current;
+    setSearching(true);
+    setAddressMode(key ? 'paused' : 'searched');
+    setSuggestions([]);
+    setMatches([]);
+    setSelectedId(null);
+    setTargetPick(undefined);
+    setSearchError('');
+    const result = ({ label, point: [lon, lat] }: AddressLocation, source: string): AddressMatch =>
+      ({ id: source + ':' + lon + ',' + lat, label, lat, lon, source });
     try {
-      const found = await searchAddresses(q);
+      const coordinates = key ? undefined : addressCoordinates(q);
+      let found: AddressMatch[];
+      if (coordinates) {
+        found = [result(coordinates, 'Coordinates')];
+      } else if (key) {
+        found = (await findNysAddresses(q, key)).map((match) => result(match, 'NYS Geospatial Services'));
+      } else {
+        let submittedSearchError: unknown;
+        try {
+          found = await searchAddresses(q);
+        } catch (e) {
+          submittedSearchError = e;
+          found = [];
+        }
+        if (addressRequest.current !== version) return;
+        if (!found.length && canSuggestAddresses(q)) {
+          const local = await findNysAddresses(q).catch(() => []);
+          if (addressRequest.current !== version) return;
+          found = local.map((match) => result(match, 'NYS Geospatial Services'));
+          if (!found.length) {
+            const alternatives = await suggestNysAddresses(q).catch(() => []);
+            if (addressRequest.current !== version) return;
+            if (alternatives.length) {
+              setSuggestions(alternatives);
+              return;
+            }
+          }
+        }
+        if (!found.length && submittedSearchError) throw submittedSearchError;
+      }
+      if (addressRequest.current !== version) return;
       setMatches(found);
       setSelectedId(found[0]?.id ?? null);
-      setTargetPick(undefined);
-      if (!found.length) setSearchError('No matches. Try adding city, state, or ZIP code.');
+      if (found.length) setAddressMode('paused');
+      else setSearchError('No matching address. Check the street number and add a city or ZIP code.');
     } catch (e) {
-      setSearchError(e instanceof Error ? e.message : String(e));
+      if (addressRequest.current === version) setSearchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (addressRequest.current === version) setSearching(false);
     }
-    setSearching(false);
   };
 
   const startCapture = async () => {
@@ -235,10 +324,16 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 }}
               >
                 <div style={{ flex: 1 }}>
-                  <TextInput
+                  <input
+                    className="input"
+                    aria-label="Property address or coordinates"
                     value={address}
-                    onChange={setAddress}
+                    onFocus={() => {
+                      if (!selectedMatch && !searching && addressMode === 'paused') setAddressMode('typing');
+                    }}
+                    onChange={(event) => changeAddress(event.target.value)}
                     placeholder="Street address, city, state or ZIP"
+                    autoComplete="off"
                   />
                 </div>
                 <Button type="submit" variant="primary" icon={<Search size={14} />} disabled={searching || !address.trim()}>
@@ -246,13 +341,34 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 </Button>
               </form>
 
+              {(savedMatches.length > 0 || publicSuggestions.length > 0) && (
+                <div role="group" aria-label="Address suggestions" style={{ display: 'grid', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+                  {savedMatches.map(({ project, label }) => (
+                    <Button key={project.id} type="button" icon={<FolderOpen size={14} />} disabled={searching}
+                      style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left' }}
+                      onClick={() => { setAddress(label); void doSearch(label); }}>
+                      <span>{label}<small style={{ display: 'block' }}>Saved project · {project.name}</small></span>
+                    </Button>
+                  ))}
+                  {publicSuggestions.map(({ label, key }) => (
+                    <Button key={key} type="button" icon={<MapPin size={14} />} disabled={searching}
+                      style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left' }}
+                      onClick={() => { setAddress(label); void doSearch(label, key); }}>
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
               {searchError && <div style={{ color: '#c92a2a', fontSize: 12 }}>{searchError}</div>}
 
               {matches.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
                   {matches.map((m) => (
-                    <div
+                    <button
                       key={m.id}
+                      type="button"
+                      aria-pressed={m.id === selectedId}
                       onClick={() => {
                         if (m.id !== selectedId) setTargetPick(undefined);
                         setSelectedId(m.id);
@@ -263,6 +379,9 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                         gap: 8,
                         padding: '6px 8px',
                         borderRadius: 4,
+                        border: 0,
+                        color: 'inherit',
+                        textAlign: 'left',
                         fontSize: 12,
                         cursor: 'pointer',
                         background: m.id === selectedId ? 'rgba(47,107,59,0.18)' : 'transparent',
@@ -271,7 +390,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                       <MapPin size={13} />
                       <span style={{ flex: 1 }}>{m.label}</span>
                       <span style={{ opacity: 0.6, fontSize: 11 }}>{m.lat.toFixed(4)}, {m.lon.toFixed(4)}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
