@@ -21,6 +21,7 @@ import {
   type FieldVisit,
 } from '../../src/cloud/fieldVisitModel';
 import { extractDesignText, importFieldVisit, type ImportDeps } from '../../src/app/fieldVisitImport';
+import { isFieldDesign, parseProjectText } from '../../src/app/projectFile';
 import { FieldVisitsView, newVisitCount } from '../../src/ui/FieldVisitsView';
 import type { FieldVisitsState } from '../../src/cloud/fieldVisits';
 
@@ -47,6 +48,23 @@ function fictionalDesign(name = 'Juniper Lane (field sketch)'): Project {
 }
 function fictionalZip(files: Record<string, string> = { 'Juniper Lane.gwnative': projectFileText(fictionalDesign()) }) {
   return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+}
+
+/**
+ * A fictional design in the shape Groundwork Field writes into a visit package (seen on a real package, 2026-12-06):
+ * no `format`, the name in info.name, the units in site.units, a GIS grid, one property line.
+ */
+function fictionalFieldDesign() {
+  return {
+    cameras: [],
+    objects: [{ closed: true, name: 'County parcel 000.00-0-00.000', id: 'pl000001', type: 'propertyLine', points: [{ x: -20, y: -15 }, { x: 22, y: -15 }, { x: 22, y: 18 }, { x: -20, y: 18 }] }],
+    terrain: { gis: { nx: 3, ny: 3, data: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } },
+    crm: { fieldChecklist: [] },
+    version: 1,
+    info: { name: '12 Quarry Rd', notes: 'Fictional notes: slope to the back fence; keep the maple.' },
+    site: { units: 'imperial', lon: -77.5, x: -48.2, width: 96.4, depth: 96.4, lat: 43.2, y: -48.2 },
+    id: '00000000-0000-4000-8000-000000000001',
+  };
 }
 
 /** In-memory stand-in for this account's saved projects, with the same contract as persistence.ts. */
@@ -188,6 +206,53 @@ describe('package ZIP', () => {
     assert.throws(() => extractDesignText(fictionalZip({ 'a.gwnative': design, 'b.gwnative': design })), /contains 2 designs/);
     assert.throws(() => extractDesignText(strToU8('not a zip at all')), /isn’t a readable ZIP/);
     assert.throws(() => extractDesignText(fictionalZip({ 'a.gwnative': design }), 100), /too large/);
+  });
+});
+
+describe('Groundwork Field design files', () => {
+  test('recognised by shape; shared-format and other JSON are not', () => {
+    assert.equal(isFieldDesign(fictionalFieldDesign()), true);
+    assert.equal(isFieldDesign(JSON.parse(projectFileText(fictionalDesign()))), false);
+    assert.equal(isFieldDesign({ version: 1, objects: [] }), false);
+    assert.equal(isFieldDesign({ ...fictionalFieldDesign(), format: 'other' }), false);
+  });
+
+  test('the existing parser opens them, with name, units, site and objects in place', () => {
+    const p = parseProjectText(JSON.stringify(fictionalFieldDesign()));
+    assert.equal(p.format, 'groundwork');
+    assert.equal(p.name, '12 Quarry Rd');
+    assert.equal(p.units, 'imperial');
+    assert.equal(p.info.notes, 'Fictional notes: slope to the back fence; keep the maple.');
+    assert.equal((p.info as Record<string, unknown>).name, undefined);
+    assert.deepEqual({ ...p.site }, { x: -48.2, y: -48.2, width: 96.4, depth: 96.4, lat: 43.2, lon: -77.5, north: 0, address: '', zone: null });
+    assert.deepEqual(p.terrain.gis, { nx: 3, ny: 3, data: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
+    assert.ok(p.terrain.resolution > 0 && Array.isArray(p.terrain.paint), 'other terrain fields come from the defaults');
+    const line = p.objects[0] as Record<string, unknown>;
+    assert.equal(line.type, 'propertyLine');
+    assert.equal(line.setback, 0);
+    assert.equal(line.showBearings, true);
+    assert.equal((line.points as unknown[]).length, 4);
+    assert.deepEqual((p.crm as Record<string, unknown>).fieldChecklist, [], 'fields only Field knows pass through');
+    assert.notEqual(p.id, '00000000-0000-4000-8000-000000000001', 'fresh id');
+  });
+
+  test('metric units, and no units at all', () => {
+    const metric = fictionalFieldDesign();
+    metric.site.units = 'metric';
+    assert.equal(parseProjectText(JSON.stringify(metric)).units, 'metric');
+    const none = fictionalFieldDesign() as Record<string, any>;
+    delete none.site.units;
+    assert.equal(parseProjectText(JSON.stringify(none)).units, newProject().units, 'falls back to the default');
+  });
+
+  test('a visit package with a Field design imports', async () => {
+    const zip = fictionalZip({ '00000000-0000-4000-8000-000000000001.gwnative': JSON.stringify(fictionalFieldDesign()) });
+    const { deps, projects } = memoryDeps(zip);
+    const res = await importFieldVisit(visit({ id: 'visit-quarry', title: '12 Quarry Rd', revision: 2 }), deps);
+    assert.equal(res.status, 'imported');
+    assert.equal(res.project.name, '12 Quarry Rd (rev 2)');
+    assert.equal(res.project.objects[0].type, 'propertyLine');
+    assert.equal(projects.size, 1);
   });
 });
 
