@@ -8,6 +8,7 @@ rules_version = '2';
 // Admins add and remove people from the app's Manage access screen (or in the Firebase console).
 //
 // Each person's projects and clients live under users/{uid}, readable and writable only by that person.
+// Field summaries (users/{uid}/projects/{id}/fieldSummaries) are create-only and validated; see below.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -41,8 +42,53 @@ service cloud.firestore {
       allow delete: if isAdmin() && email != myEmail();
     }
 
-    match /users/{userId}/{document=**} {
-      allow read, write: if isMember() && request.auth.uid == userId;
+    function isMe(userId) {
+      return isMember() && request.auth.uid == userId;
+    }
+
+    // Each path under users/{uid} is listed on its own (no recursive users/** grant): Firestore allows a request
+    // if ANY matching rule allows it, so a recursive grant would also open fieldSummaries to updates and deletes.
+    match /users/{userId} {
+      allow read, write: if isMe(userId);
+
+      match /clients/{clientId} {
+        allow read, write: if isMe(userId);
+      }
+
+      match /projects/{projectId} {
+        allow read, write: if isMe(userId);
+
+        // The design itself, split into chunks by src/cloud/sync.ts.
+        match /chunks/{chunkId} {
+          allow read, write: if isMe(userId);
+        }
+
+        // Reviewed AI summaries saved by Groundwork Field (iOS/Android). Kept apart from the design chunks so
+        // saving a design never touches them. Only the owning account may read or add them, only while the
+        // project is active (exists and isn't a deleted tombstone). Create-only: the mobile app uses its own UUID
+        // as the document ID, so a retried save is an update and is refused instead of making a duplicate.
+        function projectActive() {
+          let path = /databases/$(database)/documents/users/$(userId)/projects/$(projectId);
+          return exists(path) && get(path).data.get('deleted', false) != true;
+        }
+        match /fieldSummaries/{summaryId} {
+          allow read: if isMe(userId) && projectActive();
+          allow create: if isMe(userId) && projectActive()
+            && request.resource.data.keys().hasOnly(['schemaVersion', 'text', 'visitId', 'reviewedAt'])
+            && request.resource.data.keys().hasAll(['schemaVersion', 'text', 'visitId', 'reviewedAt'])
+            && request.resource.data.schemaVersion is int
+            && request.resource.data.schemaVersion == 1
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 100000
+            && request.resource.data.visitId is string
+            && request.resource.data.visitId.size() > 0
+            && request.resource.data.visitId.size() <= 200
+            && request.resource.data.reviewedAt is timestamp
+            && request.resource.data.reviewedAt == request.time;
+          allow update, delete: if false;
+        }
+      }
     }
 
     // Everything else is closed.

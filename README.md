@@ -70,6 +70,16 @@ On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-frie
 
 **Open in Groundwork** opens the design right away. **Download ZIP** saves everything as `<address>.groundwork.zip`, the same folder layout Groundwork Windows and Groundwork Native write. The USGS LiDAR point-cloud analysis needs Python on the computer, so it's only in the desktop apps.
 
+## AI proposal options (Gemini, in the app)
+
+Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…**. Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
+
+Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. It runs through Firebase AI Logic with the Gemini Developer API (`src/ai/gemini.ts`). Setup:
+
+1. Firebase console → AI Services → AI Logic → **Get started**, and choose the Gemini Developer API.
+2. App Check (Security → App Check): register a reCAPTCHA Enterprise key for the web app and put its site key in `APP_CHECK_SITE_KEY` in `src/cloud/firebase.ts`. On localhost the debug provider is used: copy the debug token from the browser console and add it under **Manage debug tokens**.
+3. The model defaults to `gemini-4-hydrogen`. To try another model in one browser, set `localStorage['groundwork.aiModel']`.
+
 ## Design with AI assistants
 
 The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).

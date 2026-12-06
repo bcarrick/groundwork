@@ -4,6 +4,7 @@
 // not by hiding this key. Who may sign in is the owner below plus the people on the access list in Firestore
 // (access/{email}), which admins edit from the app's Manage access screen; firestore.rules enforces it.
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 
@@ -20,6 +21,18 @@ const firebaseConfig = {
 export const OWNER_EMAIL = 'armstrongpropertycareco@gmail.com';
 
 export const app = initializeApp(firebaseConfig);
+
+/**
+ * App Check protects the Gemini API (Firebase AI Logic enforces it). Create a reCAPTCHA Enterprise key in the
+ * Firebase console (Security → App Check → Apps → this web app) and paste its site key here. On localhost the
+ * debug provider is used instead: the browser console prints a debug token to register under Manage debug tokens.
+ */
+export const APP_CHECK_SITE_KEY = '';
+const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (isLocal) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+if (APP_CHECK_SITE_KEY || isLocal) {
+  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY || 'debug'), isTokenAutoRefreshEnabled: true });
+}
 export const auth = getAuth(app);
 // Firestore keeps its own offline copy, so edits made without a connection upload when it comes back.
 export const db = initializeFirestore(app, {

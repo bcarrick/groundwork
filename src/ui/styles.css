@@ -4818,3 +4818,70 @@ table.data input.input {
   color: var(--text-2);
   text-decoration: underline;
 }
+
+/* Reviewed field summaries (read-only, from Groundwork Field) */
+.fs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fs-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.4;
+  padding: 2px;
+}
+.fs-note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.fs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.fs-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid var(--accent, var(--border-strong));
+}
+.fs-date {
+  font-size: 10px;
+  color: var(--text-3);
+  margin-bottom: 3px;
+}
+.fs-text {
+  font-size: 11.5px;
+  color: var(--text);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.fs-mobile .fs-note {
+  font-size: 13px;
+}
+.fs-mobile .fs-list {
+  max-height: none;
+  gap: 10px;
+}
+.fs-mobile .fs-item {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--panel-2);
+}
+.fs-mobile .fs-date {
+  font-size: 12px;
+}
+.fs-mobile .fs-text {
+  font-size: 14.5px;
+}

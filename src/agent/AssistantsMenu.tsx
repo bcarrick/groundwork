@@ -2,7 +2,7 @@
 // (mcp/server.mjs). Each assistant runs its own copy of the connector on its own port; the app connects
 // to the ones the user turns on here.
 import { useEffect, useRef, useState } from 'react';
-import { MessageSquare, Sparkles, Check, Copy, Share2, Square, X, Settings2 } from 'lucide-react';
+import { MessageSquare, Sparkles, Wand2, Check, Copy, Share2, Square, X, Settings2 } from 'lucide-react';
 import {
   useAssistants,
   setBridgeEnabled,
@@ -15,6 +15,7 @@ import { Button, TextInput } from '../ui/kit';
 
 export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; dropUp?: boolean }) {
   const { claude, chatgpt, gemini } = useAssistants();
+  const inEditor = useStore((s) => s.screen === 'editor' && !s.viewOnly);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -84,6 +85,34 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             gap: 4,
           }}
         >
+          {inEditor && (
+            <>
+              <button
+                className="btn btn-sm btn-ghost"
+                style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+                onClick={() => {
+                  setOpen(false);
+                  store.set({ dialog: { kind: 'ai-design', data: { mode: 'proposals' } } });
+                }}
+              >
+                <Wand2 size={14} />
+                AI Proposal Options…
+              </button>
+              <button
+                className="btn btn-sm btn-ghost"
+                style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+                onClick={() => {
+                  setOpen(false);
+                  store.set({ dialog: { kind: 'ai-design', data: { mode: 'edit' } } });
+                }}
+              >
+                <Wand2 size={14} />
+                Edit Design with AI…
+              </button>
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 4px' }} />
+            </>
+          )}
+
           <button
             className="btn btn-sm btn-ghost"
             style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}

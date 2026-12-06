@@ -6,6 +6,8 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig(({ mode }) => ({
   plugins: mode === 'single' ? [react(), viteSingleFile()] : [react()],
   server: { port: 5178, strictPort: true },
+  // Pre-bundle the Firebase entry points together so they share one @firebase/app (App Check registers on it).
+  optimizeDeps: { include: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/app-check', 'firebase/ai'] },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 4000,

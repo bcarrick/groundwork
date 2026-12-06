@@ -35,6 +35,7 @@ import { PIPELINE_STAGES, defaultProjectCrm, type ProjectStatus } from '../crm/t
 import { fmtTime } from './Editor';
 import { cx } from './kit';
 import { setLayoutOverride } from './device';
+import { FieldSummariesList } from './FieldSummaries';
 import type { AnyObject } from '../model/types';
 
 type SheetTab = 'details' | 'views' | 'estimate';
@@ -259,8 +260,10 @@ function DetailsTab() {
         </select>
       </label>
       <Field label="Notes" multiline value={info.notes ?? ''} onChange={(v) => set('notes', v)} placeholder="Site visit notes, client wishes, measurements…" />
+      <div className="m-group-label">Reviewed field summaries</div>
+      <FieldSummariesList variant="mobile" />
       <p className="m-note">
-        Everything here saves automatically. Drawing and moving things is done in the full editor, best with a mouse:{' '}
+        Everything here saves automatically (field summaries are read-only). Drawing and moving things is done in the full editor, best with a mouse:{' '}
         <button className="link-btn" onClick={() => setLayoutOverride('desktop')}>
           open the full editor
         </button>

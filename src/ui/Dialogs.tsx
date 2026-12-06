@@ -10,6 +10,7 @@ import { MediaViewer } from '../presentation/MediaViewer';
 import { PropertyCaptureDialog } from '../gis/PropertyCaptureDialog';
 import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { ProposalDialog } from '../crm/ProposalDialog';
+import { AiDesignDialog } from '../ai/AiDesignDialog';
 import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
 import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
 import { listClients } from '../crm/clients';
@@ -65,6 +66,8 @@ export function Dialogs() {
       return <ChatGPTDialog onClose={close} />;
     case 'proposal':
       return <ProposalDialog onClose={close} />;
+    case 'ai-design':
+      return <AiDesignDialog onClose={close} initialMode={d.data?.mode} />;
     case 'auto-populate':
       return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
     case 'space-along-path':
