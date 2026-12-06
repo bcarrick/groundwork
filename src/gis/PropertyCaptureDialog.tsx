@@ -4,8 +4,8 @@
 // built in memory and downloaded as a ZIP; the captured design can be opened straight into the editor.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
-import { store, addObjects } from '../app/store';
+import { Camera, Download, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Minus, Maximize2 } from 'lucide-react';
+import { store, addObjects, useStore } from '../app/store';
 import { listProjects, openAndKeep, type ProjectMeta } from '../app/persistence';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
 import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
@@ -32,7 +32,35 @@ interface Thumb {
   label: string;
 }
 
-export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Keeps Property Capture mounted outside the single dialog slot: any 'property-capture' dialog request opens (or
+ * brings back) this window, and opening other dialogs while it's minimized doesn't cancel a capture in progress.
+ */
+export function PropertyCaptureHost() {
+  const dialog = useStore((s) => s.dialog);
+  const capture = useStore((s) => s.capture);
+  useEffect(() => {
+    if (dialog?.kind === 'property-capture') store.set({ dialog: null, capture: { minimized: false } });
+  }, [dialog]);
+  if (!capture) return null;
+  return (
+    <PropertyCaptureDialog
+      minimized={capture.minimized}
+      onMinimize={(minimized) => store.set({ capture: { minimized } })}
+      onClose={() => store.set({ capture: null })}
+    />
+  );
+}
+
+export function PropertyCaptureDialog({
+  onClose,
+  minimized = false,
+  onMinimize,
+}: {
+  onClose: () => void;
+  minimized?: boolean;
+  onMinimize?: (minimized: boolean) => void;
+}) {
   const projectAddress = store.get().project.info.address;
   const [address, setAddress] = useState(projectAddress || '');
   const [matches, setMatches] = useState<AddressMatch[]>([]);
@@ -251,12 +279,18 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
       setLastReport(res.report);
       setDesign(res.design ?? null);
       setPhase('finished');
+      if (store.get().capture?.minimized) {
+        store.toast(`Property capture finished: ${address.trim() || selectedMatch.label}`, 'success', { label: 'Show', run: () => onMinimize?.(false) });
+      }
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') {
         setPhase('cancelled');
       } else {
         setErrorMsg(e instanceof Error ? e.message : String(e));
         setPhase('failed');
+        if (store.get().capture?.minimized) {
+          store.toast('Property capture failed', 'error', { label: 'Show', run: () => onMinimize?.(false) });
+        }
       }
     } finally {
       abortRef.current = null;
@@ -297,6 +331,40 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
 
   const progressPct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
   const check = lastReport?.addressCheck;
+  const canMinimize = !!onMinimize && phase !== 'setup';
+
+  if (minimized && canMinimize) {
+    const title =
+      phase === 'running' ? `Capturing property… ${progressPct}%` : phase === 'finished' ? 'Property capture ready' : phase === 'failed' ? 'Property capture failed' : 'Property capture cancelled';
+    return (
+      <div className={'capture-pill ' + phase} role="status" aria-live="polite">
+        <button className="capture-pill-main" onClick={() => onMinimize(false)} title="Show Property Capture">
+          {phase === 'finished' ? <CheckCircle2 size={15} color="#2f9e44" /> : phase === 'failed' ? <AlertTriangle size={15} color="#e03131" /> : <Camera size={15} />}
+          <span className="capture-pill-text">
+            <span className="capture-pill-title">{title}</span>
+            <span className="capture-pill-sub">{phase === 'running' ? statusMsg : address.trim() || selectedMatch?.label}</span>
+            {phase === 'running' && (
+              <span className="capture-pill-bar">
+                <span style={{ width: `${progressPct}%` }} />
+              </span>
+            )}
+          </span>
+        </button>
+        <button className="icon-btn" onClick={() => onMinimize(false)} aria-label="Show Property Capture" title="Show">
+          <Maximize2 size={14} />
+        </button>
+        {phase === 'running' ? (
+          <button className="icon-btn" onClick={() => abortRef.current?.abort()} aria-label="Cancel capture" title="Cancel capture">
+            <X size={14} />
+          </button>
+        ) : (
+          <button className="icon-btn" onClick={onClose} aria-label="Close Property Capture" title="Close">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && phase !== 'running' && onClose()}>
@@ -304,6 +372,11 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
         <div className="modal-head">
           <Camera size={16} />
           <span className="grow">Capture Property from Address</span>
+          {canMinimize && (
+            <button className="icon-btn" onClick={() => onMinimize(true)} aria-label="Minimize" title="Minimize: keep capturing in the corner while you work">
+              <Minus size={16} />
+            </button>
+          )}
           <button className="icon-btn" onClick={() => (phase === 'running' ? abortRef.current?.abort() : onClose())} aria-label="Close">
             <X size={16} />
           </button>

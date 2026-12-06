@@ -119,6 +119,8 @@ export interface AppState {
   library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
+  /** Property Capture runs in its own window (not the single dialog slot) so it can be minimized and keep going. */
+  capture: null | { minimized: boolean };
   presentation: boolean;
   walk: null | 'walk' | 'fly';
   constructionView: 'markup' | 'pages';
@@ -209,6 +211,7 @@ class Store {
       library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
+      capture: null,
       presentation: false,
       walk: null,
       constructionView: 'markup',

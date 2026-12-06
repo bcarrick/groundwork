@@ -9,6 +9,7 @@ import { MobileEditor } from './MobileEditor';
 import { useMobileLayout } from './device';
 import './mobile.css';
 import { Dialogs } from './Dialogs';
+import { PropertyCaptureHost } from '../gis/PropertyCaptureDialog';
 import { SignIn, SignInBusy } from './SignIn';
 import { useAuth } from '../cloud/auth';
 import { startUserSession } from '../cloud/session';
@@ -113,6 +114,7 @@ export function App() {
         <>
           {screen === 'home' ? <Home /> : mobile ? <MobileEditor /> : <Editor />}
           <Dialogs />
+          <PropertyCaptureHost />
         </>
       )}
       <div className="toasts">
