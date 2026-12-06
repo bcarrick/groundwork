@@ -10,7 +10,6 @@ import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
 import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
 import { computeEstimate, DEFAULT_PRICES } from '../data/smartData';
-import { captureBriefForProject } from './captureBrief';
 
 /** Default model. Keep in sync with ai-model.txt (tests/unit/aiModel.test.ts checks it). Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
 export const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
@@ -310,8 +309,6 @@ export interface PlanInput {
   tiers: Tier[];
   budget?: string;
   zone?: number;
-  /** Which property inputs to trust (src/ai/captureBrief.ts). Defaults to the open project's; '' for none. */
-  captureBrief?: string;
 }
 
 /** Ask Gemini for a brief and one option per requested tier, using the design summary and plan image. */
@@ -323,7 +320,6 @@ export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
       generationConfig: { responseMimeType: 'application/json', responseSchema: PLAN_SCHEMA as any },
     });
   const design = await runAgentTool('get_design', {});
-  const captureBrief = input.captureBrief ?? captureBriefForProject(store.get().project);
   const parts: Part[] = [
     {
       type: 'text',
@@ -334,7 +330,6 @@ export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
         input.zone ? `USDA zone: ${input.zone}.` : '',
         `${priceList()}\nSize each option's scope so it fits its budget at these prices.`,
         `Customer input (from the site visit / client conversation):\n"""${input.customerInput.trim() || '(none given: propose a balanced backyard upgrade)'}"""`,
-        captureBrief ? `CAPTURE BRIEF:\n${captureBrief}` : '',
         `Current design (the "before"):\n${design.text}`,
       ]
         .filter(Boolean)
@@ -509,8 +504,6 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
     : '';
   run.onEvent?.({ kind: 'tool', name: 'get_design', args: {} });
   const design = await runAgentTool('get_design', {});
-  // Which property inputs to trust; layout step only (the reviews check geometry against the plan image).
-  const captureBrief = captureBriefForProject(store.get().project);
   run.onEvent?.({ kind: 'tool', name: 'render_plan', args: {} });
   let msg: Part[] = [
     {
@@ -518,7 +511,6 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
       text: [
         'Return the complete list of edits for this task in one reply, in build order (hardscape, structures, beds, plants, furniture, lighting). Use only ids from the catalog below. Prefer few, larger actions (one place_plants with many positions, not one per plant). New objects get ids you cannot know yet, so do not reference them; you will get a review step with the new ids. Set done=true only if nothing else is needed.',
         `TASK:\n${run.instructions}`,
-        ...(captureBrief ? [`CAPTURE BRIEF:\n${captureBrief}`] : []),
         `CURRENT DESIGN:\n${design.text}`,
         `TOOL REFERENCE (args_json must match these):\n${toolReference()}`,
         await catalogDigest(store.get().project.site.zone),

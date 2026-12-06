@@ -885,60 +885,6 @@ export interface Project {
   crm?: ProjectCrm;
   /** Set when this design was imported from a Groundwork Field visit (src/app/fieldVisitImport.ts). */
   fieldVisit?: FieldVisitOrigin;
-  /**
-   * What the property capture and field visit gathered, kept small, so the AI design steps can be told which
-   * inputs to trust (src/ai/captureBrief.ts). Absent on older projects and hand-drawn designs.
-   */
-  capture?: ProjectCapture;
-}
-
-/** A capture image as the AI capture brief needs it (a slim CapturedImage from src/gis/propertyCapture.ts). */
-export interface CaptureImageRef {
-  file: string;
-  kind: 'aerial' | 'map' | 'street' | 'contact-sheet';
-  source: string;
-  key?: boolean;
-  date?: string;
-  description?: string;
-}
-
-/**
- * The parts of a Property Capture report (PropertyReport, metadata.json) the capture brief reads. A full
- * PropertyReport fits this shape; the copy kept on a project is trimmed (compactCaptureReport in src/ai/captureInputs.ts).
- */
-export interface CaptureReportLite {
-  address: string;
-  resolvedAddress?: string;
-  createdAt?: string;
-  images: CaptureImageRef[];
-  notes?: string[];
-  sources?: string[];
-  osmLookupError?: string;
-  footprint?: [number, number][];
-  parcel?: { source?: string; address?: string; parcelID?: string };
-  parcelOutline?: [number, number][];
-  lidar?: { survey: string; trees: { heightM: number }[]; shrubs?: { heightM: number }[]; notes?: string[] };
-  terrainSource?: string;
-  addressCheck?: { verdict: 'confirmed' | 'mismatch' | 'unverified'; summary: string };
-  designFile?: string;
-}
-
-/** A photo taken by hand on site (Groundwork Field), by file name as it sits in the visit package. */
-export interface FieldPhotoRef {
-  file: string;
-  /** ISO date-time, when known. */
-  date?: string;
-  /** Where it was taken (zone, perimeter checkpoint), as Field labels it. */
-  caption?: string;
-  /** Field notes recorded for the same zone. */
-  note?: string;
-}
-
-export interface ProjectCapture {
-  report: CaptureReportLite;
-  fieldPhotos: FieldPhotoRef[];
-  /** Where fieldPhotos came from: a Groundwork Field visit package (metadata.json fieldVisit.photos). */
-  fieldPhotoSource?: 'field-visit';
 }
 
 /** Where an imported Field visit design came from. One project per visit revision. */

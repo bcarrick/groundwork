@@ -15,43 +15,20 @@ import type { ActivityEntry } from '../crm/types';
 import { defaultProjectCrm, generateQuoteNumber } from '../crm/types';
 import { parseProjectText } from './projectFile';
 import { importedProjectId, importedProjectName, type FieldVisit } from '../cloud/fieldVisitModel';
-import type { ProjectCapture } from '../model/types';
-import { captureFromFieldVisitMetadata, mergeCaptures } from '../ai/captureInputs';
 
 /** Largest design file we'll unpack from a package (guards against ZIP bombs). */
 export const MAX_DESIGN_BYTES = 256 * 1024 * 1024;
 
-/** Largest metadata.json we'll unpack from a package (it lists photos and notes, not the photos themselves). */
-export const MAX_METADATA_BYTES = 16 * 1024 * 1024;
-
-export interface VisitPackage {
-  designText: string;
-  /** The package's metadata.json text (Field's PropertyReport plus fieldVisit photos and notes), if present. */
-  metadataText?: string;
-}
-
 /** Find and decode the .gwnative design inside a visit package ZIP. */
 export function extractDesignText(zip: Uint8Array, maxBytes = MAX_DESIGN_BYTES): string {
-  return extractVisitPackage(zip, maxBytes).designText;
-}
-
-/** The .gwnative design and, when there is one beside it, the metadata.json inside a visit package ZIP. */
-export function extractVisitPackage(zip: Uint8Array, maxBytes = MAX_DESIGN_BYTES): VisitPackage {
   const designs: { name: string; size: number }[] = [];
-  const metas: string[] = [];
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(zip, {
       filter: (f) => {
         const name = f.name.replace(/\\/g, '/');
         const base = name.split('/').pop() ?? '';
-        if (name.endsWith('/') || name.startsWith('__MACOSX/') || base.startsWith('._')) return false;
-        if (base === 'metadata.json') {
-          if (f.originalSize > MAX_METADATA_BYTES) return false;
-          metas.push(f.name);
-          return true;
-        }
-        if (!/\.gwnative$/i.test(base)) return false;
+        if (name.endsWith('/') || name.startsWith('__MACOSX/') || base.startsWith('._') || !/\.gwnative$/i.test(base)) return false;
         if (f.originalSize > maxBytes) throw new Error(`The design in this package is too large to open (${Math.round(f.originalSize / 1048576)} MB).`);
         designs.push({ name: f.name, size: f.originalSize });
         return true;
@@ -69,21 +46,7 @@ export function extractVisitPackage(zip: Uint8Array, maxBytes = MAX_DESIGN_BYTES
   if (top.length > 1) throw new Error(`The visit package contains ${top.length} designs; expected one.`);
   const bytes = files[top[0].name];
   if (!bytes || bytes.length > maxBytes) throw new Error('The design in this package is too large to open.');
-  // The metadata.json in the design's own folder.
-  const dir = (n: string) => n.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
-  const meta = metas.find((m) => dir(m) === dir(top[0].name));
-  const metaBytes = meta ? files[meta] : undefined;
-  return { designText: strFromU8(bytes), ...(metaBytes && metaBytes.length <= MAX_METADATA_BYTES ? { metadataText: strFromU8(metaBytes) } : {}) };
-}
-
-/** The capture inputs (report and field photos) in a package's metadata.json, or null if it's missing or unreadable. */
-export function visitCapture(metadataText?: string): ProjectCapture | null {
-  if (!metadataText) return null;
-  try {
-    return captureFromFieldVisitMetadata(JSON.parse(metadataText));
-  } catch {
-    return null; // the design still imports; the AI just gets no capture brief
-  }
+  return strFromU8(bytes);
 }
 
 export interface ImportDeps {
@@ -105,7 +68,7 @@ export function linkedActivityId(visit: Pick<FieldVisit, 'id' | 'revision'>): st
 }
 
 /** Build the project for a visit from its design text (pure: no storage). */
-export function projectFromVisit(visit: FieldVisit, designText: string, linked: Project | null, now: number, metadataText?: string): Project {
+export function projectFromVisit(visit: FieldVisit, designText: string, linked: Project | null, now: number): Project {
   const p = parseProjectText(designText);
   const id = importedProjectId(visit.id, visit.revision);
   const base = defaultProjectCrm(id);
@@ -115,10 +78,6 @@ export function projectFromVisit(visit: FieldVisit, designText: string, linked: 
   p.created = now;
   p.modified = now;
   p.fieldVisit = { visitId: visit.id, revision: visit.revision, packageId: visit.packageId, linkedProjectId: visit.projectId, importedAt: now };
-  // Field photos and what the phone captured, combined with the linked project's Property Capture if it has one.
-  const capture = mergeCaptures(visitCapture(metadataText), linked?.capture ?? p.capture);
-  if (capture) p.capture = capture;
-  else delete p.capture;
   const lc = linked?.crm;
   p.crm = {
     ...own,
@@ -150,9 +109,9 @@ export async function importFieldVisit(visit: FieldVisit, deps: ImportDeps): Pro
   const existing = await deps.getProject(id);
   if (existing) return { status: 'already-imported', project: existing };
 
-  const { designText, metadataText } = extractVisitPackage(await deps.download(visit));
+  const designText = extractDesignText(await deps.download(visit));
   const linked = visit.projectId ? await deps.getProject(visit.projectId) : null;
-  const project = projectFromVisit(visit, designText, linked, now, metadataText);
+  const project = projectFromVisit(visit, designText, linked, now);
 
   // Another tab or a sync may have finished the same import while we downloaded; keep theirs.
   const raced = await deps.getProject(id);

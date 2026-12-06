@@ -12,7 +12,6 @@ import { getPlantDef } from '../plants/catalog';
 import { loadGis } from './gis';
 import { fetch3DEP, type LidarTree } from './lidar';
 import type { PropertyReport } from './propertyCapture';
-import { compactCaptureReport } from '../ai/captureInputs';
 
 /** The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside). */
 export const DESIGN_EXTENSION = 'gwnative';
@@ -230,8 +229,6 @@ export function projectFromReport(r: PropertyReport): Project {
   const side = Math.min(160, Math.max(50, ext * 2 + 16));
   p.site = { ...p.site, x: -side / 2, y: -side / 2, width: side, depth: side, lat: r.lat, lon: r.lon, address: r.resolvedAddress };
   p.info.address = r.resolvedAddress;
-  // What the capture found, for the AI capture brief. Field photos come later, from a Field visit.
-  p.capture = { report: { ...compactCaptureReport(r), designFile: r.designFile ?? designFileName(r.address) }, fieldPhotos: [] };
   p.terrain.slope.points = [{ d: -side / 2, h: 0 }, { d: side / 2, h: 0 }];
   const inside = (x: number, y: number) => Math.abs(x) < side / 2 - 0.5 && Math.abs(y) < side / 2 - 0.5;
 

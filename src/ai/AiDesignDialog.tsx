@@ -13,7 +13,6 @@ import { Modal } from '../ui/Dialogs';
 import { Markdown } from './Markdown';
 import { Button, Segmented, TextInput, Toggle } from '../ui/kit';
 import { planProposals, runDesignAgent, optionInstructions, explainAiError, isBillingError, lastModelUsed, modelOrder, BUILD_MODEL, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
-import { captureBriefForProject } from './captureBrief';
 
 type Mode = 'proposals' | 'edit';
 type Phase = 'input' | 'planning' | 'review' | 'building' | 'done';
@@ -123,7 +122,7 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
     setPhase('planning');
     setStatus('Reading the property and the customer input…');
     try {
-      const p = await planProposals({ customerInput: input, tiers: pickedTiers, budget, zone: project.site.zone ?? undefined, captureBrief: captureBriefForProject(project) });
+      const p = await planProposals({ customerInput: input, tiers: pickedTiers, budget, zone: project.site.zone ?? undefined });
       setPlan(p);
       setInclude(p.options.map(() => true));
       setPhase('review');
