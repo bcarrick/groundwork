@@ -36,8 +36,41 @@ export function explainAiError(e: unknown): string {
   if (/appCheck\/|App attestation failed|app check token/i.test(msg)) return 'Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts.' + detail;
   if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return 'Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API).' + detail;
   if (/\b404\b|NOT_FOUND|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${modelName()}" is not available. Set a different one with localStorage['${MODEL_KEY}'] and reload.` + detail;
-  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return 'Gemini quota reached. Wait a minute and try again, or upgrade the Firebase project to the Blaze plan.' + detail;
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return quotaMessage(msg);
   return msg;
+}
+
+/** Seconds until Gemini accepts requests again, from "Please retry in 3h15m13.06s" or "retryDelay": "11713s". */
+function retrySeconds(msg: string): number | null {
+  const m = /retry in\s+((?:\d+h)?(?:\d+m(?!s))?(?:[\d.]+s)?)/i.exec(msg);
+  if (m && m[1]) {
+    const part = (re: RegExp) => Number(re.exec(m[1])?.[1] ?? 0);
+    const s = part(/(\d+)h/) * 3600 + part(/(\d+)m(?!s)/) * 60 + part(/([\d.]+)s/);
+    if (s > 0) return s;
+  }
+  const d = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(msg);
+  return d ? Number(d[1]) : null;
+}
+
+function quotaMessage(msg: string): string {
+  const daily = /per ?day|PerDay/i.test(msg);
+  const limit = /limit:\s*(\d+)/.exec(msg)?.[1];
+  const secs = retrySeconds(msg);
+  const perMinute = /per ?minute|PerMinute/i.test(msg);
+  const what = daily
+    ? `Gemini's daily free limit${limit ? ` (${limit} requests a day)` : ''} is used up.`
+    : perMinute
+      ? `Gemini's per-minute limit${limit ? ` (${limit} requests a minute)` : ''} was reached.`
+      : `Gemini's request limit${limit ? ` (${limit})` : ''} was reached.`;
+  let when = daily ? ' Try again tomorrow.' : ' Wait a minute and try again.';
+  if (secs) {
+    const at = new Date(Date.now() + secs * 1000);
+    const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const sameDay = at.toDateString() === new Date().toDateString();
+    const wait = secs >= 3600 ? `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min` : secs >= 90 ? `${Math.round(secs / 60)} min` : `${Math.ceil(secs)} s`;
+    when = ` Try again ${secs < 90 ? `in ${wait}` : `after ${time}${sameDay ? '' : ' tomorrow'} (in ${wait})`}.`;
+  }
+  return `${what}${when}${daily ? ' The Blaze plan removes the daily limit.' : ''}`;
 }
 
 // ------------------------------------------------------------------ shared context
