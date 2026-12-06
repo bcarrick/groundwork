@@ -11,8 +11,8 @@ import { store } from '../app/store';
 import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
 import { computeEstimate, DEFAULT_PRICES } from '../data/smartData';
 
-/** Default model. Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
-export const DEFAULT_MODEL = 'gemini-4-hydrogen';
+/** Default model. Keep in sync with ai-model.txt (tests/unit/aiModel.test.ts checks it). Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
+export const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 const MODEL_KEY = 'groundwork.aiModel';
 
 export function modelName(): string {
@@ -30,11 +30,11 @@ function service() {
 }
 
 // ------------------------------------------------------------------ model fallback
-// Each model has its own free daily request pool (in this project: gemini-4-hydrogen 20, gemini-3.8-flash 20,
-// gemini-3.5-flash-lite 500). When one runs out, requests move to the next model instead of failing.
+// Each model has its own free daily request pool (in this project: gemini-3.5-flash-lite 500, gemini-3.8-flash 20;
+// gemini-3.1-flash-lite is the default). When one runs out, requests move to the next model instead of failing.
 
-/** Tried in this order after the preferred model. Cheapest (and largest free pool) last. */
-export const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+/** Tried in this order after the preferred model. Flash-Lite first, the small-pool full Flash last. */
+export const FALLBACK_MODELS = [DEFAULT_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const EXHAUSTED_KEY = 'groundwork.aiExhausted';
 
 /** model -> epoch ms when its daily pool resets (remembered across reloads so used-up models are skipped). */

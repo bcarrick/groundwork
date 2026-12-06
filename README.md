@@ -86,7 +86,7 @@ Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/
 
 1. Firebase console → AI Services → AI Logic → **Get started**, and choose the Gemini Developer API.
 2. App Check (Security → App Check): register a reCAPTCHA Enterprise key for the web app and put its site key in `APP_CHECK_SITE_KEY` in `src/cloud/firebase.ts`. On localhost the debug provider is used: copy the debug token from the browser console and add it under **Manage debug tokens**.
-3. The model defaults to `gemini-4-hydrogen`. To try another model in one browser, set `localStorage['groundwork.aiModel']`.
+3. The model defaults to `gemini-3.1-flash-lite` (single source: `ai-model.txt`, checked by `npm test`), with `gemini-3.5-flash-lite` and `gemini-3.8-flash` as fallbacks when a daily pool runs out. To try another model in one browser, set `localStorage['groundwork.aiModel']`.
 
 ## Design with AI assistants
 
