@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { themeChoices, useAppearance } from './appearance';
 import { VisitWorkspace } from './VisitWorkspace';
 import { currentLocation, recentFix, watchLocation } from './device';
-import { addressSearch, downloadPack, parcelsAt } from './gis';
+import { downloadPack, parcelsAt } from './gis';
+import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
+  type AddressLocation, type AddressSuggestion } from '../gis/addressLookup';
 import { archiveLimit, decodeVisit, exportVisit, mergeVisit, newProjectFromVisit, type ImportedVisit } from './files';
 import { inParcel, newVisit, type Fix, type JobPack, type Parcel, type Position, type Visit } from './model';
 import { practiceVisit } from './practice';
@@ -46,7 +48,10 @@ export function FieldApp() {
   const [gpsError, setGpsError] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [addressResults, setAddressResults] = useState<{ label: string; point: Position }[]>([]);
+  const [addressResults, setAddressResults] = useState<AddressLocation[]>([]);
+  const [addressSuggestions, setAddressSuggestions] = useState<AddressSuggestion[]>([]);
+  const [addressMode, setAddressMode] = useState<'typing' | 'searched' | 'selected'>('selected');
+  const addressRequest = useRef(0);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState('');
@@ -93,6 +98,40 @@ export function FieldApp() {
     void speechReady().then(setSpeech).catch(() => {});
     return () => { stopped = true; };
   }, [reload]);
+
+  const savedAddresses = new Set<string>();
+  const matchingVisits = addressMode === 'selected' ? [] : visits.flatMap((saved) => {
+    const label = saved.parcel?.record.address || saved.title;
+    const id = addressKey(label);
+    if (saved.practice || !matchesAddress(label, query) || savedAddresses.has(id)) return [];
+    savedAddresses.add(id);
+    return [{ saved, label }];
+  }).slice(0, 4);
+  const matchingProjects = addressMode === 'selected' ? [] : projects.flatMap((project) => {
+    const label = project.address?.trim();
+    if (!label || !matchesAddress(label, query) || savedAddresses.has(addressKey(label))) return [];
+    savedAddresses.add(addressKey(label));
+    return [{ project, label }];
+  }).slice(0, 4);
+  const exactSavedVisit = matchingVisits.find(({ label }) => addressKey(label) === addressKey(query));
+  const exactSavedAddress = Boolean(exactSavedVisit) || matchingProjects
+    .some(({ label }) => addressKey(label) === addressKey(query));
+  const publicSuggestions = addressSuggestions.filter(({ label }) => !savedAddresses.has(addressKey(label)));
+
+  useEffect(() => {
+    if (page !== 'setup' || addressMode !== 'typing' || !online || exactSavedAddress || !canSuggestAddresses(query)) return;
+    const controller = new AbortController();
+    const version = addressRequest.current;
+    const timer = window.setTimeout(() => {
+      void suggestNysAddresses(query.trim(), controller.signal).then((results) => {
+        if (version === addressRequest.current && !controller.signal.aborted) setAddressSuggestions(results);
+      }).catch(() => {});
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [page, query, online, addressMode, exactSavedAddress]);
 
   useEffect(() => {
     if (isNativeField || (page !== 'setup' && page !== 'inbox')) return;
@@ -186,6 +225,10 @@ export function FieldApp() {
     window.scrollTo(0, 0);
   }
   function go(next: Page) {
+    if (page === 'setup' && next !== 'setup') {
+      addressRequest.current++;
+      setBusy('');
+    }
     userLookup.current = true;
     setStatus('');
     setPage(next);
@@ -222,47 +265,106 @@ export function FieldApp() {
     } catch (e) { setStatus(errorText(e)); } finally { setBusy(''); }
   }
 
+  function changeAddress(text: string) {
+    addressRequest.current++;
+    setQuery(text);
+    setAddressMode('typing');
+    setAddressResults([]);
+    setAddressSuggestions([]);
+    setCandidates([]);
+    setStatus('');
+    setBusy('');
+  }
+
   async function lookup(point: Position, label: string, accuracy?: number) {
+    const version = ++addressRequest.current;
     userLookup.current = true;
+    setAddressMode('selected');
+    setAddressResults([]);
+    setAddressSuggestions([]);
     setBusy('Loading Monroe County parcels…');
     setStatus('');
     setCandidates([]);
+    const cached = visits.find((v) => v.parcel && !v.practice && inParcel(v.parcel, point))?.parcel;
     try {
       const matches = online ? await parcelsAt(point) : [];
-      const cached = visits.find((v) => v.parcel && !v.practice && inParcel(v.parcel, point))?.parcel;
+      if (addressRequest.current !== version) return;
       const parcels = matches.length ? matches : cached ? [cached] : [];
       setCandidates(parcels.length ? parcels.map((parcel) => ({ point, label: parcel.record.address ?? label, parcel, gps: accuracy }))
         : [{ point, label, gps: accuracy }]);
-      setAddressResults([]);
-      setPage('setup');
     } catch (e) {
-      const cached = visits.find((v) => v.parcel && !v.practice && inParcel(v.parcel, point))?.parcel;
+      if (addressRequest.current !== version) return;
       setCandidates([{ point, label, parcel: cached, gps: accuracy }]);
-      setPage('setup');
-      setStatus(`The parcel lookup could not finish. ${errorText(e)}`);
-    } finally { setBusy(''); }
+      setStatus('Parcel lookup is unavailable. You can continue with the selected location.');
+    } finally {
+      if (addressRequest.current === version) setBusy('');
+    }
   }
+
+  function selectSavedVisit(saved: Visit, label: string) {
+    changeAddress(label);
+    setAddressMode('selected');
+    if (saved.projectId && !lockedSiteLink) setLinkedProject(saved.projectId);
+    setCandidates([{ point: saved.target, parcel: saved.parcel, label }]);
+  }
+
   async function locate() {
+    const version = ++addressRequest.current;
     userLookup.current = true;
+    setAddressMode('selected');
+    setAddressSuggestions([]);
+    setAddressResults([]);
+    setCandidates([]);
     setBusy('Finding your GPS position…');
     setStatus('');
     try {
       const result = recentFix(fix) ?? await currentLocation();
-      await lookup(result.point, 'Current location', result.accuracy);
-    } catch (e) { setStatus(errorText(e)); setBusy(''); }
+      if (addressRequest.current === version) await lookup(result.point, 'Current location', result.accuracy);
+    } catch (e) {
+      if (addressRequest.current === version) { setStatus(errorText(e)); setBusy(''); }
+    }
   }
-  async function search() {
+
+  async function search(text = query, key?: string) {
+    if (!key && text === query && exactSavedVisit) {
+      selectSavedVisit(exactSavedVisit.saved, exactSavedVisit.label);
+      return;
+    }
+    const version = ++addressRequest.current;
     userLookup.current = true;
+    setAddressMode('searched');
     setBusy('Searching addresses…');
     setCandidates([]);
     setAddressResults([]);
+    setAddressSuggestions([]);
     setStatus('');
+    const input = text.trim();
     try {
-      const results = await addressSearch(query.trim());
-      if (!results.length) { setStatus('No matching addresses. Include the city and state, or enter latitude, longitude.'); return; }
-      if (results.length === 1) await lookup(results[0].point, results[0].label);
-      else setAddressResults(results);
-    } catch (e) { setStatus(errorText(e)); } finally { setBusy(''); }
+      const coordinates = key ? undefined : addressCoordinates(input);
+      if (coordinates) { await lookup(coordinates.point, coordinates.label); return; }
+      if (!canSuggestAddresses(input)) {
+        setStatus('Enter a street address or coordinates.');
+        return;
+      }
+      if (!online) {
+        setStatus('Address search needs an internet connection. You can still use a saved visit, GPS, or coordinates.');
+        return;
+      }
+      const results = await findNysAddresses(input, key);
+      if (addressRequest.current !== version) return;
+      if (key && results[0]) { await lookup(results[0].point, results[0].label); return; }
+      if (results.length) { setAddressResults(results); return; }
+      const suggestions = key ? [] : await suggestNysAddresses(input);
+      if (addressRequest.current !== version) return;
+      setAddressSuggestions(suggestions);
+      if (!suggestions.length && !exactSavedAddress) {
+        setStatus('No matching New York address. Check the street number and add a city or ZIP code.');
+      }
+    } catch (e) {
+      if (addressRequest.current === version) setStatus(errorText(e));
+    } finally {
+      if (addressRequest.current === version) setBusy('');
+    }
   }
   async function edit(change: (current: Visit) => Visit) {
     if (!visit) throw new Error('Open a visit first.');
@@ -400,7 +502,7 @@ export function FieldApp() {
         <section className="field-hero">
           <div className="field-hero-copy"><p className="field-eyebrow"><span /> Groundwork Studio</p>
             <h1>Field visits</h1><p>Walk the property, map the work, and bring your site notes into the design.</p>
-            <button className="field-btn hero-action" onClick={() => { go('setup'); setCandidates([]); setAddressResults([]); }}><Plus size={19} /> New visit</button>
+            <button className="field-btn hero-action" onClick={() => { go('setup'); changeAddress(''); }}><Plus size={19} /> New visit</button>
           </div>
           <div className="hero-map" aria-hidden="true"><div /><div /><div /><div /><div /><div /><i /><Compass size={31} strokeWidth={1.1} /></div>
         </section>
@@ -431,9 +533,26 @@ export function FieldApp() {
         <div className="field-card field-detail">
           <button className="field-btn primary locate" onClick={() => void locate()} disabled={Boolean(busy)}><LocateFixed size={19} /> Use my location</button>
           <form onSubmit={(e) => { e.preventDefault(); void search(); }}><label>Property address or coordinates
-            <span className="field-search"><input type="search" placeholder="Street address, Rochester, NY" value={query} maxLength={220}
-              onChange={(e) => setQuery(e.target.value)} required /><button className="field-btn secondary" disabled={Boolean(busy)}><Search size={17} /> Search</button></span>
+            <span className="field-search"><input type="search" placeholder="Street address, Rochester, NY" value={query} maxLength={220} autoComplete="off"
+              onChange={(e) => changeAddress(e.target.value)} required /><button className="field-btn secondary" disabled={Boolean(busy)}><Search size={17} /> Search</button></span>
           </label></form>
+          {(matchingVisits.length > 0 || matchingProjects.length > 0 || publicSuggestions.length > 0) &&
+            <div className="field-address-options" role="group" aria-label="Address suggestions">
+              {matchingVisits.map(({ saved, label }) => <button key={saved.id} type="button" className="field-result result-button" disabled={Boolean(busy)} onClick={() => selectSavedVisit(saved, label)}>
+                <FolderOpen size={19} /> <span>{label}<small>Saved visit{saved.projectName ? ' · ' + saved.projectName : ''}</small></span><ChevronRight size={17} />
+              </button>)}
+              {matchingProjects.map(({ project, label }) => <button key={project.id} type="button" className="field-result result-button" disabled={Boolean(busy)} onClick={() => {
+                if (!lockedSiteLink) setLinkedProject(project.id);
+                setQuery(label);
+                void search(label);
+              }}>
+                <FolderOpen size={19} /> <span>{label}<small>Saved project · {project.name}</small></span><ChevronRight size={17} />
+              </button>)}
+              {publicSuggestions.map(({ label, key }) =>
+                <button key={key} type="button" className="field-result result-button" disabled={Boolean(busy)} onClick={() => { setQuery(label); void search(label, key); }}>
+                  <MapPin size={19} /> <span>{label}</span><ChevronRight size={17} />
+                </button>)}
+            </div>}
           {projects.length > 0 && <label>Link to a Groundwork project<select value={linkedProject} onChange={(e) => setLinkedProject(e.target.value)}>
             <option value="">Choose later</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select></label>}

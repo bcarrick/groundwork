@@ -5,29 +5,9 @@ import { fetchUSAStructuresNear, MONROE_COUNTY_PARCELS_URL, parcelRecordFromFeat
 import { contains, distance, inParcel, openRing, projectPoint, validPosition, type Bounds, type JobPack, type Parcel, type Position, type RasterTile, type Visit } from './model';
 
 const NYS = 'https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer';
-const NYS_ADDRESS = 'https://gisservices.its.ny.gov/arcgis/rest/services/Locators/Street_and_Address_Composite/GeocodeServer';
 export const NYS_CREDIT = 'NYS ITS Geospatial Services · 2023 orthoimagery';
 const fields = 'OBJECTID,COUNTYSBL,PRINTKEY,PARCELADDRESS,PARCELADDRESSNUMBER,ACRES,YEARBUILT,NUMBEROFSTORIES';
 const county = 'Monroe County, NY tax parcels';
-
-export async function addressSearch(text: string) {
-  const coord = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
-  if (coord) {
-    const point: Position = [Number(coord[2]), Number(coord[1])];
-    if (validPosition(point)) return [{ label: text, point }];
-    throw new Error('Enter latitude and longitude in decimal degrees.');
-  }
-  if (text.trim().length < 4) throw new Error('Enter a street address or latitude, longitude.');
-  const maxLocations = '6';
-  const url = new URL(`${NYS_ADDRESS}/findAddressCandidates`);
-  url.search = new URLSearchParams({ SingleLine: text, maxLocations, outSR: '4326', matchOutOfRange: 'false', f: 'json' }).toString();
-  const response = await nativeFetchText(url.href, { timeoutSecs: 15 });
-  if (response.status !== 200) throw new Error('Address lookup is unavailable. Try GPS or enter coordinates.');
-  const body = JSON.parse(response.text) as { error?: unknown; candidates?: { address: string; score: number; location: { x: number; y: number } }[] };
-  if (body.error) throw new Error('The NYS address service returned an error. Try GPS or enter coordinates.');
-  return (body.candidates ?? []).filter((r) => r.score >= 80 && validPosition([r.location.x, r.location.y]))
-    .map((r) => ({ label: r.address, point: [r.location.x, r.location.y] as Position }));
-}
 
 export async function parcelsAt(point: Position): Promise<Parcel[]> {
   const [lon, lat] = point;
