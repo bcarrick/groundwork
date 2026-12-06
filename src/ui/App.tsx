@@ -66,8 +66,19 @@ export function App() {
       <Dialogs />
       <div className="toasts">
         {toasts.map((t) => (
-          <div key={t.id} className={'toast ' + t.kind}>
-            {t.text}
+          <div key={t.id} className={'toast ' + t.kind} role="status">
+            <span>{t.text}</span>
+            {t.action && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  t.action!.run();
+                  store.dismissToast(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

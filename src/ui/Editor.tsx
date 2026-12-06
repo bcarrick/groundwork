@@ -66,6 +66,7 @@ import {
 } from '../app/commands';
 import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
+import { TipCoach } from './tips';
 import { fmtLen, fmtMoney } from '../lib/units';
 import { computeEstimate } from '../data/smartData';
 import { DEFAULT_FINANCING, monthlyPayment, parseBudgetRangeTarget } from '../crm/types';
@@ -239,6 +240,7 @@ export function Editor() {
 
         {pages && <PageEditor />}
         <HintBar />
+        {!pages && <TipCoach />}
         {!presentation && !pages && <SelectionActionBar />}
         {ctx && <ContextMenu state={ctx} onClose={() => setCtx(null)} />}
       </div>

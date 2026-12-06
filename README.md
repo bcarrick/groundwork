@@ -30,6 +30,12 @@ Download the latest build from **Actions → Build Windows Installer → Artifac
 - **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer
 - **Native Windows File Dialogs**: `.gwnative` and `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
 
+## Working in the editor
+
+With nothing selected, the right-hand inspector shows Project Settings in four tabs: **Site** (lot size, site data imports, terrain), **Scene** (time of day, lighting, sky and season), **Analysis** (setbacks, sun hours, drainage) and **Details** (client, pipeline, object list). Only the most-used section of each tab starts open; the others collapse to a one-line summary and remember whether you opened them.
+
+The first time you use each tool, shape or mode, a short tip explains it and lists its keys (Ctrl, Shift, Enter, Delete). Each tip shows once; turn tips off, or show them all again, under Settings → Tool tips. The tips live in `src/ui/tips.tsx`, with the same ids and text as Groundwork on the web and Groundwork Native.
+
 ## Local Development Prerequisites (Windows 10 / 11)
 
 1. **Node.js 22+** — https://nodejs.org

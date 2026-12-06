@@ -1333,6 +1333,10 @@ textarea.input {
   align-items: center;
 }
 .toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  animation: toast-in 0.18s ease-out;
   background: #23272e;
   border: 1px solid var(--border-strong);
   color: #fff;
@@ -1340,6 +1344,25 @@ textarea.input {
   padding: 8px 14px;
   box-shadow: var(--shadow);
   font-size: 12.5px;
+}
+.toast-action {
+  background: none;
+  border: none;
+  color: #9fdcb0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 .toast.error {
   background: #8f2222;
@@ -4373,4 +4396,203 @@ table.data input.input {
   font-size: 11px;
   color: var(--text-2);
   line-height: 1.4;
+}
+
+/* ------------------------------------------------------------ link button */
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-bright);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ compact inspector: summaries, tiles, more */
+.section-summary {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 8px;
+}
+.section.collapsed .section-head {
+  padding-bottom: 10px;
+}
+.section-head:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 58px;
+  padding: 8px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.tile svg {
+  color: var(--accent-bright);
+}
+.tile:hover {
+  background: var(--panel-3);
+  border-color: rgba(166, 203, 176, 0.45);
+}
+.more-opts {
+  margin-top: 4px;
+}
+.more-opts > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+.more-opts > summary::-webkit-details-marker {
+  display: none;
+}
+.more-opts > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.12s;
+  margin-right: 2px;
+}
+.more-opts[open] > summary::before {
+  transform: rotate(45deg);
+}
+.more-opts > summary:hover {
+  color: var(--text);
+}
+.more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+/* ------------------------------------------------------------ first-use tool tips */
+.tip-coach {
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100% - 24px));
+  z-index: 40;
+  background: rgba(30, 34, 40, 0.97);
+  border: 1px solid rgba(166, 203, 176, 0.38);
+  border-radius: 11px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  padding: 11px 13px 10px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  animation: tip-in 0.22s ease-out;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+.tip-coach-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent-bright);
+  font-size: 13px;
+}
+.tip-coach-head b {
+  flex: 1;
+  color: var(--text);
+}
+.tip-coach-x {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 5px;
+  display: inline-flex;
+}
+.tip-coach-x:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+.tip-coach p {
+  margin: 6px 0 0;
+  color: var(--text-2);
+}
+.tip-coach p.tip-coach-method {
+  color: var(--text);
+}
+.tip-coach-keys {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.tip-coach-keys kbd {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel-3);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-right: 3px;
+}
+.tip-coach-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.link-btn.subtle {
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+.link-btn.subtle:hover {
+  color: var(--text-2);
+  text-decoration: underline;
 }

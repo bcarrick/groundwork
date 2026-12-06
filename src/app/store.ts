@@ -120,7 +120,7 @@ export interface AppState {
   constructionView: 'markup' | 'pages';
   activeLayer: string;
   activePage: string | null;
-  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success' }[];
+  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: { label: string; run: () => void } }[];
   canUndo: boolean;
   canRedo: boolean;
   /** increments to request re-render of overlays (tool previews) */
@@ -338,10 +338,16 @@ class Store {
     this.emit();
   }
 
-  toast(text: string, kind: 'info' | 'error' | 'success' = 'info') {
+  /** Show a short message. An optional action adds a button (e.g. Undo) and keeps the toast up longer. */
+  toast(text: string, kind: 'info' | 'error' | 'success' = 'info', action?: { label: string; run: () => void }) {
     const id = this.toastId++;
-    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-    setTimeout(() => this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3500);
+    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind, action }] }));
+    setTimeout(() => this.dismissToast(id), action ? 10000 : kind === 'error' ? 6000 : 3500);
+    return id;
+  }
+
+  dismissToast(id: number) {
+    this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   }
 
   bumpOverlay() {
