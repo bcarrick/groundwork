@@ -24,3 +24,9 @@ test('no retired model names in src or the README', () => {
   assert.doesNotMatch(src, /hydrogen/);
   assert.doesNotMatch(read('README.md'), /hydrogen/);
 });
+
+test('AI calls use the separate AI Firebase app, not the main one', () => {
+  assert.match(src, /import \{ aiApp \} from '..\/cloud\/firebase'/);
+  assert.match(src, /getAI\(aiApp,/);
+  assert.doesNotMatch(src, /getAI\(app,/);
+});

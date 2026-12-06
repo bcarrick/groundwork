@@ -84,7 +84,7 @@ Open a project (usually a Property Capture "before"), then **Assistants → AI P
 
 Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. It runs through Firebase AI Logic with the Gemini Developer API (`src/ai/gemini.ts`). Setup:
 
-1. Firebase console → AI Services → AI Logic → **Get started**, and choose the Gemini Developer API.
+1. Firebase console → AI Services → AI Logic → **Get started**, and choose the Gemini Developer API in the separate free-tier project `armstrong-property-care-ai` (no billing; `aiApp` in `src/cloud/firebase.ts`). Storage, Firestore and Auth stay on `armstrong-property-care-55f43`.
 2. App Check (Security → App Check): register a reCAPTCHA Enterprise key for the web app and put its site key in `APP_CHECK_SITE_KEY` in `src/cloud/firebase.ts`. On localhost the debug provider is used: copy the debug token from the browser console and add it under **Manage debug tokens**.
 3. The model defaults to `gemini-3.1-flash-lite` (single source: `ai-model.txt`, checked by `npm test`), with `gemini-3.5-flash-lite` and `gemini-3.8-flash` as fallbacks when a daily pool runs out. To try another model in one browser, set `localStorage['groundwork.aiModel']`.
 

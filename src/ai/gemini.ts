@@ -1,11 +1,11 @@
 // In-app design assistant: Gemini through Firebase AI Logic (the Gemini Developer API backend, so no API
-// key lives in the app; Firebase App Check protects it). Two jobs:
+// key lives in the app; Firebase App Check protects it). It runs on the separate free-tier AI project (aiApp). Two jobs:
 //   1. planProposals(): read the customer's wishes plus the captured "before" design and write a brief and
 //      several proposal options (structured JSON).
 //   2. runDesignAgent(): carry out one option, or an edit request, by calling the same design tools the
 //      MCP connector uses (runAgentTool), live in the editor. Every change is one undo step.
 import { getAI, getGenerativeModel, GoogleAIBackend, type ChatSession, type Part } from 'firebase/ai';
-import { app } from '../cloud/firebase';
+import { aiApp } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
 import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
@@ -25,7 +25,7 @@ export function modelName(): string {
 
 let ai: ReturnType<typeof getAI> | null = null;
 function service() {
-  ai ??= getAI(app, { backend: new GoogleAIBackend() });
+  ai ??= getAI(aiApp, { backend: new GoogleAIBackend() });
   return ai;
 }
 
