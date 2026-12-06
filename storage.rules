@@ -1,0 +1,38 @@
+rules_version = '2';
+
+// Groundwork Storage rules. The only files are Groundwork Field visit packages:
+//   users/{uid}/fieldVisits/{visitId}/{packageId}   a ZIP with the visit's .gwnative design inside
+// listed by the Firestore document users/{uid}/fieldVisits/{visitId} (see firestore.rules). Same access model as
+// Firestore: a verified Google account that is the owner or on the access list, and only its own folder.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isMember() {
+      return signedIn() && (myEmail() == 'armstrongpropertycareco@gmail.com'
+        || firestore.exists(/databases/(default)/documents/access/$(myEmail())));
+    }
+    function isMe(userId) {
+      return isMember() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/fieldVisits/{visitId}/{packageId} {
+      allow read: if isMe(userId);
+      // Packages are written by the phone; capped at 200 MB (the web app refuses larger ones too).
+      allow create, update: if isMe(userId)
+        && visitId.matches('^[A-Za-z0-9._-]{1,200}$')
+        && packageId.matches('^[A-Za-z0-9._-]{1,200}$')
+        && request.resource.size <= 200 * 1024 * 1024;
+      allow delete: if isMe(userId);
+    }
+
+    // Everything else is closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

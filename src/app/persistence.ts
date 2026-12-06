@@ -3,16 +3,18 @@
 // synced to that account in the cloud (src/cloud/sync.ts), with these databases as the fast offline copy.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { Project } from '../model/types';
-import type { OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
+import type { ActivityEntry, OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
 import { defaultProjectCrm, stageMeta } from '../crm/types';
 import { syncClientFromProject } from '../crm/clients';
 import { store } from './store';
-import { newProject } from '../model/defaults';
 import { SiteModel } from '../model/site';
 import { computeEstimate } from '../data/smartData';
 import { uid } from '../lib/random';
 import { isTauri, openProjectTextNative, saveBlobNative } from './desktop';
-import { fromSharedFile, projectFileText } from './interop';
+import { projectFileText } from './interop';
+import { migrate, parseProjectText } from './projectFile';
+
+export { migrate, parseProjectText };
 import { scheduleProjectUpload, deleteCloudProject, type LocalStore } from '../cloud/sync';
 import { listClients, putClientLocal, removeClientLocal, useClientStorage, legacyClientsDB, clientsStore } from '../crm/clients';
 
@@ -229,6 +231,28 @@ export async function updateProjectCrmFromHome(
   return meta;
 }
 
+/**
+ * Keep a project that isn't open in the editor (Field visit imports). Refuses to overwrite a saved project,
+ * and leaves the client directory alone (the import copies the client link instead of re-syncing details).
+ */
+export async function saveNewProject(p: Project): Promise<void> {
+  if (await get(p.id, projectsDB)) throw new Error(`A project with id ${p.id} already exists`);
+  await set(p.id, p, projectsDB);
+  await writeIndex(metaFromProject(p));
+}
+
+/** Add one activity to a saved project's CRM log unless an entry with that id is there; nothing else changes. */
+export async function addProjectActivityOnce(id: string, entry: ActivityEntry): Promise<void> {
+  const existing = (await get(id, projectsDB)) as Project | undefined;
+  if (!existing || existing.crm?.activities?.some((a) => a.id === entry.id)) return;
+  const crm: ProjectCrm = { ...defaultProjectCrm(existing.id), ...(existing.crm ?? {}) };
+  crm.activities = [entry, ...(crm.activities ?? [])];
+  const updated: Project = { ...existing, crm, modified: Date.now() };
+  await set(id, updated, projectsDB);
+  const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  await writeIndex(metaFromProject(updated, list.find((m) => m.id === id)?.thumb));
+}
+
 /** Duplicate an existing saved project as a new Good/Better/Best design option linked to the same client. */
 export async function duplicateProjectAsOption(
   sourceId: string,
@@ -313,26 +337,6 @@ export async function deleteProject(id: string, opts: { cloud?: boolean } = {}) 
     const m = (await get(k, mediaDB)) as MediaItem | undefined;
     if (m && m.projectId === id) await del(k, mediaDB);
   }
-}
-
-/** Fill in fields added in later versions so old files keep opening. */
-export function migrate(p: Project): Project {
-  const d = newProject();
-  const out: Project = { ...d, ...p, info: { ...d.info, ...(p.info ?? {}) }, env: { ...d.env, ...(p.env ?? {}) }, terrain: { ...d.terrain, ...(p.terrain ?? {}) }, storyboard: { ...d.storyboard, ...(p.storyboard ?? {}) } };
-  out.layers = p.layers?.length ? p.layers : d.layers;
-  out.pages = p.pages?.length ? p.pages : d.pages;
-  out.cameras = p.cameras ?? [];
-  out.customMaterials = p.customMaterials ?? [];
-  out.prices = p.prices ?? {};
-  out.objects = (p.objects ?? []).filter((o) => o && o.id && o.type);
-  out.planAppearance = p.planAppearance ?? { style: 'standard' };
-  out.customEstimateItems = p.customEstimateItems ?? [];
-  if (p.photoDesign) out.photoDesign = p.photoDesign;
-  if (p.importedModels) out.importedModels = p.importedModels;
-  if (p.importedMaterials) out.importedMaterials = p.importedMaterials;
-  if (p.initialCameraID) out.initialCameraID = p.initialCameraID;
-  out.crm = { ...defaultProjectCrm(out.id), ...(p.crm ?? {}) };
-  return out;
 }
 
 // ------------------------------------------------------------------ autosave
@@ -500,13 +504,6 @@ export function pickFile(accept: string): Promise<File | null> {
   });
 }
 
-export function parseProjectText(text: string): Project {
-  const raw = JSON.parse(text);
-  if (raw?.format !== 'groundwork') throw new Error('Not a Groundwork project file');
-  const m = migrate(fromSharedFile(raw));
-  m.id = uid('prj');
-  return m;
-}
 
 export async function importProjectFile(): Promise<Project | null> {
   try {

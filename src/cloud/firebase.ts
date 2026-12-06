@@ -1,4 +1,4 @@
-// Firebase setup: Google sign-in (Auth) and per-user cloud storage (Firestore).
+// Firebase setup: Google sign-in (Auth), per-user cloud storage (Firestore) and files (Storage).
 //
 // The web config below is public by design: Firebase protects data with security rules (firestore.rules),
 // not by hiding this key. Who may sign in is the owner below plus the people on the access list in Firestore
@@ -7,6 +7,7 @@ import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBtI-vFrwXOfotVapSvv8840-Ny9Ed_0q8',
@@ -40,3 +41,5 @@ export const db = initializeFirestore(app, {
   ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+// Files too big for Firestore (Groundwork Field visit packages). Rules: storage.rules.
+export const storage = getStorage(app);
