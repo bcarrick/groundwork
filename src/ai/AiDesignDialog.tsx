@@ -12,7 +12,7 @@ import { uid } from '../lib/random';
 import { Modal } from '../ui/Dialogs';
 import { Markdown } from './Markdown';
 import { Button, Segmented, TextInput, Toggle } from '../ui/kit';
-import { planProposals, runDesignAgent, optionInstructions, explainAiError, isBillingError, lastModelUsed, modelOrder, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
+import { planProposals, runDesignAgent, optionInstructions, explainAiError, isBillingError, lastModelUsed, modelOrder, BUILD_MODEL, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
 
 type Mode = 'proposals' | 'edit';
 type Phase = 'input' | 'planning' | 'review' | 'building' | 'done';
@@ -263,7 +263,7 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
     return (
       <>
         <span className="grow muted" style={{ fontSize: 12 }}>
-          Gemini · {modelOrder().join(' → ')}
+          Gemini · {modelOrder().join(' → ')} · layout: {modelOrder(BUILD_MODEL)[0]}
         </span>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" icon={<Sparkles size={14} />} disabled={!canStart} onClick={() => void (mode === 'edit' ? applyEdit() : makePlan())}>

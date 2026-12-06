@@ -4,7 +4,7 @@
 //      several proposal options (structured JSON).
 //   2. runDesignAgent(): carry out one option, or an edit request, by calling the same design tools the
 //      MCP connector uses (runAgentTool), live in the editor. Every change is one undo step.
-import { getAI, getGenerativeModel, GoogleAIBackend, type ChatSession, type Part } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, ThinkingLevel, type ChatSession, type Part } from 'firebase/ai';
 import { aiApp } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
@@ -37,6 +37,14 @@ function service() {
 export const FALLBACK_MODELS = [DEFAULT_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const EXHAUSTED_KEY = 'groundwork.aiExhausted';
 
+/**
+ * The one step that decides the layout (an option's first full build, or an edit request) runs on the stronger
+ * full Flash model; the draft and the review/budget passes stay on the default Flash-Lite. That spends one request
+ * from Flash's small daily pool per option. When that pool is used up the build falls back to the normal order.
+ * A per-browser override (localStorage['groundwork.aiModel']) wins over this for every step.
+ */
+export const BUILD_MODEL = 'gemini-3.8-flash';
+
 /** model -> epoch ms when its daily pool resets (remembered across reloads so used-up models are skipped). */
 function exhaustedUntil(): Record<string, number> {
   try {
@@ -56,9 +64,17 @@ function markExhausted(model: string, err: unknown, seconds?: number) {
   }
 }
 
-/** Models to try, preferred first, skipping those whose daily pool is used up. */
-export function modelOrder(): string[] {
-  const first = modelName();
+function hasOverride(): boolean {
+  try {
+    return !!localStorage.getItem(MODEL_KEY)?.trim();
+  } catch {
+    return false;
+  }
+}
+
+/** Models to try, preferred first, skipping those whose daily pool is used up. `prefer` goes first unless overridden. */
+export function modelOrder(prefer?: string): string[] {
+  const first = prefer && !hasOverride() ? prefer : modelName();
   const all = [first, ...FALLBACK_MODELS.filter((m) => m !== first)];
   const out = exhaustedUntil();
   const ready = all.filter((m) => !out[m]);
@@ -82,6 +98,19 @@ function isRateLimit(e: unknown): boolean {
 const BILLING_RE = /prepayment credits|credits are depleted|BILLING_DISABLED|billing (?:is )?(?:not enabled|disabled|account)|insufficient (?:funds|credit|balance)|payment required|\b402\b/i;
 export function isBillingError(e: unknown): boolean {
   return BILLING_RE.test(errText(e));
+}
+
+/**
+ * The model ran out of time on this request (Google's "Deadline expired" 503/504, or the SDK's own 180 s timeout).
+ * That's about this request's size on this model, so retrying the same model would just wait again: move on.
+ */
+function isTimeout(e: unknown): boolean {
+  return /Deadline expired|DEADLINE_EXCEEDED|\b504\b|Timeout has expired|timed out/i.test(errText(e));
+}
+
+/** Google's servers can't take the request right now (503 / UNAVAILABLE without a deadline): treat like busy. */
+function isUnavailable(e: unknown): boolean {
+  return /\b503\b|UNAVAILABLE|temporarily unavailable/i.test(errText(e)) && !isTimeout(e);
 }
 
 function isDailyQuota(e: unknown): boolean {
@@ -117,13 +146,14 @@ export function lastModelUsed(): string {
  */
 async function withFallback<T>(
   call: (model: string, previous: string | null) => Promise<T>,
-  onSwitch?: (from: string, to: string, why: 'daily' | 'busy') => void,
+  onSwitch?: (from: string, to: string, why: 'daily' | 'busy' | 'timeout') => void,
   onWait?: (model: string, seconds: number) => void,
+  prefer?: string,
 ): Promise<T> {
   let lastErr: unknown;
   let previous: string | null = null;
-  let why: 'daily' | 'busy' = 'busy';
-  for (const model of modelOrder()) {
+  let why: 'daily' | 'busy' | 'timeout' = 'busy';
+  for (const model of modelOrder(prefer)) {
     if (previous) onSwitch?.(previous, model, why);
     for (let attempt = 0; ; attempt++) {
       try {
@@ -135,7 +165,13 @@ async function withFallback<T>(
           recordError(model, e);
           throw e;
         }
-        if (!isRateLimit(e)) throw e;
+        if (isTimeout(e)) {
+          recordError(model, e);
+          lastErr = e;
+          why = 'timeout';
+          break;
+        }
+        if (!isRateLimit(e) && !isUnavailable(e)) throw e;
         recordError(model, e);
         lastErr = e;
         if (isDailyQuota(e)) {
@@ -426,7 +462,13 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
     getGenerativeModel(service(), {
       model,
       systemInstruction: DESIGN_RULES,
-      generationConfig: { responseMimeType: 'application/json', responseSchema: BATCH_SCHEMA as any },
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: BATCH_SCHEMA as any,
+        // Full Flash thinks long by default and can hit Google's ~3 min deadline on a whole-yard build; LOW keeps
+        // the better layouts and answers in time. (Flash-Lite models don't take thinking levels.)
+        ...(model === BUILD_MODEL ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+      },
     }).startChat({ history });
   let chat: ChatSession | null = null;
   let chatModel = '';
@@ -434,7 +476,7 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
   // getHistory(), so the conversation is carried to the next model from this copy, never from the failed chat.
   let history: Awaited<ReturnType<ChatSession['getHistory']>> = [];
   // Send on the current model; if its daily pool runs out, continue the same conversation on the next model.
-  const send = (parts: Part[]) =>
+  const send = (parts: Part[], prefer?: string) =>
     withFallback(
       async (model) => {
         if (!chat || chatModel !== model) {
@@ -445,8 +487,9 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
         history = await chat.getHistory();
         return res;
       },
-      (from, to, why) => run.onEvent?.({ kind: 'text', text: `${from} ${why === 'daily' ? 'reached its daily limit' : 'is busy right now'}; continuing with ${to}.` }),
+      (from, to, why) => run.onEvent?.({ kind: 'text', text: `${from} ${why === 'daily' ? 'reached its daily limit' : why === 'timeout' ? 'ran out of time on this request' : 'is busy right now'}; continuing with ${to}.` }),
       (model, secs) => run.onEvent?.({ kind: 'text', text: `${model} is busy or rate-limited; retrying in ${secs} s…` }),
+      prefer,
     );
   const reviews = run.maxTurns ?? 2;
   const stop = () => {
@@ -486,7 +529,9 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
   for (let round = 0; round <= maxRounds; round++) {
     stop();
     run.onEvent?.({ kind: 'text', text: round === 0 ? 'Planning the full build…' : `Reviewing the result (pass ${round})…` });
-    const res = await send(msg);
+    // Round 0 lays out the whole design: give it the stronger model. Corrections stay on the default.
+    const res = await send(msg, round === 0 ? BUILD_MODEL : undefined);
+    if (round === 0) run.onEvent?.({ kind: 'text', text: `Layout by ${lastModelUsed()}.` });
     const out = JSON.parse(res.response.text()) as { actions: { tool: string; args_json: string }[]; done: boolean; summary: string };
     summary = out.summary || summary;
     const errors: string[] = [];
