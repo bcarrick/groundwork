@@ -9,6 +9,7 @@ import { app } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
 import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
+import { computeEstimate, DEFAULT_PRICES } from '../data/smartData';
 
 /** Default model. Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
 export const DEFAULT_MODEL = 'gemini-4-hydrogen';
@@ -46,8 +47,8 @@ function exhaustedUntil(): Record<string, number> {
   }
 }
 
-function markExhausted(model: string, err: unknown) {
-  const secs = retrySeconds((err as Error)?.message ?? '') ?? 6 * 3600;
+function markExhausted(model: string, err: unknown, seconds?: number) {
+  const secs = seconds ?? retrySeconds((err as Error)?.message ?? '') ?? 6 * 3600;
   try {
     localStorage.setItem(EXHAUSTED_KEY, JSON.stringify({ ...exhaustedUntil(), [model]: Date.now() + secs * 1000 }));
   } catch {
@@ -65,10 +66,32 @@ export function modelOrder(): string[] {
   return ready.length ? ready : [...all].sort((a, b) => out[a] - out[b]).slice(0, 1);
 }
 
-function isDailyQuota(e: unknown): boolean {
-  const msg = (e as Error)?.message ?? '';
-  return /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg) && /per ?day|PerDay/i.test(msg);
+function errText(e: unknown): string {
+  return (e as Error)?.message ?? String(e);
 }
+
+/** Any "too many requests" answer: daily or per-minute quota, or the model being short on capacity. */
+function isRateLimit(e: unknown): boolean {
+  return /\b429\b|RESOURCE_EXHAUSTED|quota|exhausted/i.test(errText(e));
+}
+
+function isDailyQuota(e: unknown): boolean {
+  return isRateLimit(e) && /per ?day|PerDay/i.test(errText(e));
+}
+
+const LAST_ERROR_KEY = 'groundwork.aiLastError';
+/** Keep the raw error text (console + localStorage) so a refused request can be diagnosed later. */
+function recordError(model: string, e: unknown) {
+  const raw = errText(e);
+  console.warn(`[Groundwork AI] ${model} refused the request:`, raw);
+  try {
+    localStorage.setItem(LAST_ERROR_KEY, JSON.stringify({ at: new Date().toISOString(), model, error: raw.slice(0, 4000) }));
+  } catch {
+    /* ignore */
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let lastModel: string | null = null;
 /** The model that answered the most recent request. */
@@ -77,24 +100,49 @@ export function lastModelUsed(): string {
 }
 
 /**
- * Run a request on the first model with quota left. On a daily-limit error the model is remembered as used up
- * and the request is retried on the next one. Other errors (including per-minute limits) are thrown as-is.
+ * Run a request on the first model with quota left.
+ * - Daily limit: the model is remembered as used up until its reset and the next model is tried.
+ * - Any other rate limit (per-minute, or the model is busy): wait briefly and retry once on the same model;
+ *   if it is refused again, set the model aside for a few minutes and try the next one.
+ * Other errors are thrown as-is.
  */
-async function withFallback<T>(call: (model: string, previous: string | null) => Promise<T>, onSwitch?: (from: string, to: string) => void): Promise<T> {
+async function withFallback<T>(
+  call: (model: string, previous: string | null) => Promise<T>,
+  onSwitch?: (from: string, to: string, why: 'daily' | 'busy') => void,
+  onWait?: (model: string, seconds: number) => void,
+): Promise<T> {
   let lastErr: unknown;
   let previous: string | null = null;
+  let why: 'daily' | 'busy' = 'busy';
   for (const model of modelOrder()) {
-    if (previous) onSwitch?.(previous, model);
-    try {
-      const r = await call(model, previous);
-      lastModel = model;
-      return r;
-    } catch (e) {
-      if (!isDailyQuota(e)) throw e;
-      markExhausted(model, e);
-      lastErr = e;
-      previous = model;
+    if (previous) onSwitch?.(previous, model, why);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await call(model, previous);
+        lastModel = model;
+        return r;
+      } catch (e) {
+        if (!isRateLimit(e)) throw e;
+        recordError(model, e);
+        lastErr = e;
+        if (isDailyQuota(e)) {
+          markExhausted(model, e);
+          why = 'daily';
+          break;
+        }
+        const secs = retrySeconds(errText(e));
+        if (attempt === 0 && (secs == null || secs <= 30)) {
+          const wait = Math.min(30, Math.max(5, Math.ceil(secs ?? 10)));
+          onWait?.(model, wait);
+          await sleep(wait * 1000);
+          continue;
+        }
+        markExhausted(model, e, Math.max(120, Math.min(secs ?? 0, 15 * 60)));
+        why = 'busy';
+        break;
+      }
     }
+    previous = model;
   }
   throw lastErr;
 }
@@ -107,7 +155,8 @@ export function explainAiError(e: unknown): string {
   if (/appCheck\/|App attestation failed|app check token/i.test(msg)) return 'Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts.' + detail;
   if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return 'Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API).' + detail;
   if (/\b404\b|NOT_FOUND|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${modelName()}" is not available. Set a different one with localStorage['${MODEL_KEY}'] and reload.` + detail;
-  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return quotaMessage(msg);
+  if (/OVERLOADED|overloaded/.test(msg)) return 'Gemini is overloaded right now (Google’s servers are busy; your quota is fine). Try again in a few minutes.' + detail;
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return quotaMessage(msg) + (/per ?day|PerDay|per ?minute|PerMinute/i.test(msg) ? '' : detail);
   return msg;
 }
 
@@ -228,6 +277,7 @@ export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
         `Options wanted (one each, in this order): ${input.tiers.join(', ')}. Good is the essential scope, Better adds comfort and features, Best is the full vision. Custom follows the client's request exactly.`,
         input.budget ? `Client budget: ${input.budget}. Keep "better" near the budget, "good" below it, "best" may go above.` : '',
         input.zone ? `USDA zone: ${input.zone}.` : '',
+        `${priceList()}\nSize each option's scope so it fits its budget at these prices.`,
         `Customer input (from the site visit / client conversation):\n"""${input.customerInput.trim() || '(none given: propose a balanced backyard upgrade)'}"""`,
         `Current design (the "before"):\n${design.text}`,
       ]
@@ -248,6 +298,28 @@ export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
   return parsed;
 }
 
+// ------------------------------------------------------------------ pricing (the same numbers get_quantities uses)
+
+/** Installed unit prices the estimate uses (the project's own prices override the defaults). */
+function priceList(): string {
+  const own = store.get().project.prices ?? {};
+  const lines = Object.values(DEFAULT_PRICES)
+    .filter((d) => d.key !== 'object:allowance')
+    .map((d) => `${d.label}: $${own[d.key] ?? d.price}/${d.unit}`);
+  return [
+    'PRICE LIST (installed USD, used for the estimate):',
+    lines.join('; '),
+    'Patios/walks price by surface material (pavers, concrete, natural stone); beds count as mulch area; plants price by container (1-3 gal small, 5-7 gal medium, 15 gal large, box/B&B tree); lights per fixture; furniture and decor are not in the estimate.',
+  ].join('\n');
+}
+
+function estimate() {
+  const lines = computeEstimate(store.get().project, store.site());
+  return { total: lines.reduce((t, l) => t + l.total, 0), lines };
+}
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
+
 // ------------------------------------------------------------------ 2. design agent (function calling)
 
 export type AgentEvent =
@@ -261,6 +333,8 @@ export interface AgentRun {
   signal?: AbortSignal;
   /** model turns before stopping (each turn may call several tools) */
   maxTurns?: number;
+  /** Target installed cost of the new work in USD. Builds that land more than 10% over get extra passes to cut back. */
+  budget?: number;
 }
 
 // Request-efficient builds. The free tier counts requests, not tokens, so instead of one request per tool
@@ -356,13 +430,20 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
         history = await chat.getHistory();
         return res;
       },
-      (from, to) => run.onEvent?.({ kind: 'text', text: `${from} reached its daily limit; continuing with ${to}.` }),
+      (from, to, why) => run.onEvent?.({ kind: 'text', text: `${from} ${why === 'daily' ? 'reached its daily limit' : 'is busy right now'}; continuing with ${to}.` }),
+      (model, secs) => run.onEvent?.({ kind: 'text', text: `${model} is busy or rate-limited; retrying in ${secs} s…` }),
     );
   const reviews = run.maxTurns ?? 2;
   const stop = () => {
     if (run.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
   };
 
+  // The budget is for the new work only: whatever the "before" already estimates is the baseline.
+  const baseline = estimate().total;
+  const budget = run.budget && run.budget > 0 ? run.budget : 0;
+  const budgetNote = budget
+    ? `BUDGET: the new work must come to about ${usd(budget)} installed (no more than ${usd(budget * 1.1)}). The existing design already estimates ${usd(baseline)}; that does not count. Add up your edits with the price list before replying: sizes of patios, beds and structures, plant counts and containers, and light counts are what drive the cost.`
+    : '';
   run.onEvent?.({ kind: 'tool', name: 'get_design', args: {} });
   const design = await runAgentTool('get_design', {});
   run.onEvent?.({ kind: 'tool', name: 'render_plan', args: {} });
@@ -375,6 +456,8 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
         `CURRENT DESIGN:\n${design.text}`,
         `TOOL REFERENCE (args_json must match these):\n${toolReference()}`,
         await catalogDigest(store.get().project.site.zone),
+        priceList(),
+        budgetNote,
         'The site plan image with the aerial photo follows.',
       ].join('\n\n'),
     },
@@ -382,7 +465,10 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
   ];
 
   let summary = '';
-  for (let round = 0; round <= reviews; round++) {
+  // Budget-only passes on top of the normal reviews, used only while the build is over budget.
+  const maxRounds = reviews + (budget ? 2 : 0);
+  let newWork = 0;
+  for (let round = 0; round <= maxRounds; round++) {
     stop();
     run.onEvent?.({ kind: 'text', text: round === 0 ? 'Planning the full build…' : `Reviewing the result (pass ${round})…` });
     const res = await send(msg);
@@ -408,7 +494,22 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
         run.onEvent?.({ kind: 'tool-result', name: a.tool, ok: false, text });
       }
     }
-    if ((out.done && !errors.length) || round === reviews || !out.actions?.length) break;
+    const est = estimate();
+    newWork = est.total - baseline;
+    const over = budget > 0 && newWork > budget * 1.1;
+    if (!over && ((out.done && !errors.length) || round >= reviews || !out.actions?.length)) break;
+    if (round === maxRounds) break;
+    if (over) run.onEvent?.({ kind: 'text', text: `New work estimates ${usd(newWork)}, over the ${usd(budget)} target; asking for cuts.` });
+    const biggest = [...est.lines]
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 8)
+      .map((l) => `- ${l.label}: ${l.qty} ${l.unit} x $${l.unitPrice} = ${usd(l.total)}`)
+      .join('\n');
+    const budgetCheck = over
+      ? `OVER BUDGET: the new work estimates ${usd(newWork)} against a target of ${usd(budget)}, ${usd(newWork - budget)} over. Bring it to ${usd(budget)} or less: shrink or delete objects starting with the biggest lines below (smaller patio or beds, cheaper surface material, fewer or smaller-container plants, fewer lights). Do not add anything new. Keep the client's must-haves.\nBiggest cost lines:\n${biggest}`
+      : budget
+        ? `Budget check: new work estimates ${usd(newWork)} against ${usd(budget)}. Stay at or under it.`
+        : '';
     run.onEvent?.({ kind: 'tool', name: 'get_quantities', args: {} });
     const [now, qty] = [await runAgentTool('get_design', {}), await runAgentTool('get_quantities', {})];
     msg = [
@@ -418,13 +519,16 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
           `Ran ${out.actions.length} edits.${errors.length ? ` These failed:\n${errors.join('\n')}` : ' All succeeded.'}`,
           `DESIGN NOW (with the new ids):\n${now.text}`,
           `QUANTITIES AND COST:\n${qty.text}`,
+          budgetCheck,
           'Check the plan image below for overlaps, misplacements, things off the lot or on the house, and the budget. Return only the corrective edits (update_object / delete_objects / additions), or done=true with an empty list and the final summary.',
         ].join('\n\n'),
       },
       ...(await planImage()),
     ];
   }
-  return summary || 'Done.';
+  // The model's own cost claims are guesses; report the real estimate.
+  const cost = budget ? ` Estimated new work: ${usd(newWork)} (target ${usd(budget)}).` : '';
+  return (summary || 'Done.') + cost;
 }
 
 /** Instructions for building one proposal option on a copy of the "before". */

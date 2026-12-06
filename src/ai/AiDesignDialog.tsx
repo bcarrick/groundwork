@@ -156,7 +156,7 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
         if (!copy) throw new Error('Could not copy the design. Save it and try again.');
         store.loadProject(copy);
         try {
-          const summary = await runDesignAgent({ instructions: optionInstructions(plan, opt, input), onEvent, signal: ctl.signal });
+          const summary = await runDesignAgent({ instructions: optionInstructions(plan, opt, input), budget: opt.budget, onEvent, signal: ctl.signal });
           push(summary, 'say');
           store.update(
             (d) => {
