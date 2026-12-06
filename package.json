@@ -12,7 +12,8 @@
     "field:assets": "node server/speech-assets.mjs",
     "build:native": "vite build --mode native && node server/native-assets.mjs",
     "sync:native": "npm run build:native && cap sync ios",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "check:ai-model": "bash scripts/check-ai-model.sh"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",
