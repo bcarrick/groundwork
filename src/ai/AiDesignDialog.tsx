@@ -12,7 +12,7 @@ import { uid } from '../lib/random';
 import { Modal } from '../ui/Dialogs';
 import { Markdown } from './Markdown';
 import { Button, Segmented, TextInput, Toggle } from '../ui/kit';
-import { planProposals, runDesignAgent, optionInstructions, explainAiError, modelName, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
+import { planProposals, runDesignAgent, optionInstructions, explainAiError, lastModelUsed, modelOrder, type ProposalPlan, type Tier, type AgentEvent } from './gemini';
 
 type Mode = 'proposals' | 'edit';
 type Phase = 'input' | 'planning' | 'review' | 'building' | 'done';
@@ -162,7 +162,7 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
             (d) => {
               if (!d.crm) return;
               d.crm.activities = [
-                { id: uid('act'), date: Date.now(), kind: 'revision', text: `AI (${modelName()}) built "${opt.name}" from "${before.name}". ${summary.slice(0, 400)}` },
+                { id: uid('act'), date: Date.now(), kind: 'revision', text: `AI (${lastModelUsed()}) built "${opt.name}" from "${before.name}". ${summary.slice(0, 400)}` },
                 ...(d.crm.activities ?? []),
               ];
               d.info.notes = [d.info.notes, `${opt.name}: ${opt.summary}\n${opt.scope.map((s) => `• ${s}`).join('\n')}`].filter(Boolean).join('\n\n');
@@ -263,7 +263,7 @@ export function AiDesignDialog({ onClose, initialMode }: { onClose: () => void; 
     return (
       <>
         <span className="grow muted" style={{ fontSize: 12 }}>
-          Gemini · {modelName()}
+          Gemini · {modelOrder().join(' → ')}
         </span>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" icon={<Sparkles size={14} />} disabled={!canStart} onClick={() => void (mode === 'edit' ? applyEdit() : makePlan())}>

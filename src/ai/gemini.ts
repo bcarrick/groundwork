@@ -4,7 +4,7 @@
 //      several proposal options (structured JSON).
 //   2. runDesignAgent(): carry out one option, or an edit request, by calling the same design tools the
 //      MCP connector uses (runAgentTool), live in the editor. Every change is one undo step.
-import { getAI, getGenerativeModel, GoogleAIBackend, type Part } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, type ChatSession, type Part } from 'firebase/ai';
 import { app } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
@@ -26,6 +26,77 @@ let ai: ReturnType<typeof getAI> | null = null;
 function service() {
   ai ??= getAI(app, { backend: new GoogleAIBackend() });
   return ai;
+}
+
+// ------------------------------------------------------------------ model fallback
+// Each model has its own free daily request pool (in this project: gemini-4-hydrogen 20, gemini-3.8-flash 20,
+// gemini-3.5-flash-lite 500). When one runs out, requests move to the next model instead of failing.
+
+/** Tried in this order after the preferred model. Cheapest (and largest free pool) last. */
+export const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const EXHAUSTED_KEY = 'groundwork.aiExhausted';
+
+/** model -> epoch ms when its daily pool resets (remembered across reloads so used-up models are skipped). */
+function exhaustedUntil(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(EXHAUSTED_KEY) || '{}') as Record<string, number>;
+    return Object.fromEntries(Object.entries(all).filter(([, t]) => t > Date.now()));
+  } catch {
+    return {};
+  }
+}
+
+function markExhausted(model: string, err: unknown) {
+  const secs = retrySeconds((err as Error)?.message ?? '') ?? 6 * 3600;
+  try {
+    localStorage.setItem(EXHAUSTED_KEY, JSON.stringify({ ...exhaustedUntil(), [model]: Date.now() + secs * 1000 }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Models to try, preferred first, skipping those whose daily pool is used up. */
+export function modelOrder(): string[] {
+  const first = modelName();
+  const all = [first, ...FALLBACK_MODELS.filter((m) => m !== first)];
+  const out = exhaustedUntil();
+  const ready = all.filter((m) => !out[m]);
+  // Everything used up: try the one that resets first, so the error shows a real retry time.
+  return ready.length ? ready : [...all].sort((a, b) => out[a] - out[b]).slice(0, 1);
+}
+
+function isDailyQuota(e: unknown): boolean {
+  const msg = (e as Error)?.message ?? '';
+  return /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg) && /per ?day|PerDay/i.test(msg);
+}
+
+let lastModel: string | null = null;
+/** The model that answered the most recent request. */
+export function lastModelUsed(): string {
+  return lastModel ?? modelName();
+}
+
+/**
+ * Run a request on the first model with quota left. On a daily-limit error the model is remembered as used up
+ * and the request is retried on the next one. Other errors (including per-minute limits) are thrown as-is.
+ */
+async function withFallback<T>(call: (model: string, previous: string | null) => Promise<T>, onSwitch?: (from: string, to: string) => void): Promise<T> {
+  let lastErr: unknown;
+  let previous: string | null = null;
+  for (const model of modelOrder()) {
+    if (previous) onSwitch?.(previous, model);
+    try {
+      const r = await call(model, previous);
+      lastModel = model;
+      return r;
+    } catch (e) {
+      if (!isDailyQuota(e)) throw e;
+      markExhausted(model, e);
+      lastErr = e;
+      previous = model;
+    }
+  }
+  throw lastErr;
 }
 
 /** Turn Firebase AI errors into something a designer can act on. */
@@ -142,11 +213,12 @@ export interface PlanInput {
 
 /** Ask Gemini for a brief and one option per requested tier, using the design summary and plan image. */
 export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
-  const model = getGenerativeModel(service(), {
-    model: modelName(),
-    systemInstruction: DESIGN_RULES,
-    generationConfig: { responseMimeType: 'application/json', responseSchema: PLAN_SCHEMA as any },
-  });
+  const planModel = (model: string) =>
+    getGenerativeModel(service(), {
+      model,
+      systemInstruction: DESIGN_RULES,
+      generationConfig: { responseMimeType: 'application/json', responseSchema: PLAN_SCHEMA as any },
+    });
   const design = await runAgentTool('get_design', {});
   const parts: Part[] = [
     {
@@ -169,7 +241,7 @@ export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
   } catch {
     /* the plan image is helpful, not required */
   }
-  const res = await model.generateContent(parts);
+  const res = await withFallback((model) => planModel(model).generateContent(parts));
   const text = res.response.text();
   const parsed = JSON.parse(text) as ProposalPlan;
   if (!parsed?.options?.length) throw new Error('Gemini returned no options. Try adding more detail to the customer input.');
@@ -261,12 +333,31 @@ async function planImage(): Promise<Part[]> {
 /** Build or edit the open design with Gemini in a few batched requests. Returns its summary. */
 export async function runDesignAgent(run: AgentRun): Promise<string> {
   if (store.get().screen !== 'editor') throw new Error('Open a project first.');
-  const model = getGenerativeModel(service(), {
-    model: modelName(),
-    systemInstruction: DESIGN_RULES,
-    generationConfig: { responseMimeType: 'application/json', responseSchema: BATCH_SCHEMA as any },
-  });
-  const chat = model.startChat();
+  const startChat = (model: string, history: Awaited<ReturnType<ChatSession['getHistory']>> = []) =>
+    getGenerativeModel(service(), {
+      model,
+      systemInstruction: DESIGN_RULES,
+      generationConfig: { responseMimeType: 'application/json', responseSchema: BATCH_SCHEMA as any },
+    }).startChat({ history });
+  let chat: ChatSession | null = null;
+  let chatModel = '';
+  // History as of the last successful reply. A ChatSession whose last send failed rethrows that error from
+  // getHistory(), so the conversation is carried to the next model from this copy, never from the failed chat.
+  let history: Awaited<ReturnType<ChatSession['getHistory']>> = [];
+  // Send on the current model; if its daily pool runs out, continue the same conversation on the next model.
+  const send = (parts: Part[]) =>
+    withFallback(
+      async (model) => {
+        if (!chat || chatModel !== model) {
+          chat = startChat(model, history);
+          chatModel = model;
+        }
+        const res = await chat.sendMessage(parts);
+        history = await chat.getHistory();
+        return res;
+      },
+      (from, to) => run.onEvent?.({ kind: 'text', text: `${from} reached its daily limit; continuing with ${to}.` }),
+    );
   const reviews = run.maxTurns ?? 2;
   const stop = () => {
     if (run.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
@@ -294,7 +385,7 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
   for (let round = 0; round <= reviews; round++) {
     stop();
     run.onEvent?.({ kind: 'text', text: round === 0 ? 'Planning the full build…' : `Reviewing the result (pass ${round})…` });
-    const res = await chat.sendMessage(msg);
+    const res = await send(msg);
     const out = JSON.parse(res.response.text()) as { actions: { tool: string; args_json: string }[]; done: boolean; summary: string };
     summary = out.summary || summary;
     const errors: string[] = [];
