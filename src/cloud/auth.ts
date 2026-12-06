@@ -82,7 +82,11 @@ export async function signInWithGoogle(): Promise<void> {
   } catch (e) {
     const code = (e as { code?: string }).code ?? '';
     if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-      await signInWithRedirect(auth, provider);
+      try {
+        await signInWithRedirect(auth, provider);
+      } catch (e2) {
+        setState({ error: friendlyError((e2 as { code?: string }).code ?? '', e2) });
+      }
       return;
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
@@ -100,6 +104,8 @@ function friendlyError(code: string, e: unknown): string {
       return "Couldn't reach Google. Check your connection and try again.";
     case 'auth/unauthorized-domain':
       return 'This web address isn’t authorized for sign-in yet. Add it under Authentication → Settings → Authorized domains in the Firebase console.';
+    case 'auth/configuration-not-found':
+      return 'Sign-in isn’t set up for this project yet. In the Firebase console, open Authentication, click Get started, and turn on Google.';
     case 'auth/operation-not-allowed':
       return 'Google sign-in isn’t turned on for this project yet. Enable it under Authentication → Sign-in method in the Firebase console.';
     default:
