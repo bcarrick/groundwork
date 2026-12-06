@@ -16,7 +16,7 @@ enum FieldNoteSummary {
         }
     }
 
-    private static let modelName = "gemini-4-hydrogen"
+    private static let modelName = "gemini-3.1-flash-lite"
     private static let instructions = """
         Write a short, plain-text landscape field brief from the supplied information.
         Keep what the client requested distinct from what was observed on site.

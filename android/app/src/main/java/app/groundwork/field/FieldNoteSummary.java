@@ -34,7 +34,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 final class FieldNoteSummary {
-    private static final String MODEL_NAME = "gemini-4-hydrogen";
+    private static final String MODEL_NAME = "gemini-3.1-flash-lite";
     private static final int MAX_INPUT_SIZE = 24_000;
     private static final String INSTRUCTIONS = """
             Write a short, plain-text landscape field brief from the supplied information.
