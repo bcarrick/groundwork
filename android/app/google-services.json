@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "286435275079-5846mndpffnh4rlee974rlm32i6hk570.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.groundwork.field",
+            "certificate_hash": "18f3705ac406b8ef773ed24f29391f6e05a28131"
+          }
+        },
+        {
           "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -29,6 +37,13 @@
             {
               "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "286435275079-33jl6e7nmhqiugaauponm0qdjib41nul.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "app.groundwork.field"
+              }
             }
           ]
         }

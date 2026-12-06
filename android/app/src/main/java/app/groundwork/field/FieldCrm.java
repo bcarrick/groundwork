@@ -27,7 +27,9 @@ import com.google.android.gms.tasks.Tasks;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthInvalidUserException;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.firestore.DocumentReference;
@@ -53,6 +55,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -316,7 +319,7 @@ final class FieldCrm {
             if (user == null) button("Sign in with Google", this::signIn);
             else {
                 label(user.getEmail());
-                button("Sign out", this::signOut);
+                button("Sign out", () -> signOut(""));
                 if (projects == null) button("Load projects", this::loadProjects);
                 else if (projects.isEmpty()) label("No synced projects found.");
                 else {
@@ -347,19 +350,53 @@ final class FieldCrm {
             status = "";
             render();
             CompletableFuture.supplyAsync(() -> {
-                try { return read.read(); }
-                catch (Exception error) { throw new CompletionException(error); }
+                try {
+                    FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+                    // Firestore server reads can report an expired Auth session as UNAVAILABLE.
+                    if (user != null) Tasks.await(user.getIdToken(false));
+                    return read.read();
+                } catch (Exception error) {
+                    throw new CompletionException(error);
+                }
             }, background).whenCompleteAsync((value, error) -> {
                 if (!dialog.isShowing()) return;
                 loading = false;
                 if (error == null) success.accept(value);
-                else {
-                    Throwable cause = error.getCause();
-                    status = cause instanceof CrmException ? cause.getMessage()
-                            : "Couldn’t access the CRM. Check your connection and use the Google account you use for Groundwork.";
-                }
+                else showReadError(error);
                 if (dialog.isShowing()) render();
             }, main);
+        }
+
+        private void showReadError(Throwable error) {
+            while ((error instanceof CompletionException || error instanceof ExecutionException)
+                    && error.getCause() != null) {
+                error = error.getCause();
+            }
+            String message = error.getMessage();
+            if (error instanceof FirebaseAuthInvalidUserException
+                    || (message != null && message.contains("INVALID_REFRESH_TOKEN"))
+                    || (error instanceof FirebaseFirestoreException firestore
+                    && firestore.getCode() == FirebaseFirestoreException.Code.UNAUTHENTICATED)) {
+                signOut("Your Google session expired. Sign in with Google again to load your projects.");
+                return;
+            }
+            if (error instanceof CrmException) {
+                status = error.getMessage();
+                return;
+            }
+            if (error instanceof FirebaseNetworkException) {
+                status = "Couldn’t reach Groundwork. Check your connection and tap Load projects to try again.";
+                return;
+            }
+            if (error instanceof FirebaseFirestoreException firestore) {
+                status = switch (firestore.getCode()) {
+                    case PERMISSION_DENIED -> "This Google account can’t access the CRM. Use the account you use in Studio or ask your Groundwork admin to check access.";
+                    case UNAVAILABLE, DEADLINE_EXCEEDED -> "Couldn’t reach Groundwork. Check your connection and tap Load projects to try again.";
+                    default -> "Couldn’t load the CRM. Tap Load projects to try again.";
+                };
+                return;
+            }
+            status = "Couldn’t load the CRM. Tap Load projects to try again.";
         }
 
         private void signIn() {
@@ -406,10 +443,10 @@ final class FieldCrm {
             render();
         }
 
-        private void signOut() {
+        private void signOut(String message) {
             FirebaseAuth.getInstance().signOut();
             projects = null;
-            status = "";
+            status = message;
             credentials.clearCredentialStateAsync(new ClearCredentialStateRequest(), null, main,
                     new CredentialManagerCallback<Void, ClearCredentialException>() {
                         @Override public void onResult(Void result) {}
