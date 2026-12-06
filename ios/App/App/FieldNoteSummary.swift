@@ -17,6 +17,10 @@ enum FieldNoteSummary {
     }
 
     private static let modelName = "gemini-3.1-flash-lite"
+    // Gemini runs on a separate free-tier Firebase project (no billing) through a secondary FirebaseApp named "ai",
+    // configured from Firebase/GoogleService-Info-AI.plist. Auth, Firestore, Storage and the default App Check stay
+    // on the main project (Firebase/GoogleService-Info.plist).
+    private static let aiAppName = "ai"
     private static let instructions = """
         Write a short, plain-text landscape field brief from the supplied information.
         Keep what the client requested distinct from what was observed on site.
@@ -38,10 +42,16 @@ enum FieldNoteSummary {
         AppCheck.setAppCheckProviderFactory(AppAttestProviderFactory())
         #endif
         FirebaseApp.configure(options: options)
+        if let aiPath = Bundle.main.path(forResource: "GoogleService-Info-AI", ofType: "plist", inDirectory: "Firebase"),
+           let aiOptions = FirebaseOptions(contentsOfFile: aiPath),
+           aiOptions.bundleID == Bundle.main.bundleIdentifier {
+            FirebaseApp.configure(name: aiAppName, options: aiOptions)
+        }
     }
 
     static func generate(_ text: String) async throws -> String? {
-        let model = FirebaseAI.firebaseAI(backend: .googleAI()).generativeModel(
+        guard let aiApp = FirebaseApp.app(name: aiAppName) else { return nil }
+        let model = FirebaseAI.firebaseAI(app: aiApp, backend: .googleAI()).generativeModel(
             modelName: modelName,
             systemInstruction: ModelContent(role: "system", parts: instructions)
         )

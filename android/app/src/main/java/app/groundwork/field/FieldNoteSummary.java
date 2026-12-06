@@ -17,6 +17,8 @@ import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
+import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.ai.FirebaseAI;
 import com.google.firebase.ai.java.GenerativeModelFutures;
 import com.google.firebase.ai.type.Content;
@@ -35,6 +37,10 @@ import java.util.function.Consumer;
 
 final class FieldNoteSummary {
     private static final String MODEL_NAME = "gemini-3.1-flash-lite";
+    // Gemini runs on a separate free-tier Firebase project (no billing) through a secondary FirebaseApp named "ai".
+    // Everything else (Auth, Firestore, Storage, the default App Check) stays on the main project from google-services.json.
+    private static final String AI_APP_NAME = "ai";
+    private static final String AI_PROJECT_ID = "armstrong-property-care-ai";
     private static final int MAX_INPUT_SIZE = 24_000;
     private static final String INSTRUCTIONS = """
             Write a short, plain-text landscape field brief from the supplied information.
@@ -45,6 +51,22 @@ final class FieldNoteSummary {
             """;
     private static final String CONSENT =
             "Send the saved note text and transcripts in this scope to Google Gemini to create a draft summary.";
+
+    static synchronized FirebaseApp aiApp(Context context) {
+        for (FirebaseApp app : FirebaseApp.getApps(context)) {
+            if (AI_APP_NAME.equals(app.getName())) return app;
+        }
+        FirebaseOptions options = new FirebaseOptions.Builder()
+                .setApiKey("AIzaSyD_S-yg51hZDUg_EVLAXQTda2vOhGitHh0")
+                .setApplicationId("1:636420286281:android:16b7bb538b163e3a965c98")
+                .setProjectId(AI_PROJECT_ID)
+                .setGcmSenderId("636420286281")
+                .setStorageBucket("armstrong-property-care-ai.firebasestorage.app")
+                .build();
+        FirebaseApp app = FirebaseApp.initializeApp(context.getApplicationContext(), options, AI_APP_NAME);
+        FirebaseAppCheck.getInstance(app).installAppCheckProviderFactory(FieldAppCheck.factory());
+        return app;
+    }
 
     static boolean isAvailable(Context context) {
         return !FirebaseApp.getApps(context).isEmpty();
@@ -233,7 +255,7 @@ final class FieldNoteSummary {
 
         Content instructions = new Content.Builder().addText(INSTRUCTIONS).build();
         Content prompt = new Content.Builder().addText(notes).build();
-        var model = FirebaseAI.getInstance(FirebaseApp.getInstance(), GenerativeBackend.googleAI())
+        var model = FirebaseAI.getInstance(aiApp(context), GenerativeBackend.googleAI())
                 .generativeModel(MODEL_NAME, null, null, null, null, instructions, new RequestOptions());
         ListenableFuture<GenerateContentResponse> pending = GenerativeModelFutures.from(model).generateContent(prompt);
         Futures.addCallback(pending, new FutureCallback<>() {
