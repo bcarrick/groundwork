@@ -39,7 +39,7 @@ import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
 import { ProjectCrmSection } from '../crm/ProjectCrmSection';
-import { FieldSummariesList } from './FieldSummaries';
+import { edition } from '../app/edition';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
 import { fmtTime } from './Editor';
@@ -658,9 +658,11 @@ function DetailsTab() {
         </Row>
       </Section>
       <ProjectCrmSection />
-      <Section id="details-field-summaries" title="Reviewed field summaries">
-        <FieldSummariesList />
-      </Section>
+      {edition.FieldSummariesList && (
+        <Section id="details-field-summaries" title="Reviewed field summaries">
+          <edition.FieldSummariesList />
+        </Section>
+      )}
 
 
       <Section id="details-objects" title={`Design Objects (${objects.length})`} defaultOpen={false}>

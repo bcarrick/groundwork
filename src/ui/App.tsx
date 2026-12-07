@@ -10,45 +10,19 @@ import { useMobileLayout } from './device';
 import './mobile.css';
 import { Dialogs } from './Dialogs';
 import { PropertyCaptureHost } from '../gis/PropertyCaptureDialog';
-import { SignIn, SignInBusy } from './SignIn';
-import { useAuth } from '../cloud/auth';
-import { startUserSession } from '../cloud/session';
+import { edition } from '../app/edition';
 
 export function App() {
   const screen = useStore((s) => s.screen);
   const projectName = useStore((s) => s.project.name);
   const dirty = useStore((s) => s.dirty);
   const toasts = useStore((s) => s.toasts);
-  const auth = useAuth();
   const mobile = useMobileLayout();
   useEffect(() => {
     store.set({ viewOnly: mobile });
     document.documentElement.classList.toggle('mobile', mobile);
   }, [mobile]);
-  const userId = auth.status === 'signed-in' ? auth.user?.uid ?? null : null;
-  const [readyFor, setReadyFor] = useState<string | null>(null);
-  const [progress, setProgress] = useState('Opening your projects…');
-
-  // After sign-in, switch to the account's storage and merge with the cloud before showing the projects.
-  // A slow or offline connection doesn't block: after 12 s the app opens and sync carries on.
-  useEffect(() => {
-    if (!userId || !auth.user) {
-      setReadyFor(null);
-      return;
-    }
-    let cancelled = false;
-    setProgress('Opening your projects…');
-    const timeout = new Promise((r) => setTimeout(r, 12_000));
-    void Promise.race([startUserSession(auth.user, (m) => !cancelled && setProgress(m)), timeout])
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setReadyFor(userId);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  const gate = edition.useAccountGate();
 
   useEffect(() => {
     const title = screen === 'editor' ? `${dirty ? '● ' : ''}${projectName || 'Untitled'} — Groundwork` : 'Groundwork';
@@ -98,15 +72,6 @@ export function App() {
       unlisten?.();
     };
   }, []);
-
-  const gate =
-    auth.status === 'loading' ? (
-      <SignInBusy message="Loading…" />
-    ) : auth.status !== 'signed-in' ? (
-      <SignIn auth={auth} />
-    ) : readyFor !== userId ? (
-      <SignInBusy message={progress} />
-    ) : null;
 
   return (
     <>

@@ -48,11 +48,9 @@ import {
 import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
 import { AssistantsButton } from '../agent/AssistantsMenu';
-import { AccountChip } from './AccountChip';
+import { edition } from '../app/edition';
 import { useMobileLayout } from './device';
 import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
-import { FieldVisitsInbox, newVisitCount } from './FieldVisits';
-import { useFieldVisits } from '../cloud/fieldVisits';
 
 function fmtBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -163,8 +161,10 @@ export function Home() {
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
   const [activeNav, setActiveNav] = useState<'recents' | 'clients' | 'field-visits' | string>('recents');
-  const fieldVisits = useFieldVisits();
-  const newVisits = newVisitCount(fieldVisits.state, recents);
+  // A constant per app, so the hook is always called (or never) in the same order.
+  const fieldInbox = edition.fieldVisits?.useInbox(recents) ?? null;
+  const newVisits = fieldInbox?.newCount ?? 0;
+  const AccountChip = edition.AccountChip;
   const [dirPath, setDirPath] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [entries, setEntries] = useState<DirEntryInfo[]>([]);
@@ -362,19 +362,21 @@ export function Home() {
           {clients.length > 0 && <span className="nav-count">{clients.length}</span>}
         </button>
 
-        <button
-          className={cx('home-nav-item', activeNav === 'field-visits' && 'active')}
-          onClick={() => {
-            setActiveNav('field-visits');
-            setDirPath(null);
-            setSelectedPath(null);
-            setQuery('');
-          }}
-        >
-          <Smartphone size={15} />
-          <span className="grow" style={{ textAlign: 'left' }}>Field visits</span>
-          {newVisits > 0 && <span className="nav-count" title={`${newVisits} not imported yet`}>{newVisits}</span>}
-        </button>
+        {fieldInbox && (
+          <button
+            className={cx('home-nav-item', activeNav === 'field-visits' && 'active')}
+            onClick={() => {
+              setActiveNav('field-visits');
+              setDirPath(null);
+              setSelectedPath(null);
+              setQuery('');
+            }}
+          >
+            <Smartphone size={15} />
+            <span className="grow" style={{ textAlign: 'left' }}>Field visits</span>
+            {newVisits > 0 && <span className="nav-count" title={`${newVisits} not imported yet`}>{newVisits}</span>}
+          </button>
+        )}
 
         {quickFolders.length > 0 && (
           <>
@@ -410,7 +412,7 @@ export function Home() {
         </div>
 
         <div className="home-side-foot">
-          <AccountChip />
+          {AccountChip && <AccountChip />}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {!mobile && <AssistantsButton dark align="left" dropUp />}
             <IconButton label="Settings" onClick={() => store.set({ dialog: { kind: 'config' } })}>
@@ -496,6 +498,12 @@ export function Home() {
                     <p>Aerials, the house outline, terrain and Street View, ready to design on.</p>
                   </div>
                 </button>
+                {edition.fieldApp && (
+                  <a className="home-quick-card" href={edition.fieldApp.url} style={{ textDecoration: 'none' }}>
+                    <div className="home-quick-ic"><Camera size={18} /></div>
+                    <div><h3>Field Visits</h3><p>Map and document a site visit, or open a synced visit ZIP.</p></div>
+                  </a>
+                )}
                 <button
                   className="home-quick-card"
                   onClick={() => store.loadProject(buildDemoProject())}
@@ -531,14 +539,7 @@ export function Home() {
               />
             </>
           ) : activeNav === 'field-visits' ? (
-            <FieldVisitsInbox
-              uid={fieldVisits.uid}
-              state={fieldVisits.state}
-              projects={recents}
-              query={query}
-              onOpenProject={(id) => void openRecent(id)}
-              onRefresh={refreshAll}
-            />
+            fieldInbox?.render({ projects: recents, query, onOpenProject: (id) => void openRecent(id), onRefresh: refreshAll })
           ) : activeNav === 'clients' ? (
             <ClientDirectory
               clients={clients}

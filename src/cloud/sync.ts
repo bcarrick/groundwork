@@ -11,7 +11,7 @@ import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/f
 import { useSyncExternalStore } from 'react';
 import { db } from './firebase';
 import type { Project } from '../model/types';
-import type { ProjectMeta } from '../app/persistence';
+import type { LocalStore, ProjectMeta } from '../app/persistence';
 import type { ClientRecord } from '../crm/types';
 
 /** Characters per chunk. Firestore allows 1 MiB per document; project JSON is almost all ASCII. */
@@ -20,17 +20,6 @@ const CHUNKS_PER_BATCH = 8;
 const UPLOAD_DELAY_MS = 2000;
 
 /** The browser-side store the sync engine reads from and writes to (implemented in persistence.ts). */
-export interface LocalStore {
-  listProjects(): Promise<ProjectMeta[]>;
-  getProject(id: string): Promise<Project | null>;
-  /** Write a downloaded project locally without scheduling another upload. */
-  putProject(p: Project, meta: ProjectMeta): Promise<void>;
-  removeProject(id: string): Promise<void>;
-  listClients(): Promise<ClientRecord[]>;
-  putClient(c: ClientRecord): Promise<void>;
-  removeClient(id: string): Promise<void>;
-}
-
 interface CloudProject {
   meta: ProjectMeta;
   modified: number;

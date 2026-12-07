@@ -3,7 +3,7 @@
 // - ChatGPT channel: scans loopback ports 7531..7540 (enabled explicitly when user clicks "Share This Project")
 import { useSyncExternalStore } from 'react';
 import { runAgentTool, AGENT_TOOL_NAMES } from './agentTools';
-import { currentUser } from '../cloud/auth';
+import { edition } from '../app/edition';
 import { store } from '../app/store';
 
 export const DEFAULT_PORT = 7521;
@@ -148,7 +148,8 @@ class AssistantChannel {
         if (msg?.type !== 'call' || typeof msg.id !== 'string' || typeof msg.tool !== 'string') return;
         this.setState({ lastTool: msg.tool, lastAt: Date.now(), calls: this.state.calls + 1 });
         try {
-          if (!currentUser()) throw new Error('Groundwork is signed out. Ask the user to sign in, then try again.');
+          const blocked = edition.cloud?.assistantBlockedReason();
+          if (blocked) throw new Error(blocked);
           const result = await runAgentTool(msg.tool, msg.args);
           sock.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result }));
         } catch (e) {

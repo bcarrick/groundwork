@@ -3,7 +3,7 @@
 // synced to that account in the cloud (src/cloud/sync.ts), with these databases as the fast offline copy.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { Project } from '../model/types';
-import type { ActivityEntry, OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
+import type { ActivityEntry, ClientRecord, OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
 import { defaultProjectCrm, stageMeta } from '../crm/types';
 import { syncClientFromProject } from '../crm/clients';
 import { store } from './store';
@@ -15,7 +15,7 @@ import { projectFileText } from './interop';
 import { migrate, parseProjectText } from './projectFile';
 
 export { migrate, parseProjectText };
-import { scheduleProjectUpload, deleteCloudProject, type LocalStore } from '../cloud/sync';
+import { edition } from './edition';
 import { listClients, putClientLocal, removeClientLocal, useClientStorage, legacyClientsDB, clientsStore } from '../crm/clients';
 
 type Store = ReturnType<typeof createStore>;
@@ -70,6 +70,18 @@ export async function adoptLegacyData(userId: string): Promise<number> {
 }
 
 /** The local side of cloud sync: reads and writes that don't trigger another upload. */
+/** This device's project and client storage, as the cloud sync (where there is one) reads and writes it. */
+export interface LocalStore {
+  listProjects(): Promise<ProjectMeta[]>;
+  getProject(id: string): Promise<Project | null>;
+  /** Write a downloaded project locally without scheduling another upload. */
+  putProject(p: Project, meta: ProjectMeta): Promise<void>;
+  removeProject(id: string): Promise<void>;
+  listClients(): Promise<ClientRecord[]>;
+  putClient(c: ClientRecord): Promise<void>;
+  removeClient(id: string): Promise<void>;
+}
+
 export const localStore: LocalStore = {
   listProjects: () => listProjects(),
   getProject: (id) => get(id, projectsDB) as Promise<Project | null>,
@@ -115,6 +127,12 @@ export interface MediaItem {
   height?: number;
 }
 
+type StoredMediaItem = MediaItem | (Omit<MediaItem, 'blob'> & { bytes: ArrayBuffer; mime: string });
+
+async function saveMediaItem({ blob, ...item }: MediaItem) {
+  await set(item.id, { ...item, bytes: await blob.arrayBuffer(), mime: blob.type }, mediaDB);
+}
+
 export async function listProjects(): Promise<ProjectMeta[]> {
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
   return list.sort((a, b) => b.modified - a.modified);
@@ -127,7 +145,7 @@ async function writeIndex(meta: ProjectMeta, opts: { upload?: boolean } = {}) {
   if (i >= 0) list[i] = { ...list[i], ...meta };
   else list.push(meta);
   await set('index', list, metaDB);
-  if (opts.upload !== false) scheduleProjectUpload(meta.id);
+  if (opts.upload !== false) edition.cloud?.scheduleProjectUpload(meta.id);
 }
 
 let thumbProvider: (() => Promise<string | undefined>) | null = null;
@@ -324,7 +342,7 @@ export async function loadProject(id: string): Promise<Project | null> {
 }
 
 export async function deleteProject(id: string, opts: { cloud?: boolean } = {}) {
-  if (opts.cloud !== false) void deleteCloudProject(id);
+  if (opts.cloud !== false) void edition.cloud?.deleteCloudProject(id);
   await del(id, projectsDB);
   await del(id, autosaveDB);
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
@@ -334,7 +352,7 @@ export async function deleteProject(id: string, opts: { cloud?: boolean } = {}) 
     metaDB,
   );
   for (const k of await keys(mediaDB)) {
-    const m = (await get(k, mediaDB)) as MediaItem | undefined;
+    const m = await get<StoredMediaItem>(k, mediaDB);
     if (m && m.projectId === id) await del(k, mediaDB);
   }
 }
@@ -443,15 +461,26 @@ export async function latestAutosave(id: string): Promise<{ t: number; p: Projec
 // ------------------------------------------------------------------ media
 export async function addMedia(kind: 'photo' | 'video', blob: Blob, name: string, size?: { w: number; h: number }): Promise<MediaItem> {
   const m: MediaItem = { id: uid('md'), projectId: store.get().project.id, kind, name, created: Date.now(), blob, width: size?.w, height: size?.h };
-  await set(m.id, m, mediaDB);
+  await saveMediaItem(m);
   return m;
+}
+
+/** Stable IDs make a repeated import of the same field visit safe. */
+export async function attachFieldMedia(projectId: string, photo: { id: string; blob: Blob; created: number }, name: string) {
+  const media: MediaItem = { id: `field-photo-${projectId}-${photo.id}`, projectId, kind: 'photo', name, blob: photo.blob, created: photo.created };
+  await saveMediaItem(media);
 }
 
 export async function listMedia(projectId = store.get().project.id): Promise<MediaItem[]> {
   const out: MediaItem[] = [];
   for (const k of await keys(mediaDB)) {
-    const m = (await get(k, mediaDB)) as MediaItem | undefined;
-    if (m && m.projectId === projectId) out.push(m);
+    const m = await get<StoredMediaItem>(k, mediaDB);
+    if (m?.projectId !== projectId) continue;
+    if ('blob' in m) out.push(m);
+    else {
+      const { bytes, mime, ...item } = m;
+      out.push({ ...item, blob: new Blob([bytes], { type: mime }) });
+    }
   }
   return out.sort((a, b) => b.created - a.created);
 }

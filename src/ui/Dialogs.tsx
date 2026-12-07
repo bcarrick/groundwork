@@ -9,7 +9,7 @@ import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
 import { MediaViewer } from '../presentation/MediaViewer';
 import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { ProposalDialog } from '../crm/ProposalDialog';
-import { AiDesignDialog } from '../ai/AiDesignDialog';
+import { edition } from '../app/edition';
 import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
 import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
 import { listClients } from '../crm/clients';
@@ -18,7 +18,6 @@ import { newPropertyLine } from '../model/defaults';
 import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
 import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
-import { AccessDialog } from './AccessDialog';
 import { invalidateSnapCache } from '../app/hittest';
 
 export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
@@ -66,13 +65,13 @@ export function Dialogs() {
     case 'proposal':
       return <ProposalDialog onClose={close} />;
     case 'ai-design':
-      return <AiDesignDialog onClose={close} initialMode={d.data?.mode} />;
+      return edition.AiDesignDialog ? <edition.AiDesignDialog onClose={close} initialMode={d.data?.mode} /> : null;
     case 'auto-populate':
       return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
     case 'space-along-path':
       return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
     case 'access':
-      return <AccessDialog onClose={close} />;
+      return edition.AccessDialog ? <edition.AccessDialog onClose={close} /> : null;
     case 'unsaved-changes':
       return <UnsavedChangesDialog onClose={close} data={d.data} />;
   }
