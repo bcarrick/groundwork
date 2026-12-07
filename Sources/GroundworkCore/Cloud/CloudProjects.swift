@@ -141,7 +141,7 @@ public enum CloudProjects {
         ["update": ["name": documentName(path), "fields": fields.mapValues(firestoreValue)]]
     }
 
-    private static func commit(_ writes: [[String: Any]], idToken: String, http: CloudHTTP) async throws {
+    static func commit(_ writes: [[String: Any]], idToken: String, http: CloudHTTP) async throws {
         guard !writes.isEmpty else { return }
         var request = URLRequest(url: URL(string: FirestoreREST.base + ":commit")!)
         request.httpMethod = "POST"
@@ -152,7 +152,7 @@ public enum CloudProjects {
     }
 
     /// All documents in a collection (id, plain fields), across pages.
-    private static func listDocuments(_ path: String, idToken: String, http: CloudHTTP) async throws -> [(String, [String: Any])] {
+    static func listDocuments(_ path: String, idToken: String, http: CloudHTTP) async throws -> [(String, [String: Any])] {
         var out: [(String, [String: Any])] = []
         var pageToken: String?
         repeat {

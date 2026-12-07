@@ -36,6 +36,12 @@ struct GroundworkApp: App {
         }
         .defaultSize(width: 1180, height: 740)
 
+        Window("Manage Access", id: ManageAccessView.windowID) {
+            ManageAccessView()
+        }
+        .defaultSize(width: 520, height: 520)
+        .windowResizability(.contentSize)
+
         Window("Capture Property", id: PropertyCaptureView.windowID) {
             PropertyCaptureView()
         }

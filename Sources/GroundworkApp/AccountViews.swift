@@ -83,9 +83,10 @@ struct AccountSignInView: View {
     }
 }
 
-/// The signed-in account, with Sign Out.
+/// The signed-in account, with Manage Access (admins) and Sign Out.
 struct AccountMenu: View {
     @State private var account = AccountStore.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if account.isSignedIn, let email = account.email {
@@ -93,6 +94,9 @@ struct AccountMenu: View {
                 Text(email)
                 Text(account.role == .admin ? "Admin" : "Member")
                 Divider()
+                if account.role == .admin {
+                    Button("Manage Access…") { openWindow(id: ManageAccessView.windowID) }
+                }
                 Button("Sign Out") { account.signOut() }
             } label: {
                 Label(email, systemImage: "person.crop.circle")
@@ -115,8 +119,12 @@ struct AccountCommands: Commands {
 
 private struct AccountMenuItems: View {
     @State private var account = AccountStore.shared
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         if account.isSignedIn {
+            if account.role == .admin {
+                Button("Manage Access…") { openWindow(id: ManageAccessView.windowID) }
+            }
             Button("Sign Out of \(account.email ?? "Groundwork")") { account.signOut() }
         } else {
             Button("Sign In to Groundwork…") { Task { await account.signIn() } }
@@ -173,6 +181,171 @@ struct NewerInAccountBanner: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(Color.accentColor.opacity(0.15))
+        }
+    }
+}
+
+/// Manage access, as in the web app (src/ui/AccessDialog.tsx there): admins add or remove the Google accounts that
+/// can sign in and choose who else is an admin.
+struct ManageAccessView: View {
+    static let windowID = "manage-access"
+
+    @State private var account = AccountStore.shared
+    @State private var people: [AccessEntry]?
+    @State private var email = ""
+    @State private var role: AccountRole = .member
+    @State private var error: String?
+    @State private var busy = false
+    /// The last person removed, for Undo.
+    @State private var removed: AccessEntry?
+
+    private var me: String { (account.email ?? "").lowercased() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if account.role != .admin {
+                ContentUnavailableView("Only admins can manage access", systemImage: "lock",
+                                       description: Text("Ask the owner, \(CloudConfig.ownerEmail), to make you an admin."))
+            } else {
+                Label("People sign in with Google using these addresses. Each person has their own private projects and clients.",
+                      systemImage: "person.2")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    TextField("name@gmail.com", text: $email)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { Task { await add() } }
+                    Picker("Role", selection: $role) {
+                        ForEach(AccountRole.allCases.reversed(), id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Button { Task { await add() } } label: { Label("Add", systemImage: "person.badge.plus") }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+
+                if let error {
+                    Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+                if let removed {
+                    HStack {
+                        Text("Removed \(removed.email)").font(.callout)
+                        Spacer()
+                        Button("Undo") { Task { await undoRemove(removed) } }
+                    }
+                }
+
+                List {
+                    HStack {
+                        emailLabel(CloudConfig.ownerEmail)
+                        Spacer()
+                        Label("Owner", systemImage: "crown").foregroundStyle(.secondary)
+                    }
+                    if let people {
+                        ForEach(people.filter { $0.email != CloudConfig.ownerEmail }) { p in row(p) }
+                        if people.filter({ $0.email != CloudConfig.ownerEmail }).isEmpty {
+                            Text("No one else yet. Add a Google address above.").foregroundStyle(.secondary)
+                        }
+                    } else if error == nil {
+                        HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
+                    }
+                }
+                .frame(minHeight: 220)
+
+                Text("Admins can manage this list. Removing someone stops their next sign-in; their projects are kept.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .task(id: account.role) { if account.role == .admin { await load() } }
+    }
+
+    private func row(_ p: AccessEntry) -> some View {
+        HStack {
+            emailLabel(p.email)
+                .help(p.addedBy.map { "Added by \($0)" } ?? "")
+            Spacer()
+            Picker("Role", selection: Binding(get: { p.role }, set: { r in Task { await change(p, to: r) } })) {
+                ForEach(AccountRole.allCases.reversed(), id: \.self) { Text($0.label).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button { Task { await remove(p) } } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless)
+                .disabled(p.email == me)
+                .help(p.email == me ? "You can’t remove yourself" : "Remove \(p.email)")
+        }
+    }
+
+    private func emailLabel(_ e: String) -> some View {
+        HStack(spacing: 6) {
+            Text(e)
+            if e == me { Text("you").font(.caption2.bold()).padding(.horizontal, 5).background(Capsule().fill(.quaternary)) }
+        }
+    }
+
+    private func session() async throws -> String { try await account.validSession().idToken }
+
+    private func load() async {
+        do {
+            people = try await AccountAccess.list(idToken: try await session(), http: account.http)
+        } catch {
+            self.error = "Couldn’t load the access list: \(error.localizedDescription)"
+        }
+    }
+
+    private func add() async {
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard AccountAccess.isValidEmail(e) else { error = AccessError.invalidEmail.localizedDescription; return }
+        if e == CloudConfig.ownerEmail || people?.contains(where: { $0.email == e }) == true {
+            error = "\(e) already has access."
+            return
+        }
+        busy = true
+        defer { busy = false }
+        error = nil
+        do {
+            try await AccountAccess.grant(e, role: role, by: me, idToken: try await session(), http: account.http)
+            email = ""
+            role = .member
+            removed = nil
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func change(_ p: AccessEntry, to r: AccountRole) async {
+        guard r != p.role else { return }
+        do {
+            try await AccountAccess.grant(p.email, role: r, by: me, idToken: try await session(), http: account.http)
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func remove(_ p: AccessEntry) async {
+        do {
+            try await AccountAccess.revoke(p.email, idToken: try await session(), http: account.http)
+            removed = p
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func undoRemove(_ p: AccessEntry) async {
+        do {
+            try await AccountAccess.grant(p.email, role: p.role, by: me, idToken: try await session(), http: account.http)
+            removed = nil
+            await load()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

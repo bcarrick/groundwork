@@ -125,3 +125,39 @@ final class FakeFirestore: CloudHTTP, @unchecked Sendable {
         ].map { "\($0)" }))
     }
 }
+
+@Suite struct AccessListTests {
+    @Test func adminsAddChangeAndRemovePeople() async throws {
+        let fs = FakeFirestore()
+        try await AccountAccess.grant("  Pat@Example.com ", role: .member, by: "Owner@x.com", idToken: "t", http: fs, now: Date(timeIntervalSince1970: 2))
+        try await AccountAccess.grant("ann@example.com", role: .admin, by: "owner@x.com", idToken: "t", http: fs)
+        var people = try await AccountAccess.list(idToken: "t", http: fs)
+        #expect(people.map(\.email) == ["ann@example.com", "pat@example.com"])
+        #expect(people[1] == AccessEntry(email: "pat@example.com", role: .member, addedBy: "owner@x.com", addedAt: 2000))
+        // Stored as the web app writes it.
+        let doc = try #require(fs.docs[fs.prefix + "access/pat@example.com"])
+        #expect((doc["role"] as? [String: Any])?["stringValue"] as? String == "member")
+
+        try await AccountAccess.grant("pat@example.com", role: .admin, by: "owner@x.com", idToken: "t", http: fs)
+        people = try await AccountAccess.list(idToken: "t", http: fs)
+        #expect(people.first { $0.email == "pat@example.com" }?.role == .admin)
+
+        try await AccountAccess.revoke("PAT@example.com", idToken: "t", http: fs)
+        #expect(try await AccountAccess.list(idToken: "t", http: fs).map(\.email) == ["ann@example.com"])
+    }
+
+    @Test func badAddressesAndTheOwnerAreRefused() async throws {
+        let fs = FakeFirestore()
+        for bad in ["", "pat", "pat@", "pat@example", "pat smith@example.com", "a/b@example.com"] {
+            #expect(!AccountAccess.isValidEmail(bad))
+            await #expect(throws: AccessError.invalidEmail) {
+                try await AccountAccess.grant(bad, role: .member, by: "o@x.com", idToken: "t", http: fs)
+            }
+        }
+        #expect(AccountAccess.isValidEmail("pat.smith+work@example.co.uk"))
+        await #expect(throws: AccessError.ownerAlwaysHasAccess) {
+            try await AccountAccess.revoke(CloudConfig.ownerEmail.uppercased(), idToken: "t", http: fs)
+        }
+        #expect(fs.commits == 0)
+    }
+}
