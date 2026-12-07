@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Bundles the code Groundwork Native (Mac) runs from this app (scripts/native-interop-entry.ts: converting projects
 // between this app's shape, as stored in the cloud, and the shared .gwnative shape, and summarizing a project for
-// its cloud record) into one script for JavaScriptCore, and writes it into the Native repo. Edit the TypeScript
-// here, never the bundle there.
+// its cloud record) into one script for JavaScriptCore, and writes it into the Native repo, with the Blender export
+// package's fixed files (build_blend.py and its launchers). Edit them here, never the copies there.
 //
 //   node scripts/export-native-interop.mjs [path/to/groundwork-native]          write web-interop.js
 //   node scripts/export-native-interop.mjs [path/to/groundwork-native] --check  exit 1 if it is out of date
 //
 // The Native repo defaults to ../groundwork-native next to this repo.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -35,13 +35,31 @@ const text =
   '// GroundworkInterop: toSharedFile, fromSharedFile, metaFromProject (see scripts/native-interop-entry.ts).\n' +
   output[0].code;
 
+// The "Export for Blender" package's fixed files (src/presentation/blender), which the Mac puts in its own package
+// exactly as this app does.
+const blenderDir = join(root, 'src', 'presentation', 'blender');
+const blenderTarget = join(dirname(target), 'blender');
+const blenderFiles = ['build_blend.py', 'README.txt', 'Build-Blend-File.command', 'Build-Blend-File.bat'];
+
 if (check) {
+  let stale = false;
   if ((existsSync(target) ? readFileSync(target, 'utf8') : '') !== text) {
     console.error('web-interop.js differs from this app’s code. Run: npm run interop:native');
-    process.exit(1);
+    stale = true;
   }
-  console.log('web-interop.js is up to date.');
+  for (const f of blenderFiles) {
+    const there = join(blenderTarget, f);
+    if (!existsSync(there) || readFileSync(there, 'utf8') !== readFileSync(join(blenderDir, f), 'utf8')) {
+      console.error(`blender/${f} differs from this app’s. Run: npm run interop:native`);
+      stale = true;
+    }
+  }
+  if (stale) process.exit(1);
+  console.log('web-interop.js and the Blender package files are up to date.');
 } else {
   writeFileSync(target, text);
   console.log(`Wrote ${target} (${Math.round(text.length / 1024)} KB).`);
+  mkdirSync(blenderTarget, { recursive: true });
+  for (const f of blenderFiles) writeFileSync(join(blenderTarget, f), readFileSync(join(blenderDir, f), 'utf8'));
+  console.log(`Wrote the Blender package files to ${blenderTarget}.`);
 }
