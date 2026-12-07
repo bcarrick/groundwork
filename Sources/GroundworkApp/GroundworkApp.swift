@@ -9,6 +9,7 @@ struct GroundworkApp: App {
 
     init() {
         MainActor.assumeIsolated {
+            AccountStore.shared.restore()
             AssistantBridge.claude.start()
             AssistantBridge.gemini.start()
         }
@@ -21,6 +22,7 @@ struct GroundworkApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             EditorCommands()
+            AccountCommands()
             PropertyCaptureCommands()
             CRMHubCommands()
             CommandGroup(after: .appInfo) {

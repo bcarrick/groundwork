@@ -21,6 +21,7 @@ struct CRMHubView: View {
     @State private var search = ""
     @State private var showBrandSheet = false
     @State private var showNewProject = false
+    @State private var account = AccountStore.shared
 
     private var filteredProjects: [ProjectSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -35,6 +36,15 @@ struct CRMHubView: View {
     }
 
     var body: some View {
+        // Like the web app's Home: the projects and clients belong to the signed-in Groundwork account.
+        if account.isSignedIn {
+            hub
+        } else {
+            AccountSignInView()
+        }
+    }
+
+    private var hub: some View {
         VStack(spacing: 0) {
             topBar
             Divider()
@@ -70,6 +80,8 @@ struct CRMHubView: View {
             Label("Projects & CRM", systemImage: "rectangle.3.group")
                 .font(.headline)
                 .foregroundStyle(GroundworkStyle.accent)
+
+            AccountMenu()
 
             Picker("View", selection: $tab) {
                 ForEach(Tab.allCases) { t in Text(t.rawValue).tag(t) }

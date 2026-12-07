@@ -1,0 +1,24 @@
+// The Groundwork account in the cloud: the same Firebase project as the web app and Groundwork Windows, so the same
+// people, projects, clients and Field visits show up everywhere. This app talks to it over Firebase's REST APIs.
+//
+// The web config is public by design: Firebase protects the data with security rules (firestore.rules and
+// storage.rules in the web repo), not by hiding the key. Who may sign in is the owner below plus the people on
+// the access list (access/{email}), which admins edit from the web app's Manage access screen.
+
+import Foundation
+
+public enum CloudConfig {
+    public static let apiKey = "AIzaSyBtI-vFrwXOfotVapSvv8840-Ny9Ed_0q8"
+    public static let projectID = "armstrong-property-care-55f43"
+    public static let storageBucket = "armstrong-property-care-55f43.firebasestorage.app"
+    /// Always allowed and always an admin (also hard-coded in firestore.rules, so the list can't lock it out).
+    public static let ownerEmail = "armstrongpropertycareco@gmail.com"
+
+    /// Google sign-in uses the same OAuth client of type "Desktop app" as Groundwork Windows (DESKTOP_OAUTH_CLIENT_ID
+    /// and _SECRET in src/cloud/firebase.ts there), created in this Firebase project's Google Cloud console. Google
+    /// treats a desktop client's secret as public, since it ships inside every installed copy. Empty = not set up yet.
+    public static let desktopClientID = ""
+    public static let desktopClientSecret = ""
+
+    public static var isSignInConfigured: Bool { !desktopClientID.isEmpty && !desktopClientSecret.isEmpty }
+}
