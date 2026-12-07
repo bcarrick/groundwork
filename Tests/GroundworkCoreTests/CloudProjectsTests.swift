@@ -10,6 +10,11 @@ final class FakeFirestore: CloudHTTP, @unchecked Sendable {
     var commits = 0
     let prefix = "projects/\(CloudConfig.projectID)/databases/(default)/documents/"
 
+    /// Stores a document directly (typed fields), as another app would have written it.
+    func put(_ path: String, _ fields: [String: Any]) async throws {
+        lock.withLock { docs[prefix + path] = fields }
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (status, body) = lock.withLock { handle(request) }
         return (try JSONSerialization.data(withJSONObject: body), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -159,5 +164,27 @@ final class FakeFirestore: CloudHTTP, @unchecked Sendable {
             try await AccountAccess.revoke(CloudConfig.ownerEmail.uppercased(), idToken: "t", http: fs)
         }
         #expect(fs.commits == 0)
+    }
+}
+
+@Suite struct FieldSummariesTests {
+    @Test func listedNewestFirstWithUnstampedLast() async throws {
+        let fs = FakeFirestore()
+        let base = "users/u1/projects/p1/fieldSummaries/"
+        func put(_ id: String, _ text: String, _ stamp: String?) async throws {
+            var fields: [String: Any] = ["schemaVersion": ["integerValue": "1"], "text": ["stringValue": text], "visitId": ["stringValue": "v1"]]
+            if let stamp { fields["reviewedAt"] = ["timestampValue": stamp] }
+            try await fs.put(base + id, fields)
+        }
+        try await put("a", "Older", "2026-12-01T10:00:00Z")
+        try await put("b", "Newer", "2026-12-05T10:00:00.123456Z")
+        try await put("c", "Pending", nil)
+        let items = try await FieldSummaries.list(uid: "u1", projectID: "p1", idToken: "t", http: fs)
+        #expect(items.map(\.text) == ["Newer", "Older", "Pending"])
+        #expect(items[0].visitId == "v1")
+        let expected = ISO8601DateFormatter().date(from: "2026-12-05T10:00:00Z")!.addingTimeInterval(0.123)
+        #expect(abs(try #require(items[0].reviewedAt).timeIntervalSince(expected)) < 0.001)
+        #expect(items[2].reviewedAt == nil)
+        #expect(try await FieldSummaries.list(uid: "u1", projectID: "other", idToken: "t", http: fs).isEmpty)
     }
 }
