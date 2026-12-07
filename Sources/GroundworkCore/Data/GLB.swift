@@ -69,7 +69,7 @@ public enum GLB {
 
         private mutating func node(_ n: USDZ.Node) -> Int {
             let index = nodes.count
-            nodes.append(["name": n.name])
+            nodes.append(n.extras.isEmpty ? ["name": n.name] : ["name": n.name, "extras": n.extras])
             if n.transform != matrix_identity_float4x4 {
                 let c = n.transform.columns
                 nodes[index]["matrix"] = [c.0, c.1, c.2, c.3].flatMap { [$0.x, $0.y, $0.z, $0.w] }.map(Double.init)

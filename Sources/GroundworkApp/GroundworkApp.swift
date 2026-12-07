@@ -23,6 +23,7 @@ struct GroundworkApp: App {
         .commands {
             EditorCommands()
             AccountCommands()
+            KeyboardShortcutsCommands()
             PropertyCaptureCommands()
             CRMHubCommands()
             CommandGroup(after: .appInfo) {
@@ -35,6 +36,11 @@ struct GroundworkApp: App {
             CRMHubView()
         }
         .defaultSize(width: 1180, height: 740)
+
+        Window("Keyboard Shortcuts", id: KeyboardShortcutsView.windowID) {
+            KeyboardShortcutsView()
+        }
+        .windowResizability(.contentSize)
 
         Window("Manage Access", id: ManageAccessView.windowID) {
             ManageAccessView()

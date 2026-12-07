@@ -145,6 +145,9 @@ enum DebugSnapshots {
             }
         }
         if env["GROUNDWORK_DEBUG_PERF"] == "1" { await Perf.run(dir: dir) }
+        if env["GROUNDWORK_DEBUG_BLENDER"] == "1", let pkg = try? await BlenderExport.package(project) {
+            try? pkg.zip.write(to: dir.appendingPathComponent("\(pkg.name)-blender.zip"))
+        }
         if env["GROUNDWORK_DEBUG_PATHEDIT"] == "1" { await PathEditDemo.run(dir: dir) }
         if env["GROUNDWORK_DEBUG_PROPOSAL"] == "1" {
             let brand = CompanyBrandProfile(
