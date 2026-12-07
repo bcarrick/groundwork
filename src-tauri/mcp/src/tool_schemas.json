@@ -1,5 +1,5 @@
 {
-  "instructions": "Groundwork is a 3D landscape design app open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 \u2248 quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.\n\nNative app notes: fog shows in the live 3D view only, not in render_3d images. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.",
+  "instructions": "Groundwork is a 3D landscape design app open in Groundwork Windows on the user's PC. These tools edit the live design.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 ≈ quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves to Groundwork's project list on this PC).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.",
   "tools": [
     {
       "name": "get_design",
@@ -52,7 +52,7 @@
     },
     {
       "name": "new_project",
-      "description": "Start a new design in a new Groundwork window. template \"sample\" opens a complete example backyard.",
+      "description": "Start a new design (replaces what is open in the app; the user keeps their saved projects). template \"sample\" opens a complete example backyard.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -154,7 +154,7 @@
     },
     {
       "name": "add_object",
-      "description": "Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text).",
+      "description": "Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel/kitchen base), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line (contour; elevation_value), property_line, label (position + text). Water: pool, spa, pond (shape; water depth, coping and tint are editable with properties), stream (a path). Irrigation (markup layer): irrigation_pipe (points), sprinkler (position; properties.radius in project units, properties.bearing and properties.sweep in degrees), irrigation_valve (position; text = zone name).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -163,6 +163,10 @@
             "enum": [
               "house",
               "hardscape",
+              "pool",
+              "spa",
+              "pond",
+              "stream",
               "deck",
               "wall",
               "fence",
@@ -174,7 +178,10 @@
               "string_lights",
               "terrain_line",
               "property_line",
-              "label"
+              "label",
+              "irrigation_pipe",
+              "sprinkler",
+              "irrigation_valve"
             ]
           },
           "shape": {
@@ -271,7 +278,7 @@
             "description": "exactly one of rect, circle, points"
           },
           "position": {
-            "description": "steps: top edge center; label: location",
+            "description": "steps: top edge center; label, sprinkler, irrigation_valve: location",
             "minItems": 2,
             "maxItems": 4,
             "type": "array",
@@ -471,6 +478,13 @@
           },
           "sill": {
             "description": "bottom of the opening above the floor",
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "recess": {
+            "description": "how far the opening is set back into the wall (deep-set windows and doors)",
             "type": [
               "number",
               "string"
@@ -863,9 +877,6 @@
         "required": [
           "ids"
         ]
-      },
-      "annotations": {
-        "destructiveHint": true
       }
     },
     {
@@ -933,7 +944,7 @@
     },
     {
       "name": "set_environment",
-      "description": "Time of day (0-24, e.g. 13 day, 19.6 dusk, 22 night), season, sky, surroundings, landscape lights, fire features, fog.",
+      "description": "Time of day (0-24, e.g. 13 day, 19.6 dusk, 22 night), season, sky, surroundings, landscape lights, fire features.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -979,10 +990,6 @@
           },
           "fire": {
             "type": "boolean"
-          },
-          "fog": {
-            "type": "number",
-            "description": "Atmospheric haze, 0 (none) to 1 (thick). Default 0.25. Shows in the app's live 3D view only, not in render_3d images."
           }
         }
       }
@@ -1065,7 +1072,7 @@
     },
     {
       "name": "get_quantities",
-      "description": "Quantities for the design: hardscape areas by surface, deck areas, wall and fence lengths and faces, planters, plant schedule with containers, and object counts.",
+      "description": "Quantities for the design (areas, volumes, wall faces and blocks, deck boards, fence posts, plant schedule, lighting count, cut/fill) plus a rough installed-cost estimate.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -1076,7 +1083,7 @@
     },
     {
       "name": "save_project",
-      "description": "Save the open design as a .groundwork.json document. If it has never been saved, macOS shows a Save dialog for the user.",
+      "description": "Save the design in Groundwork's project list on this PC (it appears under Recent projects on Home).",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -1084,34 +1091,21 @@
     },
     {
       "name": "export_ar",
-      "description": "Export the design as a 3D model: USDZ for AR Quick Look, so the user can place it in the real world on an iPhone, iPad or Apple Vision Pro; GLB for Blender, Unity (with glTFast), Android and the web; or OBJ for Unity without packages and other 3D apps. Lights, sky and the horizon are left out; the ground at the center of the site sits at the model's origin. The file is written next to the saved document (or to Downloads if the design hasn't been saved) and shown in Finder. Returns the file path and size.",
+      "description": "Export the design as a 3D model; Groundwork Windows shows a Save dialog for the user: glb (default) for Blender, Unity, Android AR and the web; usdz for AR Quick Look on iPhone, iPad and Vision Pro; obj for other 3D apps.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "format": {
             "type": "string",
             "enum": [
-              "usdz",
               "glb",
+              "usdz",
               "obj"
-            ],
-            "description": "usdz (default) for AR Quick Look on Apple devices; glb for Blender (built-in glTF importer), Unity with the glTFast package, Android AR and the web; obj (a folder with .obj, .mtl and textures) for Unity without packages and most other 3D apps."
+            ]
           },
-          "scale": {
-            "type": "string",
-            "enum": [
-              "full",
-              "tabletop"
-            ],
-            "description": "full = real-world size, for walking the actual site. tabletop = the whole site about 0.9 m across, for viewing on a table. Default full."
-          },
-          "include_house": {
-            "type": "boolean",
-            "description": "Include the house. Default true."
-          },
-          "include_surroundings": {
-            "type": "boolean",
-            "description": "Include neighboring houses and trees beyond the lot. Default false."
+          "include_terrain": {
+            "description": "include the ground (default true for glb/obj, false for usdz)",
+            "type": "boolean"
           }
         }
       }

@@ -27,7 +27,7 @@ Download the latest build from **Actions → Build Windows Installer → Artifac
   ```
   python scripts/mac-compat/check_mac_compat.py <groundwork-native>/Sources/GroundworkCore "My Design.gwnative"
   ```
-- **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer
+- **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer. The tools it offers (`src-tauri/mcp/src/tool_schemas.json`) are generated from the web connector (`groundwork/mcp/server.mjs`), since both apps run the same `src/agent/agentTools.ts`: after a tool changes there, run `npm run mcp:schemas` (or add `-- --check` to only test it)
 - **Native Windows File Dialogs**: `.gwnative` and `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
 
 ## Working in the editor

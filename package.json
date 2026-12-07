@@ -10,6 +10,7 @@
     "build:single": "vite build --mode single",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
+    "mcp:schemas": "node scripts/mcp/sync-tool-schemas.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
