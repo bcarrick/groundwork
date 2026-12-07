@@ -146,10 +146,29 @@ final class CRMStore {
         }
         clients.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         save()
+        AccountSync.shared.clientChanged(r)
         return r
     }
 
     func deleteClient(id: String) {
+        clients.removeAll { $0.id == id }
+        save()
+        AccountSync.shared.clientDeleted(id)
+    }
+
+    /// A client downloaded from the account: kept as it is (its own modified time), without syncing it back.
+    func putClientFromCloud(_ record: ClientRecord) {
+        if let idx = clients.firstIndex(where: { $0.id == record.id }) {
+            clients[idx] = record
+        } else {
+            clients.append(record)
+        }
+        clients.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        save()
+    }
+
+    /// A client deleted in the account.
+    func removeClientFromCloud(id: String) {
         clients.removeAll { $0.id == id }
         save()
     }

@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+@testable import GroundworkCore
+
+/// An in-memory Firestore that answers the REST calls CloudProjects makes: list, get and commit.
+final class FakeFirestore: CloudHTTP, @unchecked Sendable {
+    private let lock = NSLock()
+    /// Full document name → typed fields.
+    private(set) var docs: [String: [String: Any]] = [:]
+    var commits = 0
+    let prefix = "projects/\(CloudConfig.projectID)/databases/(default)/documents/"
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (status, body) = lock.withLock { handle(request) }
+        return (try JSONSerialization.data(withJSONObject: body), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+
+    private func handle(_ request: URLRequest) -> (Int, Any) {
+        let url = request.url!.absoluteString
+        if url.hasSuffix(":commit") {
+            commits += 1
+            let body = (try? JSONSerialization.jsonObject(with: request.httpBody!)) as? [String: Any] ?? [:]
+            for write in body["writes"] as? [[String: Any]] ?? [] {
+                if let u = write["update"] as? [String: Any], let name = u["name"] as? String { docs[name] = u["fields"] as? [String: Any] ?? [:] }
+                if let name = write["delete"] as? String { docs[name] = nil }
+            }
+            return (200, [:])
+        }
+        let path = String(request.url!.path.split(separator: "/documents/", maxSplits: 1).last ?? "")
+        let full = prefix + (path.removingPercentEncoding ?? path)
+        if let fields = docs[full] { return (200, ["name": full, "fields": fields]) }
+        // A collection: its direct children.
+        let children = docs.filter { name, _ in
+            guard name.hasPrefix(full + "/") else { return false }
+            return !name.dropFirst(full.count + 1).contains("/")
+        }
+        if children.isEmpty && path.split(separator: "/").count % 2 == 0 { return (404, ["error": ["message": "not found"]]) }
+        return (200, ["documents": children.map { ["name": $0.key, "fields": $0.value] }])
+    }
+}
+
+@Suite struct CloudProjectsTests {
+    let uid = "u1"
+
+    @Test func uploadListDownloadAndReplace() async throws {
+        let fs = FakeFirestore()
+        let json = Data(#"{"id":"p1","name":"Back yard","objects":[]}"#.utf8)
+        let meta: [String: Any] = ["id": "p1", "name": "Back yard", "modified": 1000.0, "objects": 0, "estimateTotal": 1234.5]
+        try await CloudProjects.upload(uid: uid, projectID: "p1", json: json, meta: meta, modified: 1000, idToken: "t", http: fs, now: Date(timeIntervalSince1970: 5))
+        var records = try await CloudProjects.listProjects(uid: uid, idToken: "t", http: fs)
+        #expect(records.count == 1)
+        let r = try #require(records.first)
+        #expect(r.id == "p1" && r.modified == 1000 && r.version == 5000 && r.chunks == 1 && !r.deleted && r.name == "Back yard")
+        #expect(r.meta["estimateTotal"] as? Double == 1234.5)
+        // Whole numbers are written as integers, like the web SDK.
+        let stored = try #require(fs.docs[fs.prefix + "users/u1/projects/p1"])
+        #expect((stored["modified"] as? [String: Any])?["integerValue"] as? String == "1000")
+        #expect(try await CloudProjects.download(uid: uid, record: r, idToken: "t", http: fs) == json)
+
+        // A new version replaces the old chunks.
+        let json2 = Data(#"{"id":"p1","name":"Back yard 2","objects":[]}"#.utf8)
+        try await CloudProjects.upload(uid: uid, projectID: "p1", json: json2, meta: meta, modified: 2000, idToken: "t", http: fs, now: Date(timeIntervalSince1970: 6))
+        records = try await CloudProjects.listProjects(uid: uid, idToken: "t", http: fs)
+        #expect(try await CloudProjects.download(uid: uid, record: records[0], idToken: "t", http: fs) == json2)
+        #expect(fs.docs.keys.filter { $0.contains("/chunks/") } == [fs.prefix + "users/u1/projects/p1/chunks/6000_0"])
+    }
+
+    @Test func bigProjectsAreSplitWithoutBreakingCharacters() async throws {
+        let text = String(repeating: "é🌳a", count: 200_000)    // 2 + 4 + 1 bytes each: 1.4 MB
+        let parts = CloudProjects.chunks(text)
+        #expect(parts.count == 2 && parts.joined() == text)
+        #expect(parts.allSatisfy { $0.utf8.count <= CloudProjects.chunkBytes })
+
+        let fs = FakeFirestore()
+        let json = Data(("{\"t\":\"" + text + "\"}").utf8)
+        try await CloudProjects.upload(uid: uid, projectID: "big", json: json, meta: ["id": "big"], modified: 1, idToken: "t", http: fs, now: Date(timeIntervalSince1970: 1))
+        let r = try #require(try await CloudProjects.listProjects(uid: uid, idToken: "t", http: fs).first)
+        // {"t":"…"} is 8 bytes more than the text, so it takes a third chunk.
+        #expect(r.chunks == 3 && r.chunks == CloudProjects.chunks(String(decoding: json, as: UTF8.self)).count)
+        #expect(try await CloudProjects.download(uid: uid, record: r, idToken: "t", http: fs) == json)
+    }
+
+    @Test func deleteLeavesATombstoneAndNoChunks() async throws {
+        let fs = FakeFirestore()
+        try await CloudProjects.upload(uid: uid, projectID: "p1", json: Data("{}".utf8), meta: ["id": "p1"], modified: 1, idToken: "t", http: fs)
+        try await CloudProjects.delete(uid: uid, projectID: "p1", idToken: "t", http: fs, now: Date(timeIntervalSince1970: 9))
+        let r = try #require(try await CloudProjects.listProjects(uid: uid, idToken: "t", http: fs).first)
+        #expect(r.deleted && r.modified == 9000 && r.chunks == 0)
+        #expect(!fs.docs.keys.contains { $0.contains("/chunks/") })
+    }
+
+    @Test func clientsRoundTrip() async throws {
+        let fs = FakeFirestore()
+        let rec: [String: Any] = ["id": "c1", "name": "Pat Smith", "phone": "", "email": "pat@example.com", "address": "", "leadSource": "Referral",
+                                  "budgetRange": "", "notes": "", "captureFolder": "/x", "created": 1.0, "modified": 2.0]
+        try await CloudProjects.putClient(uid: uid, rec: rec, idToken: "t", http: fs)
+        var clients = try await CloudProjects.listClients(uid: uid, idToken: "t", http: fs)
+        #expect(clients.first?.rec?["name"] as? String == "Pat Smith" && clients.first?.rec?["captureFolder"] as? String == "/x" && clients.first?.modified == 2)
+        try await CloudProjects.deleteClient(uid: uid, clientID: "c1", idToken: "t", http: fs, now: Date(timeIntervalSince1970: 3))
+        clients = try await CloudProjects.listClients(uid: uid, idToken: "t", http: fs)
+        #expect(clients.first?.deleted == true && clients.first?.rec == nil && clients.first?.modified == 3000)
+    }
+
+    @Test func mergeFollowsTheWebAppsRules() {
+        let actions = SyncPlan.plan(
+            local: ["same": 5, "localNewer": 9, "cloudNewer": 1, "onlyLocal": 3, "deletedOld": 2, "deletedButEditedHere": 8],
+            cloud: ["same": (5, false), "localNewer": (4, false), "cloudNewer": (7, false), "onlyCloud": (1, false),
+                    "deletedOld": (6, true), "deletedButEditedHere": (6, true), "deletedNotHere": (6, true)])
+        #expect(Set(actions.map { "\($0)" }) == Set([
+            SyncAction.upload("localNewer"), .download("cloudNewer"), .download("onlyCloud"), .removeLocal("deletedOld"),
+            .upload("deletedButEditedHere"), .upload("onlyLocal"),
+        ].map { "\($0)" }))
+    }
+}

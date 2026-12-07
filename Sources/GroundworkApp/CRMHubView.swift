@@ -68,8 +68,14 @@ struct CRMHubView: View {
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { store.refreshProjects() }
-        // New Field visits show up while this window is open, like the web app's live inbox.
-        .task { await fieldVisits.poll() }
+        // While this window is open: the account's projects and clients sync, and new Field visits show up.
+        .task {
+            while !Task.isCancelled {
+                await AccountSync.shared.syncNow()
+                await fieldVisits.refresh()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
         .sheet(isPresented: $showBrandSheet) { BrandProfileSheet(store: store) }
         .sheet(isPresented: $showNewProject) {
             NewOptionSheet(client: nil, source: nil) { name, optionLabel, stage in
@@ -87,6 +93,7 @@ struct CRMHubView: View {
                 .foregroundStyle(GroundworkStyle.accent)
 
             AccountMenu()
+            AccountSyncStatusView()
 
             Picker("View", selection: $tab) {
                 ForEach(Tab.allCases) { t in

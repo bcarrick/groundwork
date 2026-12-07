@@ -43,6 +43,7 @@ struct EditorView: View {
             .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
             VStack(spacing: 0) {
+                NewerInAccountBanner(projectID: project.id)
                 content
                 StatusBar(project: project, model: model, edit: edit, showPlan: { model.viewMode = .split })
             }

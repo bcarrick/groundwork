@@ -126,6 +126,7 @@ final class AccountStore {
         error = nil
         keychain.delete()
         status = .signedOut
+        AccountSync.shared.stop()
     }
 
     /// The session with an ID token good for a few more minutes, for Firestore and Storage requests.
@@ -152,6 +153,7 @@ final class AccountStore {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 CRMStore.shared.addWatchedFolder(folder)
             }
+            if found != nil { Task { await AccountSync.shared.syncNow() } }
         } catch {
             role = nil
             status = .denied

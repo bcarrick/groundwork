@@ -125,3 +125,46 @@ private struct AccountMenuItems: View {
         Divider()
     }
 }
+
+/// Where the account's copies stand, next to the account menu.
+struct AccountSyncStatusView: View {
+    @State private var sync = AccountSync.shared
+
+    var body: some View {
+        switch sync.status {
+        case .off:
+            EmptyView()
+        case .syncing:
+            Label("Syncing…", systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary)
+        case .synced:
+            Label(sync.lastSynced.map { "Synced \($0.formatted(date: .omitted, time: .shortened))" } ?? "Synced", systemImage: "checkmark.icloud")
+                .font(.caption).foregroundStyle(.secondary)
+        case .offline:
+            Label("Offline: changes upload when you’re back online", systemImage: "icloud.slash").font(.caption).foregroundStyle(.orange)
+        case .failed(let message):
+            Label("Sync problem", systemImage: "exclamationmark.icloud").font(.caption).foregroundStyle(.red).help(message)
+        }
+    }
+}
+
+/// Shown in a project window when the account has a newer copy of the project (saved on another computer).
+struct NewerInAccountBanner: View {
+    let projectID: String
+    @State private var sync = AccountSync.shared
+
+    var body: some View {
+        if sync.newerInCloud.contains(projectID) {
+            HStack(spacing: 10) {
+                Image(systemName: "icloud.and.arrow.down")
+                Text("A newer version of this project was saved on another computer.")
+                Spacer()
+                Button("Reload") { Task { await sync.reloadFromCloud(projectID) } }
+                    .help("Replace this window’s design with the account’s newer copy (Undo brings yours back)")
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.accentColor.opacity(0.15))
+        }
+    }
+}
