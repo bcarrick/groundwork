@@ -65,6 +65,14 @@ final class FakeFirestore: CloudHTTP, @unchecked Sendable {
         #expect(fs.docs.keys.filter { $0.contains("/chunks/") } == [fs.prefix + "users/u1/projects/p1/chunks/6000_0"])
     }
 
+    @Test func theThumbnailTravelsInTheSummary() async throws {
+        let fs = FakeFirestore()
+        let thumb = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
+        try await CloudProjects.upload(uid: uid, projectID: "p1", json: Data("{}".utf8), meta: ["id": "p1", "thumb": thumb], modified: 1, idToken: "t", http: fs)
+        let r = try #require(try await CloudProjects.listProjects(uid: uid, idToken: "t", http: fs).first)
+        #expect(r.meta["thumb"] as? String == thumb)
+    }
+
     @Test func bigProjectsAreSplitWithoutBreakingCharacters() async throws {
         let text = String(repeating: "é🌳a", count: 200_000)    // 2 + 4 + 1 bytes each: 1.4 MB
         let parts = CloudProjects.chunks(text)

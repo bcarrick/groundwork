@@ -27,6 +27,8 @@ final class AccountSync {
     @ObservationIgnored private var observer: NSObjectProtocol?
     /// The last client records the account had, so uploading keeps fields this app doesn't use (captureFolder).
     @ObservationIgnored private var cloudClientRecs: [String: [String: Any]] = [:]
+    /// The account's last pictures of its projects (ProjectMeta.thumb), kept on upload if a new one can't be rendered.
+    @ObservationIgnored private var cloudThumbs: [String: String] = [:]
 
     private init() {
         observer = NotificationCenter.default.addObserver(forName: .groundworkDidSaveDocument, object: nil, queue: .main) { note in
@@ -63,6 +65,7 @@ final class AccountSync {
         let local = Self.localProjects(in: folder)
         let records = try await CloudProjects.listProjects(uid: uid, idToken: idToken, http: http)
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in records { if let t = r.meta["thumb"] as? String { cloudThumbs[r.id] = t } }
         let plan = SyncPlan.plan(local: local.mapValues(\.modified), cloud: byID.mapValues { ($0.modified, $0.deleted) },
                                  pendingDeletes: pendingDeletes(uid: uid))
         var stillNewer: Set<String> = []
@@ -116,6 +119,7 @@ final class AccountSync {
         uploads = [:]
         newerInCloud = []
         cloudClientRecs = [:]
+        cloudThumbs = [:]
         status = .off
     }
 
@@ -236,7 +240,11 @@ final class AccountSync {
         let data = try Data(contentsOf: url)
         let project = try Project.decode(data)
         let web = try WebInterop.shared.webProject(fromSharedFile: data)
-        let meta = try WebInterop.shared.meta(ofWebProject: web)
+        var meta = try WebInterop.shared.meta(ofWebProject: web)
+        if let thumb = await ProjectThumbnail.dataURL(for: project) ?? cloudThumbs[project.id] {
+            meta["thumb"] = thumb
+            cloudThumbs[project.id] = thumb
+        }
         try await CloudProjects.upload(uid: uid, projectID: project.id, json: web, meta: meta, modified: project.modified,
                                        idToken: idToken, http: http)
     }
