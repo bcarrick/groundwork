@@ -10,12 +10,14 @@ struct SceneView: View {
     let project: Project
     let camera: OrbitCamera
     var onSelect: ((String?) -> Void)?
+    /// When set, a click picks a point on the surface (plan x, y and height) instead of selecting.
+    var onSurfaceClick: ((SIMD3<Double>) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Reading the revision makes SwiftUI update the view when the camera moves.
         _ = camera.revision
-        return SceneContainer(project: project, camera: camera, onSelect: onSelect)
+        return SceneContainer(project: project, camera: camera, onSelect: onSelect, onSurfaceClick: onSurfaceClick)
             .overlay(alignment: .bottomLeading) { cameraGuide }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { camera.updateViewport($0, project: project) }
             .onChange(of: project.id) { camera.frame(project) }
@@ -60,6 +62,7 @@ struct SceneContainer: NSViewRepresentable {
     let project: Project
     let camera: OrbitCamera
     let onSelect: ((String?) -> Void)?
+    var onSurfaceClick: ((SIMD3<Double>) -> Void)? = nil
 
     func makeNSView(context: Context) -> GroundworkARView {
         let v = GroundworkARView(frame: .zero)
@@ -72,6 +75,7 @@ struct SceneContainer: NSViewRepresentable {
     func updateNSView(_ v: GroundworkARView, context: Context) {
         v.camera = camera
         v.onSelect = onSelect
+        v.onSurfaceClick = onSurfaceClick
         v.show(project)
         v.applyCamera()
         if camera.focusRequest != v.focusRequestSeen {
@@ -95,6 +99,8 @@ final class GroundworkARView: ARView {
     }
     var focusRequestSeen = 0
     var onSelect: ((String?) -> Void)?
+    /// Set while the 3D Measure is on: clicks pick surface points instead of selecting.
+    var onSurfaceClick: ((SIMD3<Double>) -> Void)?
     private let fog = LiveFog()
     private let builder = SceneBuilder()
     private var built: Project?
@@ -213,6 +219,14 @@ final class GroundworkARView: ARView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if !mouseDraggedSincePress, !dragButtonIsPan, !firstPerson, let onSurfaceClick, let project = built {
+            let point = convert(event.locationInWindow, from: nil)
+            let screen = isFlipped ? point : CGPoint(x: point.x, y: bounds.height - point.y)
+            if let ray = ray(through: screen), let hit = SiteModel(project).firstSurfaceHit(origin: SIMD3<Double>(ray.origin), direction: SIMD3<Double>(ray.direction)) {
+                onSurfaceClick(hit)
+            }
+            return
+        }
         guard !mouseDraggedSincePress, !dragButtonIsPan, !firstPerson,
               let onSelect, let design = world.children.first, let project = built else { return }
         let point = convert(event.locationInWindow, from: nil)

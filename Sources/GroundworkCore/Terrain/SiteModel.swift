@@ -3,6 +3,7 @@
 // src/model/site.ts.
 
 import Foundation
+import simd
 
 public struct PreparedShape: Sendable {
     public var outer: [Vec2]
@@ -183,5 +184,31 @@ public final class SiteModel: @unchecked Sendable {
             }
         }
         return (mods, fills)
+    }
+}
+
+extension SiteModel {
+    /// Where a 3D view ray (RealityKit space: y up, z = -north) first meets the design's surfaces (ground, patios,
+    /// deck tops: surfaceAt), as plan x, y and height. Steps along the ray, then narrows the crossing down.
+    public func firstSurfaceHit(origin: SIMD3<Double>, direction: SIMD3<Double>, maxDistance: Double = 2000) -> SIMD3<Double>? {
+        let d = simd_normalize(direction)
+        func above(_ t: Double) -> Double {
+            let q = origin + d * t
+            return q.y - surfaceAt(q.x, -q.z)
+        }
+        guard above(0) > 0 else { return nil }
+        var t0 = 0.0, step = 0.05, t = 0.05
+        while t < maxDistance {
+            if above(t) <= 0 {
+                var lo = t0, hi = t
+                for _ in 0..<30 { let mid = (lo + hi) / 2; if above(mid) > 0 { lo = mid } else { hi = mid } }
+                let q = origin + d * hi
+                return SIMD3(q.x, -q.z, surfaceAt(q.x, -q.z))
+            }
+            t0 = t
+            step = min(step * 1.05, 0.5)
+            t += step
+        }
+        return nil
     }
 }

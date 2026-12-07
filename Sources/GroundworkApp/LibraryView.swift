@@ -226,11 +226,17 @@ struct LibraryView: View {
                     .help("Select a patio, deck, planter or custom shape, then draw the hole: a planting pocket or an opening")
                 toolRow("Score Line", Tool.score.symbol, .score)
                     .help("Draw a saw cut or joint line across a patio or walk")
+                toolRow("Stairs", Tool.stairs.symbol, .stairs)
+                    .help("Free-standing steps: click the top edge, then drag the way they go down")
+                toolRow("Deck Stairs", Tool.deckStair.symbol, .deckStair)
+                    .help("Click a deck edge to add stairs there")
             }
 
             toolGroup("Measure & Layout") {
                 toolRow("Measure", Tool.measure.symbol, .measure)
                     .help("Read a distance without adding anything to the design")
+                toolRow("3D Measure", Tool.measure3D.symbol, .measure3D)
+                    .help("A saved measurement between two points on surfaces, with its rise and run, shown in 3D")
                 toolRow("Guide Line", Tool.guide.symbol, .guide)
                     .help("A construction line that shapes snap to while you draw")
             }
@@ -243,6 +249,8 @@ struct LibraryView: View {
                 toolRow("Wall", "rectangle.split.1x2", .wall(.wall))
                 toolRow("Retaining Wall", "square.stack.3d.down.right", .wall(.retaining))
                 toolRow("Fence", "rectangle.split.3x1", .wall(.fence))
+                toolRow("Gate", Tool.gate.symbol, .gate)
+                    .help("Click a wall or fence to add a gate")
                 toolRow("Hedge", "leaf.fill", .wall(.hedge))
             }
 

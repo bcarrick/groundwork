@@ -23,6 +23,10 @@ extension EditorModel {
         case .guide: c.tool = "guide"
         case .measure: c.tool = "measure"
         case .score: c.tool = "score"
+        case .gate: c.tool = "gate"
+        case .deckStair: c.tool = "deck-stair"
+        case .stairs: c.tool = "stairs"
+        case .measure3D: c.tool = "measure3d"
         case .wall(let kind):
             c.drawingObject = kind.rawValue
             c.method = "line"

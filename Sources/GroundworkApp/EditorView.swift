@@ -402,10 +402,19 @@ struct EditorView: View {
                 CameraModePicker(camera: model.camera)
                 WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
             }
-            SceneView(project: project, camera: model.camera) { id in
+            SceneView(project: project, camera: model.camera, onSelect: { id in
                 guard model.tool == .select else { return }
                 model.selection = id
-            }
+            }, onSurfaceClick: model.tool == .measure3D ? { point in
+                guard let start = model.measureStart else {
+                    model.measureStart = point
+                    model.flashStatus("Now click the second point.")
+                    return
+                }
+                model.measureStart = nil
+                let m = Measurements.make(start, point)
+                edit("Add Measurement") { $0.objects.append(m) }
+            } : nil)
         }
     }
 

@@ -569,6 +569,17 @@ final class PlanCanvas: NSView {
             let s = NSAttributedString(string: l.text, attributes: attrs)
             let c = toView(Vec2(l.x, l.y))
             s.draw(at: CGPoint(x: c.x - s.size().width / 2, y: c.y - s.size().height / 2))
+        case .other("measure", _):
+            guard let m = Measurements.ends(o) else { break }
+            let a = Vec2(m.a.x, m.a.y), b = Vec2(m.b.x, m.b.y)
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor(red: 232 / 255, green: 89 / 255, blue: 12 / 255, alpha: 1).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.move(to: toView(a))
+            ctx.addLine(to: toView(b))
+            ctx.strokePath()
+            ctx.restoreGState()
+            drawDimension(ctx, m.length, at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
         case .other("guide", _):
             // Construction lines, across the whole plan, only while editing (not in plans or PDFs).
             guard !printMode, let l = Guides.line(o) else { break }
@@ -676,6 +687,13 @@ final class PlanCanvas: NSView {
         case .terrainPoint(let t):
             let c = toView(Vec2(t.x, t.y))
             ctx.strokeEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+        case .other("measure", _):
+            if let m = Measurements.ends(o) {
+                for q in [Vec2(m.a.x, m.a.y), Vec2(m.b.x, m.b.y)] {
+                    let c = toView(q)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+                }
+            }
         case .other("guide", _):
             if let l = Guides.line(o) {
                 for q in [l.a, l.b] {
@@ -930,6 +948,9 @@ final class PlanCanvas: NSView {
                 })
             }
             return false
+        case .other("measure", _):
+            guard let m = Measurements.ends(o) else { return false }
+            return Polygon.distanceToPolyline(p, [Vec2(m.a.x, m.a.y), Vec2(m.b.x, m.b.y)], closed: false) <= tol
         case .other("guide", _):
             guard let l = Guides.line(o) else { return false }
             return Polygon.distanceToPolyline(p, [l.a, l.b], closed: false) <= tol
@@ -1087,9 +1108,23 @@ final class PlanCanvas: NSView {
             edit?("Add \(k.label)") { $0.objects.append(obj) }
             model?.selection = obj.id
             model?.tool = .select
-        case .markup, .section, .guide, .measure, .score:
+        case .markup, .section, .guide, .measure, .score, .stairs, .measure3D:
             let s = snap(p)
             drag = .rect(start: s, current: s)
+        case .gate:
+            if let (id, wall) = PathPlacement.gate(at: p, in: project.objects.filter { project.isVisible($0) && !project.isLocked($0) }, tol: Double(8 / scale)) {
+                edit?("Add Gate") { if let i = $0.index(of: id) { $0.objects[i] = wall } }
+                model?.selection = id
+            } else {
+                model?.flashStatus("Click on a wall or fence to add a gate.")
+            }
+        case .deckStair:
+            if let (id, deck) = PathPlacement.deckStair(at: p, in: project.objects.filter { project.isVisible($0) && !project.isLocked($0) }, tol: Double(8 / scale)) {
+                edit?("Add Deck Stairs") { if let i = $0.index(of: id) { $0.objects[i] = deck } }
+                model?.selection = id
+            } else {
+                model?.flashStatus("Click on a deck edge to add stairs.")
+            }
         case .plant(let id):
             let obj = DesignObject.plant(Factory.plant(id, x: p.x, y: p.y))
             edit?("Add Plant") { $0.objects.append(obj) }
@@ -1183,6 +1218,11 @@ final class PlanCanvas: NSView {
                     if let i = p.index(of: id) { p.objects[i] = updated }
                 }
             }
+        case .rect(let a, let b) where tool == .stairs:
+            let st = PathPlacement.stairs(from: a, to: b)
+            edit?("Add Stairs") { $0.objects.append(st) }
+            model?.selection = st.id
+            model?.tool = .select
         case .rect(let a, let b) where drawsShapes && shapeMode == .circle:
             let r = hypot(b.x - a.x, b.y - a.y)
             if r > 0.1 { finishShape(PathMath.circle(cx: a.x, cy: a.y, r: r)) }
@@ -1279,6 +1319,11 @@ final class PlanCanvas: NSView {
         switch tool {
         case .measure:
             measured = (a, b)
+            return
+        case .measure3D:
+            let site = SiteModel(project)
+            let m = Measurements.make(SIMD3(a.x, a.y, site.surfaceAt(a.x, a.y)), SIMD3(b.x, b.y, site.surfaceAt(b.x, b.y)))
+            edit?("Add Measurement") { $0.objects.append(m) }
             return
         case .guide:
             let g = Guides.make(a, b)

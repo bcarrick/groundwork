@@ -475,6 +475,7 @@ final class SceneBuilder {
         case .plant(let p): plant(p, scale: project.plantScale(p))
         case .item(let i): item(i)
         case .other("stringLights", let raw): stringLights(raw)
+        case .other("measure", _): Measurements.showsIn3D(o) ? Measurements.ends(o).map { measurement($0, units: project.units) } : nil
         default: nil
         }
     }

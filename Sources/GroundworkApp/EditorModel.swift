@@ -105,6 +105,14 @@ enum Tool: Equatable {
     case measure
     /// A score line (saw cut or joint) across a patio, walk or other hardscape.
     case score
+    /// A gate, clicked into a wall or fence.
+    case gate
+    /// Stairs, clicked onto a deck edge.
+    case deckStair
+    /// Free-standing stairs, dragged the way they climb.
+    case stairs
+    /// A saved measurement between two points on surfaces, shown in the plan and in 3D.
+    case measure3D
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
@@ -118,7 +126,7 @@ enum Tool: Equatable {
     /// Tools that drag from one point to another.
     var isTwoPoint: Bool {
         switch self {
-        case .section, .guide, .measure, .score: true
+        case .section, .guide, .measure, .score, .measure3D: true
         case .markup(let k): !k.isPolyline && !k.isPoint
         default: false
         }
@@ -153,6 +161,10 @@ enum Tool: Equatable {
         case .guide: "Guide Line"
         case .measure: "Measure"
         case .score: "Score Line"
+        case .gate: "Gate"
+        case .deckStair: "Deck Stairs"
+        case .stairs: "Stairs"
+        case .measure3D: "3D Measure"
         }
     }
 
@@ -177,6 +189,10 @@ enum Tool: Equatable {
         case .guide: "line.diagonal.arrow"
         case .measure: "ruler"
         case .score: "square.split.diagonal"
+        case .gate: "door.left.hand.open"
+        case .deckStair: "stairs"
+        case .stairs: "figure.stairs"
+        case .measure3D: "ruler.fill"
         }
     }
 
@@ -209,6 +225,10 @@ enum Tool: Equatable {
         case .guide: "Drag between two points. Shapes snap to guides while you draw."
         case .measure: "Drag between two points to read the distance. Nothing is added to the design."
         case .score: "Drag a score line across a patio or walk (the selected one, or the one you start on)."
+        case .gate: "Click on a wall or fence to add a gate. Set its width and style in the inspector."
+        case .deckStair: "Click on a deck edge to add stairs there."
+        case .stairs: "Click the top edge, then drag the way the stairs go down."
+        case .measure3D: "In the 3D view, click two points on any surface (or drag between them in the plan). The measurement stays in the design."
         }
     }
 }
@@ -287,6 +307,8 @@ final class EditorModel {
     var tool: Tool = .select
     /// How the shape tools (and Cut Hole) draw.
     var shapeMode: ShapeDrawMode = .rectangle
+    /// The 3D Measure's first point, clicked in the 3D view (plan x, y and height).
+    var measureStart: SIMD3<Double>?
     /// Bumped to ask the plan to fit the site.
     var fitRequest = 0
     /// Cumulative steps from the plan toolbar's zoom buttons.
