@@ -153,7 +153,7 @@ final class AccountStore {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 CRMStore.shared.addWatchedFolder(folder)
             }
-            if found != nil { Task { await AccountSync.shared.syncNow() } }
+            if found != nil { AccountSync.shared.startBackground() }
         } catch {
             role = nil
             status = .denied

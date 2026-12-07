@@ -1,5 +1,5 @@
 // Keeps this Mac's copy of the account's projects and clients level with the cloud, with the web app's rules
-// (src/cloud/sync.ts there): at sign-in and then every 30 seconds while Projects & CRM is open, newest `modified`
+// (src/cloud/sync.ts there): at sign-in and then every 30 seconds while the app is open (any window, or none), newest `modified`
 // wins each way; a project saved here uploads two seconds after the save; deletes leave tombstones.
 //
 // The account's projects are .gwnative files in AccountStore.projectsFolder. The cloud stores them in the web app's
@@ -23,6 +23,8 @@ final class AccountSync {
     private(set) var newerInCloud: Set<String> = []
 
     @ObservationIgnored private var uploads: [String: Task<Void, Never>] = [:]
+    /// The background loop: syncs and checks for new Field visits every 30 seconds while signed in.
+    @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private var observer: NSObjectProtocol?
     /// The last client records the account had, so uploading keeps fields this app doesn't use (captureFolder).
@@ -113,8 +115,23 @@ final class AccountSync {
         }
     }
 
+    /// Starts syncing in the background (signed in): now, then every 30 seconds, with new Field visits checked each
+    /// time, as long as the app runs, whether or not Projects & CRM is open. The web app stays live while open too.
+    func startBackground() {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.syncNow()
+                await FieldVisitsStore.shared.refresh()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
     /// Signed out: pending uploads are dropped (they happen at the next sign-in, when this Mac's copy is newer).
     func stop() {
+        loop?.cancel()
+        loop = nil
         uploads.values.forEach { $0.cancel() }
         uploads = [:]
         newerInCloud = []

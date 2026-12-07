@@ -71,13 +71,11 @@ struct CRMHubView: View {
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { store.refreshProjects() }
-        // While this window is open: the account's projects and clients sync, and new Field visits show up.
+        // Syncing runs in the background while signed in (AccountSync.startBackground); opening this window also
+        // brings everything up to date at once.
         .task {
-            while !Task.isCancelled {
-                await AccountSync.shared.syncNow()
-                await fieldVisits.refresh()
-                try? await Task.sleep(for: .seconds(30))
-            }
+            await AccountSync.shared.syncNow()
+            await fieldVisits.refresh()
         }
         .sheet(isPresented: $showBrandSheet) { BrandProfileSheet(store: store) }
         .confirmationDialog(
