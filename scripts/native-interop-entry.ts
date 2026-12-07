@@ -1,5 +1,22 @@
 // What Groundwork Native (Mac) runs of this app's code, through JavaScriptCore: converting projects between the
 // app's own shape (as stored in the cloud) and the shared .gwnative file shape, and summarizing a project for its
 // cloud record. Bundled by scripts/export-native-interop.mjs.
-export { toSharedFile, fromSharedFile } from '../src/app/interop';
+import { fromSharedFile as fromSharedShape } from '../src/app/interop';
+import { migrate } from '../src/app/projectFile';
+export { toSharedFile } from '../src/app/interop';
+
+/** A shared file in this app's shape, as this app opens one: converted, then migrated (missing fields get their
+ * defaults, as for Groundwork Field's slimmer designs). Unlike opening a file here, the project keeps its id. */
+export function fromSharedFile(raw: Parameters<typeof fromSharedShape>[0]) {
+  return migrate(fromSharedShape(raw));
+}
 export { metaFromProject } from '../src/app/projectMeta';
+
+import type { Project } from '../src/model/types';
+import { SiteModel } from '../src/model/site';
+import { computeEstimate } from '../src/data/smartData';
+
+/** This app's estimate lines for a project, so the Mac's tests can check its own estimate gives the same prices. */
+export function estimateLines(project: Project) {
+  return computeEstimate(project, new SiteModel(project));
+}
