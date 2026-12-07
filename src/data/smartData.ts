@@ -465,6 +465,8 @@ export function computeEstimate(project: Project, site: SiteModel): EstimateLine
         add('stairs:step', o.steps);
         break;
       case 'plant': {
+        // Trees already on the property (estimated during capture or a Field visit) aren't bought, so aren't priced.
+        if (o.estimatedExisting) break;
         const c = o.container;
         add(c.includes('box') || c === 'bb' ? 'plant:tree' : c === '15gal' ? 'plant:large' : c === '5gal' || c === '7gal' ? 'plant:medium' : 'plant:small', 1);
         break;
