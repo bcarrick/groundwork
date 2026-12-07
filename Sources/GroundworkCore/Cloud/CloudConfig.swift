@@ -17,8 +17,8 @@ public enum CloudConfig {
     /// Google sign-in uses the same OAuth client of type "Desktop app" as Groundwork Windows (DESKTOP_OAUTH_CLIENT_ID
     /// and _SECRET in src/cloud/firebase.ts there), created in this Firebase project's Google Cloud console. Google
     /// treats a desktop client's secret as public, since it ships inside every installed copy. Empty = not set up yet.
-    public static let desktopClientID = ""
-    public static let desktopClientSecret = ""
+    public static let desktopClientID = "286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com"
+    public static let desktopClientSecret = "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"
 
     public static var isSignInConfigured: Bool { !desktopClientID.isEmpty && !desktopClientSecret.isEmpty }
 }
