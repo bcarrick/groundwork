@@ -1,0 +1,120 @@
+# Groundwork Field visit package, version 1
+
+This is the format Groundwork Field uses to hand a site visit to Groundwork Studio: a ZIP file (the *package*) and, for cloud sync, a Firestore record that points to it. Every writer must produce exactly this, and every reader may rely on it.
+
+| | Code |
+|---|---|
+| Writers | Field web app: `src/field/files.ts` (`exportVisit`) · Field for iOS: `ios/App/App/FieldExport.swift` (`exportVisitZip`) · Field for Android: `android/.../FieldExport.java` (`exportVisitZip`) |
+| Firestore record writers | Field for iOS: `ios/App/App/FieldCrm.swift` (`uploadVisit`) · Field for Android: `android/.../FieldCrm.java` (`uploadVisit`) |
+| Readers | Studio in this repo: `src/field/files.ts` (`decodeVisit`) · Groundwork web app: `src/app/fieldVisitImport.ts`, `src/cloud/fieldVisitModel.ts` and `firestore.rules` / `storage.rules` (groundwork repo) · Groundwork Native (Mac), design only: `Sources/GroundworkCore/Model/FieldDesign.swift` (groundwork-native repo) · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
+| Checker | `src/field/packageSpec.ts` (`checkVisitPackage`) lists every way a ZIP differs from this spec |
+| Sample packages | `tests/fixtures/field-visit/ios-practice.zip` (written by Field for iOS) and `web-practice.zip` (written by the Field web app), both for the fictional practice property |
+| Tests | `npm run test:package` here (also `npm run test:package -- <visit.zip>` to check any package, such as one exported from Field for Android) · `tests/unit/fieldVisitPackage.test.ts` in the groundwork repo · `FieldDesignTests.swift` in the groundwork-native repo |
+
+Coordinates on the map are WGS84 `[longitude, latitude]`. Times are milliseconds since 1970 (UTC). Ids are lowercase UUIDs unless noted.
+
+## The ZIP
+
+Everything is inside one folder named `<title>.groundwork/`, where `<title>` is the visit title made safe for file names (`captureFolderName` in `src/gis/captureDesign.ts`: no `<>:"/\|?*` or control characters, spaces collapsed, at most 120 characters). Nothing else may be in the ZIP. Entries may be stored or deflated; folder entries are optional.
+
+| File | Required | Contents |
+|---|---|---|
+| `metadata.json` | yes | The property report, with the visit itself under `fieldVisit` (below) |
+| `zones.geojson` | yes | The zones the crew drew or walked (below) |
+| `context.md` | yes | A readable summary for people and AI tools (notes, checklist, photos, Blender hints). Free text; readers don't parse it |
+| `<title>.gwnative` | yes, exactly one | The visit as a Groundwork design (below) |
+| `elevation.json` | no | The terrain grid from the job pack (below) |
+| `photos/<id>.jpg` | for each photo | `.jpg`, `.png` or `.webp`, named after the photo's id |
+| `memos/<id>.m4a` | for each note with audio | `.m4a` or `.webm`, named after the note's id |
+
+Every photo and memo file must be referenced by a photo or note in `fieldVisit`, and every reference must have its file.
+
+Limits: the ZIP is at most 120 MB (the phones refuse to upload more and this repo's Studio refuses to open more; the groundwork web app and Storage rules allow up to 200 MB), and the files inside add up to at most 240 MB.
+
+## metadata.json
+
+The property report Groundwork's Property Capture also writes (`PropertyReport` in `src/gis/propertyCapture.ts`), plus `fieldVisit`. Readers need these report fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `lat`, `lon` | number | The visit's origin: where the local east/north meters in this package are measured from |
+| `designFile` | string | The name of the `.gwnative` file in the folder |
+| `images` | list | One entry per photo, in the same order as `fieldVisit.photos`: `file`, `description`, `camera` ([x, y, height] in local meters), `headingDeg`, `lookDownDeg`, `fovDeg` and so on |
+
+The other report fields (`address`, `parcel`, `sources`, `notes`, `features`, `neighbors` and so on) are informational.
+
+### fieldVisit
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | `1` | This spec's version |
+| `id` | UUID | The visit. Stays the same across revisions |
+| `revision` | integer ≥ 1 | Goes up each time the phone saves the visit; Studio keeps one import per revision |
+| `created`, `updated` | ms | |
+| `title` | string | |
+| `target` | `[lon, lat]` | The property the visit is for |
+| `origin` | `[lon, lat]` | Same as the report's `lon`, `lat` |
+| `parcel` | object, optional | `{ id, record, rings }`: the parcel the crew opened, with its outline rings in `[lon, lat]` |
+| `projectId`, `projectName` | string, optional | The Studio CRM project the visit is linked to |
+| `photos` | list | `{ id, file, created, fix?, zoneId?, parcelId?, checkpointId?, parcelMatch?, heading?, lookDown?, reference?, fovDeg? }` |
+| `notes` | list | `{ id, created, text, zoneId?, file?, transcription? }` |
+| `tasks` | list | The proposal checklist: `{ tag, done, zoneId? }` |
+
+Optional fields may be left out or `null`. Allowed values:
+
+- `photos[].file`: `photos/<id>.jpg` (or `.png`, `.webp`); `notes[].file`: `memos/<id>.m4a` (or `.webm`).
+- `zoneId` (photos, notes, tasks): the id of a zone in `zones.geojson`; none means the whole property.
+- `fix`: `{ point: [lon, lat], accuracy (m), altitude (m or null), time (ms) }`.
+- `heading`, `lookDown`, `fovDeg`: degrees. `reference`: `"true"` or `"magnetic"` (north for `heading`).
+- `parcelMatch`: `"gps"` or `"visit"`. `transcription`: `"recorded"` or `"transcribed"`.
+- `tasks[].tag`: one of `Drainage issue`, `Remove tree`, `Client wants patio`, `Sun/shade` (`tags` in `src/field/model.ts`, `proposalTags` in iOS, `TAGS` in Android).
+
+## zones.geojson
+
+A GeoJSON `FeatureCollection` with one `Feature` per zone:
+
+- `id`: the zone's id, unique in the package.
+- `properties`: `name`, `kind`, `method` (`"map"` or `"gps"`), `localMeters` (the points in local east/north meters from the origin), and the optional numbers `mapFeet`, `mapSqFt`, `tapeFeet`, `tapeSqFt`, `traceAccuracyM`.
+- `geometry`, by kind:
+
+| Kind | Geometry |
+|---|---|
+| `bed`, `lawn`, `hardscape` | `Polygon` with one closed ring (first point repeated last), at least three distinct points |
+| `edge` | `LineString`, at least two points |
+| `tree`, `spigot`, `utility`, `slope` | `Point` |
+
+## The design (.gwnative)
+
+The visit as a Groundwork design, so it opens in Studio and in Groundwork Native without the rest of the package. Either:
+
+- **Field's slim design** (Field for iOS and Android): the project model with no `format` field, the project name in `info.name` and the units in `site.units`, and objects that carry only what Field knows: `propertyLine` (the parcel), `hardscape` (bed, lawn and other areas), `guide` (measured edges), `plant` (trees), `label` (spigots, utilities, slopes), saved views from the photos, the terrain grid, and the checklist in `crm.fieldChecklist`. Readers fill in every other field from the defaults for a new project or object (`fromFieldDesign` and `migrate` in the web app's `projectFile.ts`; `FieldDesign.swift` on the Mac).
+- **A complete project file** (the Field web app): `format: "groundwork"`, `version: 1`, the same file Studio saves.
+
+Both have `version: 1` and an `objects` list where every object has an `id` and a `type`.
+
+## elevation.json
+
+The job pack's terrain: `{ bounds: [west, south, east, north], size, values }`, with `size` from 2 to 361 and `size × size` heights in meters above sea level, south row first. Readers ignore a grid that doesn't fit these rules.
+
+## Cloud sync
+
+Field for iOS and Android upload the package to Firebase Storage, then write its record in Firestore, in the signed-in account's own folder:
+
+- Storage: `users/{uid}/fieldVisits/{visitId}/{packageId}`, where `packageId` is a new lowercase UUID plus `.zip` for every upload, with content type `application/zip`.
+- Firestore: `users/{uid}/fieldVisits/{visitId}`, with exactly these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | `1` | |
+| `title` | string, at most 500 characters | The visit title (the phones cut it to 240) |
+| `revision` | integer ≥ 1 | The package's `fieldVisit.revision`; never goes backwards |
+| `projectId` | string | The linked CRM project, or `''` |
+| `updatedAt` | server timestamp | |
+| `bytes` | integer | The package size |
+| `packageId` | string | The Storage file name above |
+
+`visitId`, `projectId` (when set) and `packageId` match `^[A-Za-z0-9._-]{1,200}$`. The groundwork repo's `firestore.rules` and `storage.rules` enforce this record and path, and its `parseVisitDoc` skips any record that doesn't match.
+
+## Changing the format
+
+Adding an optional field that older readers can ignore doesn't need a new version. Any other change (renaming, removing or retyping a field, a new required file, new zone kinds or checklist tags) needs `version: 2` in `fieldVisit` (and `schemaVersion: 2` for a changed record), because readers refuse versions they don't know. When the format changes, update this document, `src/field/packageSpec.ts`, all three writers and the sample packages together.

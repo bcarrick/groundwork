@@ -13,6 +13,7 @@
     "build:native": "vite build --mode native && node server/native-assets.mjs",
     "sync:native": "npm run build:native && cap sync ios",
     "typecheck": "tsc --noEmit -p .",
+    "test:package": "node tests/field-package-spec.mjs",
     "check:ai-model": "bash scripts/check-ai-model.sh"
   },
   "dependencies": {

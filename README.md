@@ -85,6 +85,8 @@ The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatG
 
 Field Visits is the mobile companion to this copy of Groundwork Studio, based on web rebuild commit `3d43712f035c0dbf986df5708e191c3cf6fb2048`. It includes a standalone browser-installable web app and fully native iOS (SwiftUI) and Android (Android Views) apps with zero WebViews or Capacitor dependencies. Both native apps use platform location, compass/tilt motion, camera, audio, offline English speech transcription, and system share sheets to export and sync the Groundwork visit ZIP.
 
+The visit ZIP and its cloud record are specified in [docs/field-visit-package.md](docs/field-visit-package.md). `npm run test:package` checks the sample packages from iOS and the web app against it; add `-- <visit.zip>` to check any other package, such as one exported from an Android phone.
+
 ### Run and test locally
 
 Use Node 22 or later.
