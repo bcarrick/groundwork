@@ -23,6 +23,8 @@ struct CRMHubView: View {
     @State private var showBrandSheet = false
     @State private var showNewProject = false
     @State private var deleting: ProjectSummary?
+    /// The board column a card is being dragged over.
+    @State private var dropStage: ProjectStage?
     @State private var account = AccountStore.shared
     @State private var fieldVisits = FieldVisitsStore.shared
 
@@ -310,6 +312,12 @@ struct CRMHubView: View {
                             LazyVStack(spacing: 8) {
                                 ForEach(col) { summary in
                                     projectCard(summary, compact: true)
+                                        // Drag a card to another column to move it to that stage, as in the web app.
+                                        .draggable(summary.id) {
+                                            Label(summary.name, systemImage: "rectangle.portrait.on.rectangle.portrait")
+                                                .padding(8)
+                                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                        }
                                 }
                                 if col.isEmpty {
                                     Text("No projects")
@@ -324,8 +332,20 @@ struct CRMHubView: View {
                     .padding(10)
                     .frame(width: 248)
                     .frame(maxHeight: .infinity)
-                    .background(Color(nsColor: .controlBackgroundColor).opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)) }
+                    .background(dropStage == stage ? GroundworkStyle.accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.45),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(dropStage == stage ? GroundworkStyle.accent : Color(nsColor: .separatorColor), lineWidth: dropStage == stage ? 2 : 1)
+                    }
+                    .dropDestination(for: String.self) { ids, _ in
+                        dropStage = nil
+                        let moved = ids.compactMap { id in store.projects.first { $0.id == id } }.filter { $0.stage != stage }
+                        for s in moved { store.updateProjectStage(s, to: stage) }
+                        return !moved.isEmpty
+                    } isTargeted: { over in
+                        if over { dropStage = stage } else if dropStage == stage { dropStage = nil }
+                    }
                 }
             }
             .padding(16)
