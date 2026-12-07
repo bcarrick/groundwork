@@ -146,12 +146,37 @@ public struct ActivityEntry: Codable, Equatable, Identifiable, Sendable {
     public var timestamp: Double
     public var kind: ActivityKind
     public var text: String
+    /// Fields the web and Windows apps store that this app doesn't use (such as their own activity kind), kept
+    /// as they are so saving here never drops them.
+    public var otherFields: [String: JSONValue] = [:]
 
     public init(id: String = uid("act"), timestamp: Double = Date().timeIntervalSince1970 * 1000, kind: ActivityKind = .note, text: String) {
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
         self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case id, timestamp, kind, text }
+    /// The web app's name for `timestamp`; this app's value is the one that counts, so the copy isn't kept.
+    private static let replacedFields: Set<String> = ["date"]
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        timestamp = try c.decode(Double.self, forKey: .timestamp)
+        kind = try c.decode(ActivityKind.self, forKey: .kind)
+        text = try c.decode(String.self, forKey: .text)
+        otherFields = try OtherAppFields.decode(from: decoder, skipping: Set(CodingKeys.allCases.map(\.rawValue)).union(Self.replacedFields))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(text, forKey: .text)
+        try OtherAppFields.encode(otherFields, to: encoder)
     }
 }
 
@@ -164,6 +189,8 @@ public struct RevisionItem: Codable, Equatable, Identifiable, Sendable {
     public var notes: String?
     public var created: Double
     public var completedAt: Double?
+    /// Fields the web and Windows apps store that this app doesn't use, kept so saving here never drops them.
+    public var otherFields: [String: JSONValue] = [:]
 
     public init(
         id: String = uid("rev"),
@@ -181,6 +208,34 @@ public struct RevisionItem: Codable, Equatable, Identifiable, Sendable {
         self.notes = notes
         self.created = created
         self.completedAt = completedAt
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case id, title, done, costDelta, notes, created, completedAt }
+    /// The web app's names for `title` and `created`; this app's values are the ones that count.
+    private static let replacedFields: Set<String> = ["text", "createdAt"]
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        done = try c.decode(Bool.self, forKey: .done)
+        costDelta = try c.decodeIfPresent(Double.self, forKey: .costDelta)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        created = try c.decode(Double.self, forKey: .created)
+        completedAt = try c.decodeIfPresent(Double.self, forKey: .completedAt)
+        otherFields = try OtherAppFields.decode(from: decoder, skipping: Set(CodingKeys.allCases.map(\.rawValue)).union(Self.replacedFields))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(done, forKey: .done)
+        try c.encodeIfPresent(costDelta, forKey: .costDelta)
+        try c.encodeIfPresent(notes, forKey: .notes)
+        try c.encode(created, forKey: .created)
+        try c.encodeIfPresent(completedAt, forKey: .completedAt)
+        try OtherAppFields.encode(otherFields, to: encoder)
     }
 }
 
@@ -310,6 +365,10 @@ public struct ProjectCRM: Codable, Equatable, Sendable {
     public var activities: [ActivityEntry]
     public var revisions: [RevisionItem]
     public var proposal: ProposalSettings?
+    /// Fields the web and Windows apps store that this app doesn't use (option tier, setbacks, financing, quote
+    /// and payment terms, add-ons, lead source, budget, the Field checklist...), kept as they are so opening and
+    /// saving a project here never drops them.
+    public var otherFields: [String: JSONValue] = [:]
 
     public init(
         stage: ProjectStage = .designing,
@@ -329,6 +388,39 @@ public struct ProjectCRM: Codable, Equatable, Sendable {
         self.activities = activities
         self.revisions = revisions
         self.proposal = proposal
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case stage, clientID, optionLabel, nextFollowUpDate, nextFollowUpNote, activities, revisions, proposal
+    }
+    /// The web app's names for fields this app has its own version of (stage, client, follow-up). This app's values
+    /// are the ones that count, so the copies aren't kept: a stale copy would undo a change made here.
+    private static let replacedFields: Set<String> = ["status", "clientId", "followUpDate", "followUpNote"]
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stage = try c.decode(ProjectStage.self, forKey: .stage)
+        clientID = try c.decodeIfPresent(String.self, forKey: .clientID)
+        optionLabel = try c.decodeIfPresent(String.self, forKey: .optionLabel)
+        nextFollowUpDate = try c.decodeIfPresent(String.self, forKey: .nextFollowUpDate)
+        nextFollowUpNote = try c.decodeIfPresent(String.self, forKey: .nextFollowUpNote)
+        activities = try c.decode([ActivityEntry].self, forKey: .activities)
+        revisions = try c.decode([RevisionItem].self, forKey: .revisions)
+        proposal = try c.decodeIfPresent(ProposalSettings.self, forKey: .proposal)
+        otherFields = try OtherAppFields.decode(from: decoder, skipping: Set(CodingKeys.allCases.map(\.rawValue)).union(Self.replacedFields))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(stage, forKey: .stage)
+        try c.encodeIfPresent(clientID, forKey: .clientID)
+        try c.encodeIfPresent(optionLabel, forKey: .optionLabel)
+        try c.encodeIfPresent(nextFollowUpDate, forKey: .nextFollowUpDate)
+        try c.encodeIfPresent(nextFollowUpNote, forKey: .nextFollowUpNote)
+        try c.encode(activities, forKey: .activities)
+        try c.encode(revisions, forKey: .revisions)
+        try c.encodeIfPresent(proposal, forKey: .proposal)
+        try OtherAppFields.encode(otherFields, to: encoder)
     }
 
     public var openRevisionCount: Int {
@@ -445,5 +537,31 @@ public enum CRMDate {
         f.dateStyle = .medium
         f.timeStyle = .none
         return f.string(from: d)
+    }
+}
+
+/// Reads and writes the fields of a JSON object that a model doesn't declare, so the fields other Groundwork apps
+/// store survive a round trip through this one.
+enum OtherAppFields {
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    static func decode(from decoder: Decoder, skipping known: Set<String>) throws -> [String: JSONValue] {
+        let c = try decoder.container(keyedBy: Key.self)
+        var out: [String: JSONValue] = [:]
+        for key in c.allKeys where !known.contains(key.stringValue) {
+            out[key.stringValue] = try c.decode(JSONValue.self, forKey: key)
+        }
+        return out
+    }
+
+    static func encode(_ fields: [String: JSONValue], to encoder: Encoder) throws {
+        guard !fields.isEmpty else { return }
+        var c = encoder.container(keyedBy: Key.self)
+        for (name, value) in fields.sorted(by: { $0.key < $1.key }) { try c.encode(value, forKey: Key(stringValue: name)) }
     }
 }
