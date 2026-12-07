@@ -98,6 +98,10 @@ final class PlanCanvas: NSView {
         case freehand(points: [Vec2])
     }
     private var drag: Drag = .none
+    private var snapper = Snapper([])
+    private var snapperObjects: [DesignObject]?
+    /// The last snap, for the marker the web app shows while drawing.
+    private var lastSnap: SnapResult?
     /// The tape measure's last reading, shown until the next click or another tool.
     private var measured: (a: Vec2, b: Vec2)?
     /// The shape tools and Cut Hole draw with the shape mode (rectangle, circle, curve, freehand).
@@ -194,11 +198,20 @@ final class PlanCanvas: NSView {
 
     private var snapStep: Double { project.units == .imperial ? 6 * IN : 0.1 }
 
-    /// A drawn point: onto a guide (or where two cross) when within a few pixels, else onto the grid.
-    private func snap(_ p: Vec2) -> Vec2 {
-        let guides = project.objects.filter { project.isVisible($0) }.compactMap(Guides.line)
-        if !guides.isEmpty, let g = Guides.snap(p, guides: guides, tol: Double(8 / scale)) { return g }
-        return snapToGrid(p)
+    /// A drawn point, snapped as the web app snaps (Snapper): corners, midpoints and centers, the angle from the
+    /// previous point, edges, guides, then the grid, within 7 px. Option turns snapping off; Shift locks to 15°.
+    /// `from` defaults to the last point placed; the shape being drawn snaps to its own points.
+    private func snap(_ p: Vec2, from: Vec2?? = nil, excluding: String? = nil) -> Vec2 {
+        let flags = NSEvent.modifierFlags
+        guard !flags.contains(.option) else { lastSnap = nil; return p }
+        if snapperObjects != project.objects {
+            snapperObjects = project.objects
+            snapper = Snapper(project.objects.filter { project.isVisible($0) && isLayerVisible($0) })
+        }
+        let r = snapper.snap(p, tol: Double(7 / scale), grid: snapStep, from: from ?? wallPoints.last, shift: flags.contains(.shift),
+                             excludeId: excluding, extra: wallPoints)
+        lastSnap = r
+        return r.p
     }
 
     private func snapToGrid(_ p: Vec2) -> Vec2 {
@@ -732,6 +745,7 @@ final class PlanCanvas: NSView {
     }
 
     private func drawToolPreview(_ ctx: CGContext) {
+        drawSnapMarker(ctx)
         if let m = measured { drawMeasurement(ctx, m.a, m.b) }
         if case .rect(let a, let b) = drag, tool == .measure { drawMeasurement(ctx, a, b); return }
         ctx.setStrokeColor(Palette.selection.cgColor)
@@ -804,6 +818,47 @@ final class PlanCanvas: NSView {
             }
         }
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    /// Where the next point will snap, marked as the web app marks it: a square on a corner, a triangle on a
+    /// midpoint, a circle on a center, an × on an edge, the locked direction for an angle, and a plus otherwise.
+    private func drawSnapMarker(_ ctx: CGContext) {
+        let dragging: Bool = { if case .vertex = drag { return true }; if case .rect = drag { return true }; return false }()
+        guard !printMode, let s = lastSnap, let kind = s.kind, tool != .select || dragging, !tool.isBrush else { return }
+        let c = toView(s.p), x = c.x, y = c.y
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor(red: 247 / 255, green: 103 / 255, blue: 7 / 255, alpha: 1).cgColor)
+        ctx.setLineWidth(2)
+        ctx.setLineDash(phase: 0, lengths: [])
+        switch kind {
+        case .endpoint:
+            ctx.stroke(CGRect(x: x - 6, y: y - 6, width: 12, height: 12))
+        case .midpoint:
+            // Plan y runs up the screen here, so the triangle's point is at +y.
+            ctx.move(to: CGPoint(x: x, y: y + 7))
+            ctx.addLine(to: CGPoint(x: x + 7, y: y - 5))
+            ctx.addLine(to: CGPoint(x: x - 7, y: y - 5))
+            ctx.closePath()
+            ctx.strokePath()
+        case .center:
+            ctx.strokeEllipse(in: CGRect(x: x - 7, y: y - 7, width: 14, height: 14))
+        case .edge:
+            ctx.move(to: CGPoint(x: x - 6, y: y - 6)); ctx.addLine(to: CGPoint(x: x + 6, y: y + 6))
+            ctx.move(to: CGPoint(x: x + 6, y: y - 6)); ctx.addLine(to: CGPoint(x: x - 6, y: y + 6))
+            ctx.strokePath()
+        case .angle:
+            guard let ref = s.ref else { break }
+            let r = toView(ref)
+            ctx.setLineDash(phase: 0, lengths: [4, 4])
+            ctx.move(to: r)
+            ctx.addLine(to: CGPoint(x: r.x + (x - r.x) * 50, y: r.y + (y - r.y) * 50))
+            ctx.strokePath()
+        case .grid, .guide:
+            ctx.move(to: CGPoint(x: x - 5, y: y)); ctx.addLine(to: CGPoint(x: x + 5, y: y))
+            ctx.move(to: CGPoint(x: x, y: y - 5)); ctx.addLine(to: CGPoint(x: x, y: y + 5))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
     }
 
     /// The tape measure, as the web app shows it: an orange line and "length   Δh change in ground height".
@@ -1160,9 +1215,12 @@ final class PlanCanvas: NSView {
             let d = snapToGrid(Vec2(p.x - start.x, p.y - start.y))
             drag = .move(id: id, start: start, current: Vec2(start.x + d.x, start.y + d.y))
         case .rect(let start, _):
-            drag = .rect(start: start, current: snap(toPlan(vp)))
+            drag = .rect(start: start, current: snap(toPlan(vp), from: tool.isTwoPoint ? start : .some(nil)))
         case .vertex(let id, let index, _):
-            drag = .vertex(id: id, index: index, current: snap(toPlan(vp)))
+            // As the web app: the shape's own points don't count, and the angle locks from the previous corner.
+            let pts = project.object(id: id)?.points ?? []
+            let previous = pts.isEmpty ? nil : pts[(index - 1 + pts.count) % pts.count].vec
+            drag = .vertex(id: id, index: index, current: snap(toPlan(vp), from: .some(previous), excluding: id))
         case .bulge(let id, let edge, _):
             drag = .bulge(id: id, edge: edge, current: toPlan(vp))
         case .freehand(var points):
@@ -1265,9 +1323,9 @@ final class PlanCanvas: NSView {
             needsDisplay = true
             return
         }
-        let drawingPolygon: Bool = { if case .rectangle = tool { return !wallPoints.isEmpty }; return false }()
-        guard tool.isPolyline || drawingPolygon else { return }
-        hover = snap(p)
+        let drawingPolygon = drawsShapes && !wallPoints.isEmpty
+        let s = snap(p)
+        if tool.isPolyline || drawingPolygon { hover = s }
         needsDisplay = true
     }
 

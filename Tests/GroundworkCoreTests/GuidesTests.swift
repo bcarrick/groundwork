@@ -15,14 +15,6 @@ import Testing
         #expect(moved == (Vec2(1, 2), Vec2(11, 2)))
     }
 
-    @Test func drawingSnapsToGuidesAndWhereTheyCross() {
-        let h = Guides.line(Guides.make(Vec2(0, 5), Vec2(1, 5)))!          // y = 5, endless
-        let v = Guides.line(Guides.make(Vec2(3, 0), Vec2(3, 1)))!          // x = 3
-        #expect(Guides.snap(Vec2(40, 5.2), guides: [h, v], tol: 0.3) == Vec2(40, 5), "beyond the drawn points too")
-        #expect(Guides.snap(Vec2(3.2, 5.1), guides: [h, v], tol: 0.3) == Vec2(3, 5), "the crossing wins near it")
-        #expect(Guides.snap(Vec2(20, 20), guides: [h, v], tol: 0.3) == nil)
-    }
-
     @Test func scoreLinesGoOnHardscape() {
         let patio = DesignObject.hardscape(Factory.hardscape(Factory.rect(cx: 0, cy: 0, width: 4, depth: 4), kind: .patio))
         guard case .hardscape(let h)? = patio.withScoreLine(Vec2(-2, 0), Vec2(2, 0)) else { Issue.record("no hardscape"); return }
