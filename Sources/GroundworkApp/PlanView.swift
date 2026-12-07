@@ -1331,7 +1331,7 @@ final class PlanCanvas: NSView {
             return
         case .score:
             // The selected hardscape, else the one the line starts on, as in the web app.
-            let target = model?.selection.flatMap { id in project.object(id: id).flatMap { $0.withScoreLine(a, b) == nil ? nil : id } }
+            let target = [model?.selection, model?.toolTarget].compactMap { $0 }.first { project.object(id: $0)?.withScoreLine(a, b) != nil }
                 ?? hitTestAll(a).first { id in project.object(id: id)?.withScoreLine(a, b) != nil }
             guard let id = target else {
                 model?.flashStatus("Start the score line on a patio, walk or other hardscape.")
@@ -1400,7 +1400,8 @@ final class PlanCanvas: NSView {
         case .carve:
             // Holes wind clockwise, as the web app stores them.
             let hole = PathOps.signedArea(pts) > 0 ? PathMath.reversed(pts) : pts
-            guard let id = model?.selection, let o = project.object(id: id), o.withHole(hole) != nil else {
+            let chosen = [model?.selection, model?.toolTarget].compactMap { $0 }.first { project.object(id: $0)?.withHole(hole) != nil }
+            guard let id = chosen else {
                 model?.flashStatus("Select a patio, deck, planter or custom shape before cutting a hole.")
                 return
             }
@@ -1408,6 +1409,7 @@ final class PlanCanvas: NSView {
                 if let i = p.index(of: id), let cut = p.objects[i].withHole(hole) { p.objects[i] = cut }
             }
             model?.tool = .select
+            model?.selection = id
         default:
             break
         }

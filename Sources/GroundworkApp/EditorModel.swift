@@ -304,7 +304,13 @@ final class EditorModel {
     let camera = OrbitCamera()
     var selection: String?
     var viewMode: ViewMode = .split
-    var tool: Tool = .select
+    var tool: Tool = .select {
+        // Cut Hole and Score Line work on the shape selected when they're chosen (as the web app keeps the selection
+        // for its carve tool), even if a stray click deselects it while drawing.
+        didSet { if tool != oldValue { toolTarget = (tool == .carve || tool == .score) ? selection : nil } }
+    }
+    /// The shape Cut Hole or Score Line applies to: the selection when the tool was chosen.
+    var toolTarget: String?
     /// How the shape tools (and Cut Hole) draw.
     var shapeMode: ShapeDrawMode = .rectangle
     /// The 3D Measure's first point, clicked in the 3D view (plan x, y and height).
