@@ -846,6 +846,7 @@ async fn run_lidar_analysis(
             "lot": lot.unwrap_or_default(),
             "out": folder,
             "cache": cache_dir.to_string_lossy().to_string(),
+            "user_agent": "GroundworkWindows/0.2 (landscape design app)",
         });
         let input_bytes =
             serde_json::to_vec(&input).map_err(|e| format!("Failed encoding lidar input: {e}"))?;

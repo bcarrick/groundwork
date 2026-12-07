@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "mcp:schemas": "node scripts/mcp/sync-tool-schemas.mjs",
+    "lidar:sync": "node scripts/lidar/sync-lidar-script.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
