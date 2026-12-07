@@ -241,3 +241,18 @@ export async function cancelLidarAnalysisNative(_jobId: string): Promise<void> {
 export async function runLidarAnalysisNative<T>(_req: NativeLidarRequest): Promise<T> {
   throw new Error('USGS LiDAR point-cloud analysis requires the Groundwork desktop app.');
 }
+
+/** Where Google's sign-in page redirected to (Groundwork Windows only). */
+export interface OAuthRedirect {
+  redirect_uri: string;
+  code: string | null;
+  state: string | null;
+  error: string | null;
+}
+
+/** Not used here: the browser signs in with Firebase's popup (src/cloud/auth.ts). */
+export async function oauthLoopbackNative(_authUrl: string): Promise<OAuthRedirect> {
+  throw new Error('This sign-in is only used in Groundwork Windows.');
+}
+
+export async function cancelOAuthLoopbackNative(): Promise<void> {}
