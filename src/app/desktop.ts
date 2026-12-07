@@ -9,7 +9,6 @@
 //  - features that need the local machine (the folder browser, LiDAR point-cloud analysis via Python)
 //    report themselves unavailable and the UI hides them.
 import { zipSync } from 'fflate';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 /** Always false here: the web edition never runs inside the Tauri desktop shell. */
 export function isTauri(): boolean {
@@ -48,21 +47,6 @@ const DEFAULT_TIMEOUT_SECS = 45;
 
 async function fetchRaw(url: string, opts?: FetchOpts): Promise<Response> {
   const secs = Math.min(180, Math.max(5, opts?.timeoutSecs ?? DEFAULT_TIMEOUT_SECS));
-  if (Capacitor.isNativePlatform() && new URL(url).protocol === 'https:') {
-    const response = await CapacitorHttp.request({
-      url, method: opts?.method ?? 'GET', responseType: 'arraybuffer',
-      headers: opts?.contentType ? { 'Content-Type': opts.contentType } : undefined,
-      data: opts?.body, connectTimeout: secs * 1000, readTimeout: secs * 1000,
-    });
-    const headers = new Headers(response.headers);
-    const mime = headers.get('content-type') ?? '';
-    const noBody = [204, 205, 304].includes(response.status);
-    const encoded = response.status >= 200 && response.status < 300 && typeof response.data === 'string' &&
-      !mime.includes('application/json');
-    const body = encoded ? base64ToBytes(response.data).buffer as ArrayBuffer
-      : typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
-    return new Response(noBody ? null : body, { status: response.status, headers });
-  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), secs * 1000);
   try {

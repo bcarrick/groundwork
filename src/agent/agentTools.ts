@@ -889,9 +889,14 @@ const tools: Record<string, Handler> = {
     return json({ saved: store.get().project.name });
   },
 
-  export_ar: async (a: { format?: 'glb' | 'obj' | 'usdz'; include_terrain?: boolean }) => {
+  export_ar: async (a: { format?: 'glb' | 'obj' | 'usdz' | 'blender'; include_terrain?: boolean }) => {
     proj();
     const fmt = (a.format ?? 'glb').toLowerCase();
+    if (fmt === 'blender') {
+      const { exportForBlender } = await import('../presentation/blenderExport');
+      const r = await exportForBlender();
+      return json({ exported: 'blender', project: store.get().project.name, ...r, next: 'Unzip and double-click Build-Blend-File.command (Mac) or .bat (Windows), or run: blender --background --python build_blend.py' });
+    }
     const xr = await import('../presentation/xr');
     if (fmt === 'obj') {
       xr.exportOBJ(a.include_terrain !== false);

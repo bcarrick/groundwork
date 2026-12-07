@@ -203,7 +203,7 @@ export function ProjectCrmSection() {
   return (
     <>
       {/* Pipeline Stage, Option Tier, Follow-up & Quick Proposal Actions */}
-      <Section title="Pipeline & Proposal">
+      <Section id="crm-pipeline" title="Pipeline & Proposal" defaultOpen={false} summary={stMeta.label}>
         <Row label="Stage">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
             <span className="stage-dot" style={{ background: stMeta.color, width: 9, height: 9 }} />
@@ -306,7 +306,7 @@ export function ProjectCrmSection() {
       </Section>
 
       {/* Client Directory Link & Lead Info */}
-      <Section title="Client Directory Link" defaultOpen={false}>
+      <Section id="crm-client-link" title="Client Directory Link" defaultOpen={false}>
         <Row label="Saved client">
           <Select
             value={crm.clientId ?? ''}
@@ -337,7 +337,7 @@ export function ProjectCrmSection() {
       </Section>
 
       {/* Client Revision / Change-Order Checklist */}
-      <Section title={`Revisions & Change Orders (${openRevs.length} open)`}>
+      <Section id="crm-revisions" title={`Revisions & Change Orders (${openRevs.length} open)`} defaultOpen={false}>
         <div className="crm-rev-add">
           <input
             className="input"
@@ -415,7 +415,7 @@ export function ProjectCrmSection() {
       </Section>
 
       {/* Timestamped Activity Log */}
-      <Section title={`Activity Log (${activities.length})`}>
+      <Section id="crm-activity" title={`Activity Log (${activities.length})`} defaultOpen={false}>
         <div className="crm-act-add">
           <select
             className="input"

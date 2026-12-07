@@ -23,6 +23,7 @@ export class PlanCanvas {
   private panning: { x: number; y: number; cx: number; cy: number } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { d: number; zoom: number } | null = null;
+  private pinchedSinceDown = false;
   private spaceDown = false;
   private ro: ResizeObserver;
   onContextMenu: ((x: number, y: number, id: string | null, p: { x: number; y: number }, hits?: string[]) => void) | null = null;
@@ -120,6 +121,14 @@ export class PlanCanvas {
     });
   }
 
+  private capture(id: number) {
+    try {
+      this.canvas.setPointerCapture(id);
+    } catch {
+      /* the pointer is already gone (e.g. a very quick tap) */
+    }
+  }
+
   private ptr(ev: PointerEvent | MouseEvent): PtrEvent {
     const r = this.canvas.getBoundingClientRect();
     const sx = ev.clientX - r.left,
@@ -141,19 +150,27 @@ export class PlanCanvas {
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.view.zoom };
+      this.pinchedSinceDown = true;
       return;
     }
     const tool = store.get().tool;
+    if (store.get().viewOnly) {
+      // View-only (phones, tablets): drag pans, a tap picks an object to show its details.
+      this.panning = { x: ev.clientX, y: ev.clientY, cx: this.view.cx, cy: this.view.cy };
+      (this.panning as any).tap = true;
+      this.capture(ev.pointerId);
+      return;
+    }
     if (ev.button === 1 || ev.button === 2 || this.spaceDown || (tool === 'pan' && ev.button === 0)) {
       if (ev.button === 2) {
         // right click: context menu unless dragging
         this.panning = { x: ev.clientX, y: ev.clientY, cx: this.view.cx, cy: this.view.cy };
         (this.panning as any).right = true;
       } else this.panning = { x: ev.clientX, y: ev.clientY, cx: this.view.cx, cy: this.view.cy };
-      this.canvas.setPointerCapture(ev.pointerId);
+      this.capture(ev.pointerId);
       return;
     }
-    this.canvas.setPointerCapture(ev.pointerId);
+    this.capture(ev.pointerId);
     tools.down(this.ptr(ev));
   };
 
@@ -169,7 +186,7 @@ export class PlanCanvas {
     if (this.panning) {
       const dx = ev.clientX - this.panning.x,
         dy = ev.clientY - this.panning.y;
-      if ((this.panning as any).right && Math.hypot(dx, dy) > 4) (this.panning as any).moved = true;
+      if (Math.hypot(dx, dy) > 6) (this.panning as any).moved = true;
       this.view.cx = this.panning.cx - dx / this.view.zoom;
       this.view.cy = this.panning.cy + dy / this.view.zoom;
       this.request();
@@ -189,9 +206,21 @@ export class PlanCanvas {
   private onUp = (ev: PointerEvent) => {
     this.pointers.delete(ev.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
+    const wasPinch = this.pinchedSinceDown;
+    if (this.pointers.size === 0) this.pinchedSinceDown = false;
     if (this.panning) {
       const right = (this.panning as any).right && !(this.panning as any).moved;
+      const tap = (this.panning as any).tap && !(this.panning as any).moved && !wasPinch;
       this.panning = null;
+      if (tap) {
+        const e = this.ptr(ev);
+        const s = store.get();
+        import('../app/hittest').then(({ hitTestAll }) => {
+          const hits = hitTestAll(s.project.objects, e.p, e.tol * 2, s.stage, [...s.hiddenTypes, ...s.hidden2dTypes]);
+          store.set({ selection: hits[0] ? [hits[0]] : [], sub: null });
+        });
+        return;
+      }
       if (right) {
         const e = this.ptr(ev);
         const s = store.get();
@@ -208,6 +237,7 @@ export class PlanCanvas {
   };
 
   private onDbl = (ev: MouseEvent) => {
+    if (store.get().viewOnly) return;
     tools.dblclick(this.ptr(ev));
   };
 

@@ -31,18 +31,63 @@ export function IconButton(p: React.ButtonHTMLAttributes<HTMLButtonElement> & { 
   );
 }
 
-export function Section(p: { title: string; children: React.ReactNode; defaultOpen?: boolean; right?: React.ReactNode }) {
-  const [open, setOpen] = useState(p.defaultOpen ?? true);
+const SECTION_KEY = 'groundwork.sections.v1';
+function readSections(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(SECTION_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Collapsible inspector section. With an `id`, whether it's open is remembered across sessions; `summary`
+ * is shown in the header while it's collapsed so the panel stays short but still informative.
+ */
+export function Section(p: { title: string; children: React.ReactNode; defaultOpen?: boolean; right?: React.ReactNode; id?: string; summary?: React.ReactNode }) {
+  const [open, setOpenState] = useState(() => (p.id && p.id in readSections() ? readSections()[p.id] : (p.defaultOpen ?? true)));
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    if (!p.id) return;
+    try {
+      localStorage.setItem(SECTION_KEY, JSON.stringify({ ...readSections(), [p.id]: v }));
+    } catch {
+      /* ignore */
+    }
+  };
   return (
-    <div className="section">
-      <div className="section-head" onClick={() => setOpen(!open)}>
+    <div className={cx('section', !open && 'collapsed')}>
+      <div
+        className="section-head"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(!open))}
+      >
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         <span>{p.title}</span>
-        <div className="grow" />
+        {!open && p.summary ? <span className="section-summary">{p.summary}</span> : <div className="grow" />}
         <div onClick={(e) => e.stopPropagation()}>{p.right}</div>
       </div>
       {open && <div className="section-body">{p.children}</div>}
     </div>
+  );
+}
+
+/** "More options" disclosure inside a section, for settings people rarely change. */
+export function More(p: { children: React.ReactNode; label?: string; id: string }) {
+  return (
+    <details className="more-opts" open={readSections()['more:' + p.id] ?? false} onToggle={(e) => {
+      try {
+        localStorage.setItem(SECTION_KEY, JSON.stringify({ ...readSections(), ['more:' + p.id]: (e.currentTarget as HTMLDetailsElement).open }));
+      } catch {
+        /* ignore */
+      }
+    }}>
+      <summary>{p.label ?? 'More options'}</summary>
+      <div className="more-body">{p.children}</div>
+    </details>
   );
 }
 
@@ -192,9 +237,19 @@ export function ColorInput(p: { value: string; onChange: (v: string) => void }) 
   );
 }
 
-export function TextInput(p: { value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean }) {
+export function TextInput(p: { value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean; autoFocus?: boolean; onEnter?: () => void }) {
   if (p.multiline) return <textarea className="input" rows={3} value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />;
-  return <input className="input" value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />;
+  return (
+    <input
+      className="input"
+      value={p.value}
+      placeholder={p.placeholder}
+      autoFocus={p.autoFocus}
+      onFocus={p.autoFocus ? (e) => e.currentTarget.select() : undefined}
+      onKeyDown={p.onEnter ? (e) => e.key === 'Enter' && p.onEnter!() : undefined}
+      onChange={(e) => p.onChange(e.target.value)}
+    />
+  );
 }
 
 export function Segmented<T extends string>(p: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[] }) {

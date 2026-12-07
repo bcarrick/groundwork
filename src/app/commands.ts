@@ -4,7 +4,7 @@ import { store, selectedObjects, deleteObjects, addObjects, select, setStage } f
 import { tools } from './tools';
 import { uid } from '../lib/random';
 import { translateObject, rotateObject, mirrorObject, objectCenter, selectionBounds, objectBounds } from '../model/transform';
-import { saveProject, exportProjectFile, importProjectFile } from './persistence';
+import { saveProject, exportProjectFile, importProjectFile, flushSave, openAndKeep } from './persistence';
 import { destroyWindowNative } from './desktop';
 import { newProject } from '../model/defaults';
 import { isTyping } from '../plan/PlanCanvas';
@@ -204,14 +204,20 @@ export function forceCloseApp() {
   void destroyWindowNative();
 }
 
-/** Runs `proceed` immediately when clean, or opens the Save / Don't Save / Cancel dialog when unsaved. */
+/** Saves any pending changes, then runs `proceed`. Projects autosave, so there's nothing to ask; the
+ *  Save / Don't Save / Cancel dialog only appears if saving fails. */
 export function guardUnsaved(kind: UnsavedActionKind, proceed: () => void | Promise<void>) {
   const s = store.get();
-  if (s.screen === 'editor' && s.dirty) {
-    store.set({ dialog: { kind: 'unsaved-changes', data: { action: kind, proceed } } });
+  if (s.screen !== 'editor' || !s.dirty) {
+    void proceed();
     return;
   }
-  void proceed();
+  flushSave()
+    .then(() => {
+      if (store.get().dirty) throw new Error('changes are still unsaved');
+      void proceed();
+    })
+    .catch(() => store.set({ dialog: { kind: 'unsaved-changes', data: { action: kind, proceed } } }));
 }
 
 export function goHomeFlow() {
@@ -223,8 +229,9 @@ export function goHomeFlow() {
 // ------------------------------------------------------------------ project commands
 export async function saveNow(): Promise<boolean> {
   try {
-    await saveProject();
-    store.toast('Project saved', 'success');
+    if (store.get().dirty) await flushSave();
+    else await saveProject();
+    store.toast('All changes saved', 'success');
     return true;
   } catch (e) {
     store.toast('Save failed: ' + (e as Error).message, 'error');
@@ -244,7 +251,7 @@ export function startNewProject(name: string, widthFt: number, depthFt: number, 
   const cfg = store.get().config;
   p.info.designer = cfg.designer;
   p.info.company = cfg.company;
-  store.loadProject(p);
+  void openAndKeep(p);
   setStage('project');
   invalidateSnapCache();
 }
@@ -253,14 +260,14 @@ export async function importFlow() {
   guardUnsaved('open-file', async () => {
     const p = await importProjectFile();
     if (p) {
-      store.loadProject(p);
-      store.toast('Project imported', 'success');
+      await openAndKeep(p);
+      store.toast(`Opened "${p.name}" — it's now in your projects`, 'success');
     }
   });
 }
 
 export function exportFlow() {
-  exportProjectFile();
+  void flushSave().finally(() => exportProjectFile());
 }
 
 export function openProject(p: Project) {
@@ -275,6 +282,11 @@ export function installShortcuts() {
     if (isTyping()) return;
     if (s.dialog) return;
     const mod = ev.ctrlKey || ev.metaKey;
+    // View-only (phones, tablets): keep view keys, ignore anything that edits the design.
+    if (s.viewOnly) {
+      const vk = ev.key.toLowerCase();
+      if (!(vk === 'tab' || vk === 'f' || (mod && (vk === 'o' || vk === 's')))) return;
+    }
     if (tools.key(ev)) {
       ev.preventDefault();
       return;

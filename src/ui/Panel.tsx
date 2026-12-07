@@ -1,4 +1,6 @@
-// Right Mac-style Inspector: Project Settings (Site | Environment | Details), Selection Properties, or Present/Construction/Data panels.
+// Right Mac-style Inspector: Project Settings (Site | Scene | Analysis | Details), Selection Properties, or Present/Construction/Data panels.
+// Only the most-used section of each tab starts open; the rest collapse to a one-line summary and remember
+// whether you opened them, so the panel stays short.
 import React, { useMemo, useState } from 'react';
 import {
   SlidersHorizontal,
@@ -26,7 +28,7 @@ import {
 } from 'lucide-react';
 import { store, useStore, addObjects, select, setStage } from '../app/store';
 import { startDrawing } from '../app/tools';
-import { Section, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx } from './kit';
+import { Section, More, Row, Button, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, cx } from './kit';
 import { Properties } from './Properties';
 import { TYPE_LABELS } from '../model/defaults';
 import { IN, fmtLen, fmtArea } from '../lib/units';
@@ -37,16 +39,28 @@ import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
 import { ProjectCrmSection } from '../crm/ProjectCrmSection';
+import { edition } from '../app/edition';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
 import { fmtTime } from './Editor';
 import type { Surroundings } from '../model/types';
 
+type InspectorTab = 'site' | 'env' | 'analysis' | 'details';
+const TAB_KEY = 'groundwork.inspectorTab.v1';
+
 export function Panel() {
   const stage = useStore((s) => s.stage);
   const selCount = useStore((s) => s.selection.length);
   const tool = useStore((s) => s.tool);
-  const [tab, setTab] = useState<'site' | 'env' | 'details'>('site');
+  const [tab, setTabState] = useState<InspectorTab>(() => (localStorage.getItem(TAB_KEY) as InspectorTab) || 'site');
+  const setTab = (t: InspectorTab) => {
+    setTabState(t);
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* ignore */
+    }
+  };
 
   // Specialized right-drawer modes toggled from the top-right toolbar
   if (stage === 'presentation') {
@@ -140,9 +154,10 @@ export function Panel() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: 'site', label: 'Site' },
-                { value: 'env', label: 'Environment' },
-                { value: 'details', label: 'Details' },
+                { value: 'site', label: 'Site', title: 'Lot size, imports and terrain' },
+                { value: 'env', label: 'Scene', title: 'Time of day, lighting, sky and season' },
+                { value: 'analysis', label: 'Analysis', title: 'Setbacks, sun hours and drainage' },
+                { value: 'details', label: 'Details', title: 'Client, pipeline and the list of objects' },
               ]}
             />
           </div>
@@ -151,6 +166,12 @@ export function Panel() {
             {tool === 'opening' && <OpeningToolOptions />}
             {tab === 'site' && <SiteTab />}
             {tab === 'env' && <EnvironmentTab />}
+            {tab === 'analysis' && (
+              <>
+                <SiteComplianceSection />
+                <SunDrainageSection />
+              </>
+            )}
             {tab === 'details' && <DetailsTab />}
           </div>
         </>
@@ -241,7 +262,24 @@ function SiteTab() {
 
   return (
     <>
-      <Section title="Dimensions">
+      <Section id="site-lot" title="Lot" summary={`${fmtLen(p.site.width)} × ${fmtLen(p.site.depth)}`}>
+        <Row label="Width">
+          <LengthInput value={p.site.width} min={3} max={777} onChange={(v) => up((d) => void ((d.site.x = -v / 2), (d.site.width = v)))} />
+        </Row>
+        <Row label="Depth">
+          <LengthInput value={p.site.depth} min={3} max={777} onChange={(v) => up((d) => void ((d.site.y = -v / 2), (d.site.depth = v)))} />
+        </Row>
+        <Row label="North" hint="Which way is north on the plan. Drives sun position and shadows.">
+          <NumberInput value={p.site.north} step={5} suffix="°" onChange={(v) => up((d) => void (d.site.north = v))} />
+        </Row>
+        <Row label="USDA Zone" hint="Filters the plant library to plants that survive here.">
+          <Select
+            value={String(p.site.zone ?? '')}
+            onChange={(v) => up((d) => void (d.site.zone = v ? Number(v) : null))}
+            options={[{ value: '', label: 'Not set' }, ...Array.from({ length: 13 }, (_, i) => ({ value: String(i + 1), label: `Zone ${i + 1}` }))]}
+          />
+        </Row>
+        <More id="site-lot" label="Units & plan style">
         <Row label="Units">
           <Select
             value={p.units}
@@ -256,22 +294,6 @@ function SiteTab() {
             ]}
           />
         </Row>
-        <Row label="Width">
-          <LengthInput value={p.site.width} min={3} max={777} onChange={(v) => up((d) => void ((d.site.x = -v / 2), (d.site.width = v)))} />
-        </Row>
-        <Row label="Depth">
-          <LengthInput value={p.site.depth} min={3} max={777} onChange={(v) => up((d) => void ((d.site.y = -v / 2), (d.site.depth = v)))} />
-        </Row>
-        <Row label="North">
-          <NumberInput value={p.site.north} step={5} suffix="°" onChange={(v) => up((d) => void (d.site.north = v))} />
-        </Row>
-        <Row label="USDA Zone">
-          <Select
-            value={String(p.site.zone ?? '')}
-            onChange={(v) => up((d) => void (d.site.zone = v ? Number(v) : null))}
-            options={[{ value: '', label: 'Not set' }, ...Array.from({ length: 13 }, (_, i) => ({ value: String(i + 1), label: `Zone ${i + 1}` }))]}
-          />
-        </Row>
         <Row label="Plan Style">
           <Segmented
             value={p.planAppearance?.style ?? 'standard'}
@@ -283,18 +305,22 @@ function SiteTab() {
             ]}
           />
         </Row>
+        </More>
       </Section>
 
-      <Section title="Site Source">
-        <Button className="btn-block" icon={<MapPin size={14} />} onClick={() => store.set({ dialog: { kind: 'gis' } })}>
-          Load Lot from Address…
-        </Button>
-        <Button className="btn-block" icon={<Camera size={14} />} onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
-          Capture Property from Address…
-        </Button>
-        <Button
-          className="btn-block"
-          icon={<ImageIcon size={14} />}
+      <Section id="site-import" title="Bring in site data" summary={bg ? 'Overlay loaded' : undefined}>
+        <div className="tile-grid">
+        <button className="tile" title="Aerial photo, terrain and building outlines for an address" onClick={() => store.set({ dialog: { kind: 'gis' } })}>
+          <MapPin size={16} />
+          <span>Load lot</span>
+        </button>
+        <button className="tile" title="Full Property Capture: aerials, Street View, house outline and terrain, as a new design" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+          <Camera size={16} />
+          <span>Capture</span>
+        </button>
+        <button
+          className="tile"
+          title="Trace over a scanned plot plan or survey image"
           onClick={async () => {
             const f = await pickFile('image/*');
             if (!f) return;
@@ -322,14 +348,16 @@ function SiteTab() {
             img.src = url;
           }}
         >
-          Import Plot Plan…
-        </Button>
-        <Button className="btn-block" icon={<FileCode size={14} />} onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
-          Import DXF…
-        </Button>
-        <Button
-          className="btn-block"
-          icon={<Upload size={14} />}
+          <ImageIcon size={16} />
+          <span>Plot plan</span>
+        </button>
+        <button className="tile" title="Import a CAD drawing (.dxf)" onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
+          <FileCode size={16} />
+          <span>DXF</span>
+        </button>
+        <button
+          className="tile"
+          title="Survey elevations from a CSV or TSV file (x, y, elevation)"
           onClick={async () => {
             const f = await pickFile('.csv,.tsv,.txt,text/csv,text/tab-separated-values');
             if (!f) return;
@@ -342,11 +370,14 @@ function SiteTab() {
             store.toast(`Imported ${res.points.length} survey elevation points${res.skipped ? ` (${res.skipped} skipped)` : ''}`, 'success');
           }}
         >
-          Import Survey CSV / TSV…
-        </Button>
-        <Button className="btn-block" icon={<Compass size={14} />} onClick={() => store.set({ dialog: { kind: 'bearings' } })}>
-          Property Line Bearings…
-        </Button>
+          <Upload size={16} />
+          <span>Survey CSV</span>
+        </button>
+        <button className="tile" title="Draw the property line from bearings and distances" onClick={() => store.set({ dialog: { kind: 'bearings' } })}>
+          <Compass size={16} />
+          <span>Bearings</span>
+        </button>
+        </div>
 
         {bg && (
           <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -375,7 +406,7 @@ function SiteTab() {
         )}
       </Section>
 
-      <Section title="Terrain">
+      <Section id="site-terrain" title="Terrain" defaultOpen={false} summary={t.slope.enabled ? 'Sloped' : 'Flat'}>
         <Row label="Ground">
           <MaterialField value={t.material} categories={['grass', 'soil', 'sand', 'gravel', 'mulch']} onChange={(m) => up((d) => void (d.terrain.material = m))} showAdjust={false} />
         </Row>
@@ -408,6 +439,8 @@ function SiteTab() {
             </Row>
           </>
         )}
+        <CutFill />
+        <More id="site-terrain">
         <Row label="Mesh detail">
           <Select
             value={String(t.resolution)}
@@ -419,7 +452,6 @@ function SiteTab() {
             ]}
           />
         </Row>
-        <CutFill />
         <div className="btn-row">
           <Button small className="grow" onClick={() => up((d) => void (d.terrain.sculpt = null))}>
             Clear Sculpting
@@ -428,10 +460,8 @@ function SiteTab() {
             Clear Paint
           </Button>
         </div>
+        </More>
       </Section>
-
-      <SiteComplianceSection />
-      <SunDrainageSection />
     </>
   );
 }
@@ -458,7 +488,7 @@ function EnvironmentTab() {
 
   return (
     <>
-      <Section title="Sun & Time">
+      <Section id="env-sun" title="Sun & Time" summary={fmtTime(env.time)}>
         <div className="btn-row">
           <Button small className="grow" onClick={() => up((d) => void (d.env.time = 13))}>
             Day
@@ -488,7 +518,7 @@ function EnvironmentTab() {
         )}
       </Section>
 
-      <Section title="Lighting">
+      <Section id="env-lights" title="Lighting" defaultOpen={false} summary={env.lightsAuto ? 'Auto after sunset' : env.lightsOn ? 'On' : 'Off'}>
         <Row label="Auto lights">
           <Toggle value={env.lightsAuto} onChange={(v) => up((d) => void (d.env.lightsAuto = v))} label="on after sunset" />
         </Row>
@@ -502,7 +532,7 @@ function EnvironmentTab() {
         </Row>
       </Section>
 
-      <Section title="Sky & Atmosphere">
+      <Section id="env-sky" title="Sky & Season" defaultOpen={false} summary={`${env.sky === 'partly-cloudy' ? 'Partly cloudy' : env.sky === 'overcast' ? 'Overcast' : 'Clear'} · ${env.season[0].toUpperCase()}${env.season.slice(1)}`}>
         <Row label="Sky">
           <Select
             value={env.sky}
@@ -541,12 +571,6 @@ function EnvironmentTab() {
             ]}
           />
         </Row>
-        <Row label="Haze">
-          <Slider value={env.fog} min={0} max={1} onChange={(v) => up((d) => void (d.env.fog = v), false)} />
-        </Row>
-        <Row label="Exposure">
-          <Slider value={env.exposure} min={0.4} max={2} onChange={(v) => up((d) => void (d.env.exposure = v), false)} />
-        </Row>
         <Row label="Plant growth">
           <Slider
             value={env.plantGrowthYears ?? 0}
@@ -556,6 +580,13 @@ function EnvironmentTab() {
             format={(v) => (v === 0 ? 'Mature' : `${v} yr`)}
             onChange={(v) => up((d) => void (d.env.plantGrowthYears = v), false)}
           />
+        </Row>
+        <More id="env-sky" label="Atmosphere & effects">
+        <Row label="Haze">
+          <Slider value={env.fog} min={0} max={1} onChange={(v) => up((d) => void (d.env.fog = v), false)} />
+        </Row>
+        <Row label="Exposure">
+          <Slider value={env.exposure} min={0.4} max={2} onChange={(v) => up((d) => void (d.env.exposure = v), false)} />
         </Row>
         <Row label="Snow cover">
           <Slider value={env.snowCover ?? 0} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => up((d) => void (d.env.snowCover = v), false)} />
@@ -583,6 +614,7 @@ function EnvironmentTab() {
             )}
           </div>
         </Row>
+        </More>
       </Section>
     </>
   );
@@ -605,9 +637,7 @@ function DetailsTab() {
 
   return (
     <>
-      <ProjectCrmSection />
-
-      <Section title="Client & Project">
+      <Section id="details-client" title="Client & Project" summary={p.info.client || undefined}>
         <Row label="Client">
           <TextInput value={p.info.client} onChange={(v) => up((d) => void (d.info.client = v))} />
         </Row>
@@ -627,8 +657,15 @@ function DetailsTab() {
           <TextInput multiline value={p.info.notes} onChange={(v) => up((d) => void (d.info.notes = v))} />
         </Row>
       </Section>
+      <ProjectCrmSection />
+      {edition.FieldSummariesList && (
+        <Section id="details-field-summaries" title="Reviewed field summaries">
+          <edition.FieldSummariesList />
+        </Section>
+      )}
 
-      <Section title={`Design Objects (${objects.length})`}>
+
+      <Section id="details-objects" title={`Design Objects (${objects.length})`} defaultOpen={false}>
         <TextInput value={query} onChange={setQuery} placeholder="Search objects…" />
         <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
           {filtered.slice(0, 150).map((o) => {
@@ -695,7 +732,7 @@ function SiteComplianceSection() {
   const covStatus = report.overImpervious ? 'over' : pctBar >= 85 ? 'warn' : 'ok';
 
   return (
-    <Section title="Site Compliance & Setbacks" defaultOpen={true}>
+    <Section id="analysis-compliance" title="Site Compliance & Setbacks">
       <div className="compliance-card">
         <div className="cc-head">
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -776,7 +813,7 @@ function SunDrainageSection() {
   const drainRes = useMemo(() => (showDrain ? computeDrainage(p, store.site()) : null), [p, showDrain]);
 
   return (
-    <Section title="Sun-Hours & Drainage Analysis" defaultOpen={true}>
+    <Section id="analysis-sun" title="Sun-Hours & Drainage">
       <Row label="Sun-Hours Map">
         <Toggle value={showSun} onChange={(v) => store.set({ showSunMap: v })} />
       </Row>
