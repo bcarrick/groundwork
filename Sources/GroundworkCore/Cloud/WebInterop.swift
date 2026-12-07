@@ -40,6 +40,13 @@ public final class WebInterop: @unchecked Sendable {
     }
 
     /// The summary a cloud record carries (ProjectMeta), for a project in the web app's shape.
+    /// The web app's estimate lines for a project in its shape (its computeEstimate), as JSON objects
+    /// {key, label, qty, unit, unitPrice, total, category}. Used to check the Mac's estimate against it.
+    public func estimateLines(ofWebProject json: Data) throws -> [[String: Any]] {
+        let data = try call("estimateLines", json)
+        return (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+    }
+
     public func meta(ofWebProject json: Data) throws -> [String: Any] {
         let data = try call("metaFromProject", json)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw InteropError.script("bad summary") }

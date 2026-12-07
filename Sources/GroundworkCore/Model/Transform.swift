@@ -34,10 +34,25 @@ public enum PathOps {
         }
     }
 
-    /// Area of a closed path minus its holes.
+    /// Area of a closed path minus its holes. Curved edges count exactly (each arc adds or removes its circular
+    /// segment), as in the web app's pathArea (src/geom/path.ts there), so both apps measure, and price, the same.
     public static func area(_ pts: [PathPoint], holes: [[PathPoint]] = []) -> Double {
-        let outer = Polygon.area(PathMath.tessellate(pts, closed: true))
-        return max(0, outer - holes.reduce(0) { $0 + Polygon.area(PathMath.tessellate($1, closed: true)) })
+        max(0, abs(signedArea(pts)) - holes.reduce(0) { $0 + abs(signedArea($1)) })
+    }
+
+    /// Signed area of a closed path with exact arcs (the web app's pathSignedArea).
+    public static func signedArea(_ pts: [PathPoint]) -> Double {
+        var a = 0.0
+        let n = pts.count
+        for i in 0..<n {
+            let p = pts[i], q = pts[(i + 1) % n]
+            a += (p.x * q.y - q.x * p.y) / 2
+            if let arc = PathMath.arcInfo(p.vec, q.vec, p.b) {
+                let th = abs(arc.sweep)
+                a += (arc.sweep < 0 ? -1 : 1) * (arc.r * arc.r / 2) * (th - sin(th))
+            }
+        }
+        return a
     }
 }
 

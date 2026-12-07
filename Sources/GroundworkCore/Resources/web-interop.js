@@ -212,7 +212,7 @@ var GroundworkInterop = (function(exports) {
 		return p;
 	}
 	/** A parsed .gwnative / .groundwork.json (from either app) in Windows' in-memory shape. */
-	function fromSharedFile(raw) {
+	function fromSharedFile$1(raw) {
 		const p = raw;
 		const env = p.env = { ...p.env ?? {} };
 		if (typeof env.groundVariation === "boolean") env.groundVariation = typeof env.groundVariationAmount === "number" ? env.groundVariationAmount : env.groundVariation ? .35 : 0;
@@ -332,6 +332,61 @@ var GroundworkInterop = (function(exports) {
 		for (let i = 0; i < s.length; i += Math.max(1, Math.floor(s.length / 4096))) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
 		return (h >>> 0).toString(36);
 	}
+	// src/lib/random.ts
+	/** Mulberry32 PRNG. Returns a function producing floats in [0, 1). */
+	function mulberry32(seed) {
+		let a = seed >>> 0;
+		return function() {
+			a = a + 0x6d2b79f5 >>> 0;
+			let t = a;
+			t = Math.imul(t ^ t >>> 15, t | 1);
+			t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+			return ((t ^ t >>> 14) >>> 0) / 4294967296;
+		};
+	}
+	/** Hash a string to a 32-bit unsigned integer (FNV-1a). */
+	function hashString(s) {
+		let h = 0x811c9dc5;
+		for (let i = 0; i < s.length; i++) {
+			h ^= s.charCodeAt(i);
+			h = Math.imul(h, 16777619);
+		}
+		return h >>> 0;
+	}
+	var Rng = class {
+		next;
+		constructor(seed) {
+			this.next = mulberry32(typeof seed === "string" ? hashString(seed) : seed);
+		}
+		/** float in [0,1) */
+		float() {
+			return this.next();
+		}
+		/** float in [a,b) */
+		range(a, b) {
+			return a + (b - a) * this.next();
+		}
+		/** integer in [a,b] inclusive */
+		int(a, b) {
+			return Math.floor(a + (b - a + 1) * this.next());
+		}
+		pick(arr) {
+			return arr[Math.floor(this.next() * arr.length)];
+		}
+		/** Gaussian-ish value (mean 0, sd ~1) via sum of uniforms */
+		normal() {
+			return (this.next() + this.next() + this.next() + this.next() - 2) * 1.7320508;
+		}
+		chance(p) {
+			return this.next() < p;
+		}
+	};
+	function uid(prefix = "") {
+		const r = Math.random().toString(36).slice(2, 10);
+		return prefix + Date.now().toString(36).slice(-4) + r;
+	}
+	// src/lib/units.ts
+	const FT = .3048;
 	// src/crm/types.ts
 	const DEFAULT_PAYMENT_SCHEDULE = "50% deposit upon proposal approval; 40% upon mobilization & material delivery; 10% balance upon final walkthrough and completion.";
 	const DEFAULT_PROPOSAL_TERMS = "1. Scope: Work includes materials, installation, and site cleanup as detailed in this proposal and accompanying plans.\n2. Pricing & Validity: Pricing is valid for 30 days from issue date. Unforeseen underground utilities, rock excavation, or client-requested changes will be billed via written change order.\n3. Permits & Utilities: Public utility locates will be requested prior to excavation. Client is responsible for HOA architectural approvals unless otherwise specified.\n4. Plant Warranty: Nursery stock is guaranteed healthy at installation; warranty coverage requires proper watering and maintenance per care instructions.";
@@ -375,6 +430,302 @@ var GroundworkInterop = (function(exports) {
 			activities: [],
 			revisions: []
 		};
+	}
+	// src/model/defaults.ts
+	const m$1 = (id, extra = {}) => ({
+		id,
+		...extra
+	});
+	function defaultLayers() {
+		return [
+			{
+				id: "dim",
+				name: "Dimensions",
+				color: "#1d3557",
+				visible: true,
+				locked: false,
+				dash: "solid"
+			},
+			{
+				id: "text",
+				name: "Text & Callouts",
+				color: "#222222",
+				visible: true,
+				locked: false,
+				dash: "solid"
+			},
+			{
+				id: "elec",
+				name: "Electrical",
+				color: "#d62828",
+				visible: true,
+				locked: false,
+				dash: "dash",
+				lineLabel: "E"
+			},
+			{
+				id: "water",
+				name: "Plumbing",
+				color: "#1971c2",
+				visible: true,
+				locked: false,
+				dash: "dash",
+				lineLabel: "W"
+			},
+			{
+				id: "gas",
+				name: "Gas",
+				color: "#e09f00",
+				visible: true,
+				locked: false,
+				dash: "dashdot",
+				lineLabel: "G"
+			},
+			{
+				id: "irr",
+				name: "Irrigation",
+				color: "#2b8a3e",
+				visible: true,
+				locked: false,
+				dash: "dot",
+				lineLabel: "IR"
+			},
+			{
+				id: "notes",
+				name: "Notes",
+				color: "#5f3dc4",
+				visible: true,
+				locked: false,
+				dash: "solid"
+			}
+		];
+	}
+	function defaultEnv() {
+		return {
+			time: 15,
+			date: "2026-06-21",
+			realSun: false,
+			sky: "clear",
+			surroundings: "suburban",
+			season: "summer",
+			lightsAuto: true,
+			lightsOn: false,
+			fireOn: true,
+			fog: .25,
+			exposure: 1,
+			plantGrowthYears: 0,
+			groundVariation: .35,
+			snowCover: 0
+		};
+	}
+	function defaultPages() {
+		return [{
+			id: uid("pg"),
+			name: "Site Plan",
+			size: "tabloid",
+			orientation: "landscape",
+			blocks: [
+				{
+					id: uid("b"),
+					kind: "plan",
+					x: .5,
+					y: .5,
+					w: 12.6,
+					h: 10,
+					props: {
+						scale: 0,
+						style: "color",
+						showDims: true,
+						showLabels: true
+					}
+				},
+				{
+					id: uid("b"),
+					kind: "title",
+					x: 13.4,
+					y: .5,
+					w: 3.1,
+					h: 4.2,
+					props: {}
+				},
+				{
+					id: uid("b"),
+					kind: "north",
+					x: 13.4,
+					y: 4.9,
+					w: 1.4,
+					h: 1.4,
+					props: {}
+				},
+				{
+					id: uid("b"),
+					kind: "scale",
+					x: 14.9,
+					y: 5.2,
+					w: 1.6,
+					h: .8,
+					props: {}
+				},
+				{
+					id: uid("b"),
+					kind: "plant-legend",
+					x: 13.4,
+					y: 6.5,
+					w: 3.1,
+					h: 4,
+					props: {}
+				}
+			]
+		}, {
+			id: uid("pg"),
+			name: "Materials & Quantities",
+			size: "tabloid",
+			orientation: "landscape",
+			blocks: [
+				{
+					id: uid("b"),
+					kind: "render",
+					x: .5,
+					y: .5,
+					w: 8,
+					h: 5.2,
+					props: {}
+				},
+				{
+					id: uid("b"),
+					kind: "data",
+					x: 8.8,
+					y: .5,
+					w: 7.7,
+					h: 10,
+					props: {}
+				},
+				{
+					id: uid("b"),
+					kind: "object-legend",
+					x: .5,
+					y: 6,
+					w: 8,
+					h: 4.5,
+					props: {}
+				}
+			]
+		}];
+	}
+	function newProject(name = "Untitled Project", widthFt = 80, depthFt = 120) {
+		const w = widthFt * FT, d = depthFt * FT;
+		const now = Date.now();
+		const id = uid("prj");
+		return {
+			format: "groundwork",
+			version: 1,
+			id,
+			name,
+			created: now,
+			modified: now,
+			units: "imperial",
+			info: {
+				client: "",
+				clientPhone: "",
+				clientEmail: "",
+				address: "",
+				designer: "",
+				company: "",
+				notes: ""
+			},
+			site: {
+				x: -w / 2,
+				y: -d / 2,
+				width: w,
+				depth: d,
+				north: 0,
+				lat: null,
+				lon: null,
+				address: "",
+				zone: null
+			},
+			terrain: {
+				base: 0,
+				slope: {
+					enabled: false,
+					angle: 90,
+					points: [{
+						d: -d / 2,
+						h: 0
+					}, {
+						d: d / 2,
+						h: 0
+					}]
+				},
+				resolution: .4,
+				sculpt: null,
+				paint: [],
+				material: m$1("grass-lawn"),
+				detail: .6,
+				gis: null
+			},
+			background: null,
+			objects: [],
+			layers: defaultLayers(),
+			cameras: [],
+			storyboard: {
+				keys: [],
+				resolution: "1080p",
+				fps: 30
+			},
+			pages: defaultPages(),
+			env: defaultEnv(),
+			customMaterials: [],
+			prices: {},
+			plantZoneFilter: false,
+			crm: defaultProjectCrm(id)
+		};
+	}
+	// src/app/projectFile.ts
+	/** Fill in fields added in later versions so old files keep opening. */
+	function migrate(p) {
+		const d = newProject();
+		const out = {
+			...d,
+			...p,
+			info: {
+				...d.info,
+				...p.info ?? {}
+			},
+			env: {
+				...d.env,
+				...p.env ?? {}
+			},
+			site: {
+				...d.site,
+				...p.site ?? {}
+			},
+			terrain: {
+				...d.terrain,
+				...p.terrain ?? {}
+			},
+			storyboard: {
+				...d.storyboard,
+				...p.storyboard ?? {}
+			}
+		};
+		out.layers = p.layers?.length ? p.layers : d.layers;
+		out.pages = p.pages?.length ? p.pages : d.pages;
+		out.cameras = p.cameras ?? [];
+		out.customMaterials = p.customMaterials ?? [];
+		out.prices = p.prices ?? {};
+		out.objects = (p.objects ?? []).filter((o) => o && o.id && o.type);
+		out.planAppearance = p.planAppearance ?? { style: "standard" };
+		out.customEstimateItems = p.customEstimateItems ?? [];
+		if (p.photoDesign) out.photoDesign = p.photoDesign;
+		if (p.importedModels) out.importedModels = p.importedModels;
+		if (p.importedMaterials) out.importedMaterials = p.importedMaterials;
+		if (p.initialCameraID) out.initialCameraID = p.initialCameraID;
+		out.crm = {
+			...defaultProjectCrm(out.id),
+			...p.crm ?? {}
+		};
+		return out;
 	}
 	function sub(a, b) {
 		return {
@@ -16429,57 +16780,6 @@ var GroundworkInterop = (function(exports) {
 	function getMaterialDef(id) {
 		return BY_ID.get(id);
 	}
-	// src/lib/units.ts
-	const FT = .3048;
-	// src/lib/random.ts
-	/** Mulberry32 PRNG. Returns a function producing floats in [0, 1). */
-	function mulberry32(seed) {
-		let a = seed >>> 0;
-		return function() {
-			a = a + 0x6d2b79f5 >>> 0;
-			let t = a;
-			t = Math.imul(t ^ t >>> 15, t | 1);
-			t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-			return ((t ^ t >>> 14) >>> 0) / 4294967296;
-		};
-	}
-	/** Hash a string to a 32-bit unsigned integer (FNV-1a). */
-	function hashString(s) {
-		let h = 0x811c9dc5;
-		for (let i = 0; i < s.length; i++) {
-			h ^= s.charCodeAt(i);
-			h = Math.imul(h, 16777619);
-		}
-		return h >>> 0;
-	}
-	var Rng = class {
-		next;
-		constructor(seed) {
-			this.next = mulberry32(typeof seed === "string" ? hashString(seed) : seed);
-		}
-		/** float in [0,1) */
-		float() {
-			return this.next();
-		}
-		/** float in [a,b) */
-		range(a, b) {
-			return a + (b - a) * this.next();
-		}
-		/** integer in [a,b] inclusive */
-		int(a, b) {
-			return Math.floor(a + (b - a + 1) * this.next());
-		}
-		pick(arr) {
-			return arr[Math.floor(this.next() * arr.length)];
-		}
-		/** Gaussian-ish value (mean 0, sd ~1) via sum of uniforms */
-		normal() {
-			return (this.next() + this.next() + this.next() + this.next() - 2) * 1.7320508;
-		}
-		chance(p) {
-			return this.next() < p;
-		}
-	};
 	/**
 	* @license
 	* Copyright 2010-2026 Three.js Authors
@@ -34566,6 +34866,7 @@ var GroundworkInterop = (function(exports) {
 					add("stairs:step", o.steps);
 					break;
 				case "plant": {
+					if (o.estimatedExisting) break;
 					const c = o.container;
 					add(c.includes("box") || c === "bb" ? "plant:tree" : c === "15gal" ? "plant:large" : c === "5gal" || c === "7gal" ? "plant:medium" : "plant:small", 1);
 					break;
@@ -34643,6 +34944,17 @@ var GroundworkInterop = (function(exports) {
 			...thumb ? { thumb } : {}
 		};
 	}
+	// scripts/native-interop-entry.ts
+	/** A shared file in this app's shape, as this app opens one: converted, then migrated (missing fields get their
+	* defaults, as for Groundwork Field's slimmer designs). Unlike opening a file here, the project keeps its id. */
+	function fromSharedFile(raw) {
+		return migrate(fromSharedFile$1(raw));
+	}
+	/** This app's estimate lines for a project, so the Mac's tests can check its own estimate gives the same prices. */
+	function estimateLines(project) {
+		return computeEstimate(project, new SiteModel(project));
+	}
+	exports.estimateLines = estimateLines;
 	exports.fromSharedFile = fromSharedFile;
 	exports.metaFromProject = metaFromProject;
 	exports.toSharedFile = toSharedFile;
