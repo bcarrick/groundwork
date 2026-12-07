@@ -12,6 +12,7 @@ struct CRMHubView: View {
         case kanban = "Pipeline"
         case grid = "Projects"
         case clients = "Clients"
+        case fieldVisits = "Field Visits"
         var id: Self { self }
     }
 
@@ -22,6 +23,7 @@ struct CRMHubView: View {
     @State private var showBrandSheet = false
     @State private var showNewProject = false
     @State private var account = AccountStore.shared
+    @State private var fieldVisits = FieldVisitsStore.shared
 
     private var filteredProjects: [ProjectSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -48,7 +50,7 @@ struct CRMHubView: View {
         VStack(spacing: 0) {
             topBar
             Divider()
-            if tab != .clients {
+            if tab != .clients && tab != .fieldVisits {
                 kpiStrip
                 if !store.urgentFollowUps.isEmpty {
                     Divider()
@@ -60,11 +62,14 @@ struct CRMHubView: View {
             case .kanban: kanbanBoard
             case .grid: projectsGrid
             case .clients: ClientDirectoryView(store: store)
+            case .fieldVisits: FieldVisitsListView(query: search)
             }
         }
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { store.refreshProjects() }
+        // New Field visits show up while this window is open, like the web app's live inbox.
+        .task { await fieldVisits.poll() }
         .sheet(isPresented: $showBrandSheet) { BrandProfileSheet(store: store) }
         .sheet(isPresented: $showNewProject) {
             NewOptionSheet(client: nil, source: nil) { name, optionLabel, stage in
@@ -84,11 +89,15 @@ struct CRMHubView: View {
             AccountMenu()
 
             Picker("View", selection: $tab) {
-                ForEach(Tab.allCases) { t in Text(t.rawValue).tag(t) }
+                ForEach(Tab.allCases) { t in
+                    let count = t == .fieldVisits ? fieldVisits.newCount(in: store.projects) : 0
+                    Text(count > 0 ? "\(t.rawValue) (\(count))" : t.rawValue).tag(t)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 240)
+            .frame(width: 380)
+            .help(fieldVisits.newCount(in: store.projects) > 0 ? "New Field visits are waiting to be imported" : "")
 
             Spacer()
 

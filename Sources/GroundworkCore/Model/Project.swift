@@ -170,6 +170,8 @@ public struct Project: Codable, Equatable, Sendable {
     public var propertyEvidenceSources: [String]?
     public var crm: ProjectCRM?
     public var planning: SitePlanningSettings?
+    /// Set when this design was imported from a Groundwork Field visit (the web app's field of the same name).
+    public var fieldVisit: FieldVisitOrigin?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
     public func index(of id: String) -> Int? { objects.firstIndex { $0.id == id } }
@@ -206,5 +208,24 @@ extension Project {
         let e = JSONEncoder()
         e.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         return try e.encode(self)
+    }
+}
+
+/// Where an imported Field visit design came from. One project per visit revision (FieldVisits.importedProjectID).
+public struct FieldVisitOrigin: Codable, Equatable, Sendable {
+    public var visitId: String
+    public var revision: Int
+    public var packageId: String
+    /// The CRM project the visit was linked to on the phone ("" if none).
+    public var linkedProjectId: String
+    /// Milliseconds since 1970.
+    public var importedAt: Double
+
+    public init(visitId: String, revision: Int, packageId: String, linkedProjectId: String, importedAt: Double) {
+        self.visitId = visitId
+        self.revision = revision
+        self.packageId = packageId
+        self.linkedProjectId = linkedProjectId
+        self.importedAt = importedAt
     }
 }

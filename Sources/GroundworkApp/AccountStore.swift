@@ -29,6 +29,13 @@ final class AccountStore {
     var isSignedIn: Bool { status == .signedIn }
     var uid: String? { isSignedIn ? session?.uid : nil }
 
+    /// This account's projects on this Mac (Field visit imports go here). Shown in Projects & CRM while signed in.
+    var projectsFolder: URL? {
+        guard let uid, FieldVisits.isSafeSegment(uid) else { return nil }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Groundwork Native/Account/\(uid)/Projects", isDirectory: true)
+    }
+
     /// Picks up the session saved at the last launch (once per launch).
     func restore() {
         guard !restoring else { return }
@@ -141,6 +148,10 @@ final class AccountStore {
             role = found
             status = found == nil ? .denied : .signedIn
             error = nil
+            if let folder = projectsFolder {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                CRMStore.shared.addWatchedFolder(folder)
+            }
         } catch {
             role = nil
             status = .denied
