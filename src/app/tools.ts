@@ -32,6 +32,7 @@ import { parseLength, FT } from '../lib/units';
 import { encodeF32, decodeF32 } from '../terrain/terrain';
 import { uid } from '../lib/random';
 import { getItemDef } from '../items/catalog';
+import { newRoad } from '../model/road';
 
 export interface PtrEvent {
   p: Vec2;
@@ -90,7 +91,7 @@ type Drag =
   | { kind: 'measure'; start: Vec2 }
   | null;
 
-const DRAW_TOOLS: ToolId[] = ['line', 'polygon', 'arc', 'curve', 'carve', 'markup-line', 'guide', 'section', 'score', 'dimension', 'callout', 'background-scale', 'measure3d', 'triangulate'];
+const DRAW_TOOLS: ToolId[] = ['line', 'polygon', 'arc', 'curve', 'carve', 'road', 'markup-line', 'guide', 'section', 'score', 'dimension', 'callout', 'background-scale', 'measure3d', 'triangulate'];
 
 function clone<T>(o: T): T {
   return JSON.parse(JSON.stringify(o));
@@ -833,6 +834,14 @@ class ToolController {
     const s = this.state;
     const tool = s.tool;
     if (pts.length < 2) return;
+    if (tool === 'road') {
+      const road = newRoad(pts);
+      if (road) {
+        addObjects([road]);
+        store.set({ tool: 'select' });
+      }
+      return;
+    }
     if (tool === 'markup-line') {
       const layer = s.project.layers.find((l) => l.id === s.activeLayer);
       addObjects([newMarkup('line', s.activeLayer, pts, { color: layer?.color, dash: layer?.dash, lineLabel: layer?.lineLabel })], false);

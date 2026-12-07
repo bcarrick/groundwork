@@ -23,6 +23,7 @@ export type ToolId =
   | 'carve'
   | 'place'
   | 'measure'
+  | 'road'
   | 'measure3d'
   | 'opening'
   | 'gate'

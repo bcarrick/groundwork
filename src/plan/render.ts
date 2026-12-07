@@ -4,6 +4,7 @@ import type { SiteModel } from '../model/site';
 import { kitchenFootprint, prepared } from '../model/site';
 import { arcInfo, pathArea, pathCentroid, pathLength, segAt, segCount, segLength, segMid, tessellate, closestOnSegment, dist, polyArea } from '../geom/path';
 import { thickenPolyline, offsetShape } from '../geom/clip';
+import { roadOutline, roadMarkings } from '../model/road';
 import { contours, type TerrainField } from '../terrain/terrain';
 import { materials } from '../three/materials';
 import { getPlantDef } from '../plants/catalog';
@@ -1339,6 +1340,29 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
   const ts = style.textScale;
   switch (o.type) {
     case 'hardscape': {
+      if (o.road) {
+        // Roads, as Groundwork Native draws them: sidewalk band, paved area, then the lane stripes.
+        const fillRings = (rings: Vec2[][], fill: string | CanvasPattern) => {
+          ctx.beginPath();
+          for (const r of rings) pathTo(ctx, v, r, true);
+          ctx.fillStyle = fill;
+          ctx.fill('evenodd');
+        };
+        if (o.road.sidewalk > 0) {
+          const walk = roadOutline(o.road, o.road.sidewalk);
+          fillRings(walk.flatMap((e) => [e.outer, ...e.holes]), style.mode === 'bw' ? '#ffffff' : '#b8b4a9');
+          ctx.beginPath();
+          for (const e of walk) pathTo(ctx, v, e.outer, true);
+          strokeOutline(ctx, style, '#8f8a7e', 1);
+        }
+        const paved = roadOutline(o.road);
+        fillRings(paved.flatMap((e) => [e.outer, ...e.holes]), materialFill(ctx, v, o.surface, style));
+        ctx.beginPath();
+        for (const e of paved) pathTo(ctx, v, e.outer, true);
+        strokeOutline(ctx, style, '#3a3a3a', 1.2);
+        if (style.mode !== 'bw') fillRings(roadMarkings(o.road), '#e5ce71');
+        break;
+      }
       const lawn = o.kind === 'lawn';
       const isWater = !!o.water || o.kind === 'pool' || o.kind === 'spa' || o.kind === 'pond' || o.kind === 'stream';
       const waterColor = o.water?.waterColor ?? (o.kind === 'pond' || o.kind === 'stream' ? '#3a7f7c' : '#3ba8dc');

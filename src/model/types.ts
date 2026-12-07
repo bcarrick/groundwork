@@ -258,8 +258,22 @@ export interface ScoreLine {
   b: Vec2;
 }
 
+/** A road's settings (Groundwork Native's RoadSpec): the hardscape's points are its paved area. */
+export interface RoadSpec {
+  centerline: PathPoint[];
+  laneCount: number;
+  laneWidth: number;
+  shoulder: number;
+  sidewalk: number;
+  curb: boolean;
+  marking: 'none' | 'dashed' | 'solid' | 'double';
+  crosswalk: boolean;
+}
+
 export interface HardscapeObj extends BaseObject {
   type: 'hardscape';
+  /** Set for roads (drawn with the Road Centerline tool here or in Groundwork Native). */
+  road?: RoadSpec;
   kind: HardscapeKind;
   points: PathPoint[];
   holes: PathPoint[][];

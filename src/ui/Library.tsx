@@ -283,6 +283,15 @@ function DrawPalette() {
       </div>
 
       <div>
+        <div className="palette-group-label">Transportation</div>
+        <div className="tool-list">
+          <button className={cx('tool-row', tool === 'road' && 'active')} title="Click along the road's centerline; double-click or press Enter to finish" onClick={() => pickTool('road')}>
+            <Route size={15} />
+            <span>Road Centerline</span>
+          </button>
+        </div>
+      </div>
+      <div>
         <div className="palette-group-label">Boundaries</div>
         <div className="tool-list">
           {(
