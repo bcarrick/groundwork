@@ -173,7 +173,7 @@ public enum LidarHelper {
         guard let script else { throw ToolError("The lidar script is missing from the app.") }
         try await ensureEnvironment(progress: progress)
         let input: [String: Any] = ["lat": lat, "lon": lon, "radius": radiusM, "footprint": footprint ?? [], "buildings": buildings, "lot": lot ?? [],
-                                    "out": folder.path, "cache": cache.path]
+                                    "out": folder.path, "cache": cache.path, "user_agent": "GroundworkNative/0.1 (landscape design app)"]
         let data = try JSONSerialization.data(withJSONObject: input)
         final class Box: @unchecked Sendable { var result: Data?; var error: String? }
         let box = Box()
