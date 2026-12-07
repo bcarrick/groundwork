@@ -44,4 +44,16 @@ import Testing
     @Test func badInputIsAnError() {
         #expect(throws: WebInterop.InteropError.self) { _ = try WebInterop.shared.sharedFile(fromWebProject: Data("not json".utf8)) }
     }
+
+    /// The web app decodes terrain heights with atob, which JavaScriptCore lacks on its own.
+    @Test func base64WorksLikeInABrowser() throws {
+        let interop = WebInterop.shared
+        #expect(try interop.evaluate("atob('aGk=')") == "hi")
+        #expect(try interop.evaluate("btoa('hi')") == "aGk=")
+        // Every byte value, as Float32 terrain data has: bytes → base64 (Foundation) → atob → bytes.
+        let bytes = Data((0...255).map(UInt8.init))
+        let decoded = try interop.evaluate("Array.from(atob('\(bytes.base64EncodedString())'), function (c) { return c.charCodeAt(0); }).join(',')")
+        #expect(decoded == (0...255).map(String.init).joined(separator: ","))
+        #expect(try interop.evaluate("btoa(atob('\(bytes.base64EncodedString())'))") == bytes.base64EncodedString())
+    }
 }
