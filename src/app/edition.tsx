@@ -1,15 +1,74 @@
-// Groundwork Windows' edition (see editionTypes.ts). Projects stay on this PC for now; account sign-in, cloud sync
-// and the live Field visits inbox come with the desktop sign-in flow.
+// Groundwork Windows' edition (see editionTypes.ts), the same as the web app's: Google sign-in (through the default
+// browser; see cloud/desktopSignIn.ts) with the access list, projects and clients synced to the account in Firestore,
+// the live Field visits inbox, reviewed field summaries and the AI designer.
+import { useEffect, useState } from 'react';
 import type { Edition } from './editionTypes';
+import { useAuth, currentUser } from '../cloud/auth';
+import { startUserSession } from '../cloud/session';
+import { scheduleProjectUpload, deleteCloudProject, uploadClient, deleteCloudClient, useSyncStatus } from '../cloud/sync';
+import { useFieldVisits } from '../cloud/fieldVisits';
+import { SignIn, SignInBusy } from '../ui/SignIn';
+import { AccountChip } from '../ui/AccountChip';
+import { AccessDialog } from '../ui/AccessDialog';
+import { FieldSummariesList } from '../ui/FieldSummaries';
+import { FieldVisitsInbox, newVisitCount } from '../ui/FieldVisits';
+import { AiDesignDialog } from '../ai/AiDesignDialog';
+
+/** Sign in, then switch to the account's storage and merge with the cloud before showing the projects.
+ *  A slow or offline connection doesn't block: after 12 s the app opens and sync carries on. */
+function useAccountGate() {
+  const auth = useAuth();
+  const userId = auth.status === 'signed-in' ? auth.user?.uid ?? null : null;
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const [progress, setProgress] = useState('Opening your projects…');
+  useEffect(() => {
+    if (!userId || !auth.user) {
+      setReadyFor(null);
+      return;
+    }
+    let cancelled = false;
+    setProgress('Opening your projects…');
+    const timeout = new Promise((r) => setTimeout(r, 12_000));
+    void Promise.race([startUserSession(auth.user, (m) => !cancelled && setProgress(m)), timeout])
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setReadyFor(userId);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  if (auth.status === 'loading') return <SignInBusy message="Loading…" />;
+  if (auth.status !== 'signed-in') return <SignIn auth={auth} />;
+  if (readyFor !== userId) return <SignInBusy message={progress} />;
+  return null;
+}
 
 export const edition: Edition = {
   id: 'windows',
-  useAccountGate: () => null,
-  cloud: null,
-  AccountChip: null,
-  fieldVisits: null,
-  FieldSummariesList: null,
-  AiDesignDialog: null,
-  AccessDialog: null,
+  useAccountGate,
+  cloud: {
+    scheduleProjectUpload,
+    deleteCloudProject,
+    uploadClient,
+    deleteCloudClient,
+    useSyncStatus,
+    assistantBlockedReason: () => (currentUser() ? null : 'Groundwork is signed out. Ask the user to sign in, then try again.'),
+  },
+  AccountChip,
+  fieldVisits: {
+    useInbox(projects) {
+      const visits = useFieldVisits();
+      return {
+        newCount: newVisitCount(visits.state, projects),
+        render: (p) => <FieldVisitsInbox uid={visits.uid} state={visits.state} {...p} />,
+      };
+    },
+  },
+  FieldSummariesList,
+  AiDesignDialog,
+  AccessDialog,
   fieldApp: null,
 };

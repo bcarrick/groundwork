@@ -343,3 +343,22 @@ export async function downloadCaptureFolder(_folder: string): Promise<boolean> {
 }
 
 export function discardCaptureFolder(_folder: string): void {}
+
+/** Where Google's sign-in page redirected to (src-tauri/src/oauth.rs). */
+export interface OAuthRedirect {
+  redirect_uri: string;
+  code: string | null;
+  state: string | null;
+  error: string | null;
+}
+
+/** Google sign-in for the desktop: opens `authUrl` (whose `{redirect_uri}` is filled in) in the default browser and
+ *  waits up to 5 minutes for its redirect to a one-time loopback listener. */
+export async function oauthLoopbackNative(authUrl: string): Promise<OAuthRedirect> {
+  return invoke<OAuthRedirect>('oauth_loopback', { authUrl, timeoutSecs: 300 });
+}
+
+/** Stops a sign-in that is waiting for the browser. */
+export async function cancelOAuthLoopbackNative(): Promise<void> {
+  await invoke('cancel_oauth_loopback');
+}
