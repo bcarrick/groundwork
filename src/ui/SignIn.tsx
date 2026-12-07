@@ -1,6 +1,6 @@
 // Sign-in gate: shown until the allowed Google account is signed in (and while its projects first sync).
 import { Mountain, LogOut } from 'lucide-react';
-import { signInWithGoogle, signOut, recheckAccess, type AuthState } from '../cloud/auth';
+import { signInWithGoogle, signOut, recheckAccess, cancelSignIn, type AuthState } from '../cloud/auth';
 import './signin.css';
 
 function GoogleMark() {
@@ -46,6 +46,21 @@ export function SignInBusy({ message }: { message: string }) {
 }
 
 export function SignIn({ auth }: { auth: AuthState }) {
+  if (auth.waitingForBrowser) {
+    return (
+      <Shell>
+        <h1>Finish signing in in your browser</h1>
+        <p>Google’s sign-in page opened in your web browser. Choose your account there, then come back to Groundwork.</p>
+        <div className="signin-busy" role="status">
+          <span className="signin-spinner" />
+          Waiting for Google…
+        </div>
+        <button className="btn btn-lg" onClick={cancelSignIn}>
+          Cancel
+        </button>
+      </Shell>
+    );
+  }
   if (auth.status === 'denied') {
     return (
       <Shell>
