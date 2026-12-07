@@ -115,4 +115,4 @@ Rough sizes are relative, not dates.
 - Plan coordinates: x east, y north, meters. 3D: (x, height, -y). Rotation is counter-clockwise in plan, which is a positive rotation about +Y in RealityKit.
 - Paths use DXF bulges (`b` = tan(sweep/4)) exactly as in the web app's `src/geom/path.ts`.
 - Fields the native app doesn't use yet (pages, storyboard, cameras, markup and so on) are kept as raw JSON so saving never drops data.
-- Catalog JSON in `Sources/GroundworkCore/Resources` was exported from the web app's TypeScript catalogs.
+- Catalog JSON in `Sources/GroundworkCore/Resources` (plants, items, materials, wall presets) is generated from the web app's TypeScript catalogs: don't edit it here. After a catalog changes there, run `npm run catalogs:native` in the web repo (`-- --check` only compares).

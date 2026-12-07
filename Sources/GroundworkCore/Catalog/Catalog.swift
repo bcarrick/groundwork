@@ -1,4 +1,5 @@
-// Plant, object and material catalogs, exported from the web app's TypeScript catalogs.
+// Plant, object and material catalogs. The JSON in Resources is generated from the web app's TypeScript catalogs
+// with `npm run catalogs:native` in that repo; edit the catalogs there, not the JSON.
 
 import Foundation
 
