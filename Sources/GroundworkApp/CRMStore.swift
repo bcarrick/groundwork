@@ -309,8 +309,9 @@ final class CRMStore {
             }
         }
         let crm = project.crm ?? ProjectCRM()
-        let includedAddOns = (crm.proposal?.addOns.filter(\.included) ?? []).reduce(0) { $0 + $1.price }
-        let total = lines.reduce(0) { $0 + $1.total } + includedAddOns
+        // The estimate alone, as the web app's pipeline shows it (ProjectMeta.estimateTotal); the proposal adds any
+        // included add-ons on top.
+        let total = lines.reduce(0) { $0 + $1.total }
         let plantCount = project.objects.filter { if case .plant = $0 { return !$0.isHidden }; return false }.count
         let key = url?.standardizedFileURL.path ?? "open:\(project.id)"
 
@@ -331,7 +332,7 @@ final class CRMStore {
             plantTotal: plants,
             structuresTotal: structures,
             waterTotal: water,
-            otherTotal: other + includedAddOns,
+            otherTotal: other,
             objectCount: project.objects.filter { !$0.isHidden }.count,
             plantCount: plantCount,
             openRevisions: crm.openRevisionCount,
