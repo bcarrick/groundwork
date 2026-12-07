@@ -42,6 +42,7 @@ import { ProjectCrmSection } from '../crm/ProjectCrmSection';
 import { edition } from '../app/edition';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
+import { xlsxSurveyText } from '../gis/xlsx';
 import { fmtTime } from './Editor';
 import type { Surroundings } from '../model/types';
 
@@ -357,11 +358,18 @@ function SiteTab() {
         </button>
         <button
           className="tile"
-          title="Survey elevations from a CSV or TSV file (x, y, elevation)"
+          title="Survey elevations from a CSV, TSV or Excel file (x, y, elevation)"
           onClick={async () => {
-            const f = await pickFile('.csv,.tsv,.txt,text/csv,text/tab-separated-values');
+            const f = await pickFile('.csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             if (!f) return;
-            const res = parseSurveyPoints(await f.text(), store.get().project.units);
+            let text: string;
+            try {
+              text = /\.xlsx$/i.test(f.name) ? xlsxSurveyText(new Uint8Array(await f.arrayBuffer())) : await f.text();
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), 'error');
+              return;
+            }
+            const res = parseSurveyPoints(text, store.get().project.units);
             if (!res.points.length) {
               store.toast('No valid (x, y, elevation) rows found in survey file.', 'error');
               return;
