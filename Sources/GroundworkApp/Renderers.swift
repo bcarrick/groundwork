@@ -12,9 +12,10 @@ enum RenderError: Error { case noDevice, noTexture, renderFailed }
 @MainActor
 enum Renderers {
     /// Renders the 2D plan at 1x. Fits `fit` (or the site); with `ruler`, labels plan coordinates
-    /// in project units along the bottom and left edges.
-    static func plan(_ project: Project, size: CGSize, selection: String? = nil, fit: Rect2? = nil, ruler: Bool = false) -> NSImage? {
+    /// in project units along the bottom and left edges; with `dimensions`, labels edge lengths.
+    static func plan(_ project: Project, size: CGSize, selection: String? = nil, fit: Rect2? = nil, ruler: Bool = false, dimensions: Bool = false) -> NSImage? {
         let canvas = PlanCanvas(frame: CGRect(origin: .zero, size: size))
+        canvas.showDims = dimensions
         canvas.update(project: project, selection: selection, tool: .select, fitRequest: 0)
         if let fit { canvas.fit(to: fit) }
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
@@ -252,6 +253,18 @@ enum DebugSnapshots {
         try? await Task.sleep(for: .seconds(2))
         if let img = Renderers.plan(project, size: CGSize(width: 1200, height: 900)), let data = Renderers.png(img) {
             try? data.write(to: dir.appendingPathComponent("plan.png"))
+        }
+        if env["GROUNDWORK_DEBUG_AGENT_PLAN"] == "1" {
+            // The assistants' render_plan with each of its options.
+            let cases: [(String, [String: JSONValue])] = [
+                ("agent-plan.jpg", [:]),
+                ("agent-plan-bw.jpg", ["style": .string("bw")]),
+                ("agent-plan-color.jpg", ["style": .string("color")]),
+                ("agent-plan-no-dimensions.jpg", ["dimensions": .bool(false)]),
+            ]
+            for (name, args) in cases {
+                if let image = (try? AgentHost.renderPlan(project, args))?.image { try? image.write(to: dir.appendingPathComponent(name)) }
+            }
         }
         if env["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" { try? await Task.sleep(for: .seconds(6)) }
         for (i, w) in NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).enumerated() {
