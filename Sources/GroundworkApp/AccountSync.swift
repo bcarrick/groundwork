@@ -115,6 +115,9 @@ final class AccountSync {
         }
     }
 
+    /// The account's picture of a project (ProjectMeta.thumb, a JPEG data URL), from the last sync or upload.
+    func cloudThumb(_ projectID: String) -> String? { cloudThumbs[projectID] }
+
     /// Starts syncing in the background (signed in): now, then every 30 seconds, with new Field visits checked each
     /// time, as long as the app runs, whether or not Projects & CRM is open. The web app stays live while open too.
     func startBackground() {

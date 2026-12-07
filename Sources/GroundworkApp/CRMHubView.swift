@@ -404,6 +404,14 @@ struct CRMHubView: View {
 
     private func projectCard(_ s: ProjectSummary, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
+            // The project's picture, as the web app's cards show it (76 pt on the board, larger in the grid).
+            if let image = ProjectThumbnails.shared.image(for: s) {
+                Color.clear
+                    .frame(height: compact ? 76 : 120)
+                    .overlay { Image(nsImage: image).resizable().scaledToFill() }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
+            }
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.name)
