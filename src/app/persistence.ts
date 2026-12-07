@@ -7,11 +7,10 @@ import type { ActivityEntry, ClientRecord, OptionTier, ProjectCrm, ProjectStatus
 import { defaultProjectCrm, stageMeta } from '../crm/types';
 import { syncClientFromProject } from '../crm/clients';
 import { store } from './store';
-import { SiteModel } from '../model/site';
-import { computeEstimate } from '../data/smartData';
 import { uid } from '../lib/random';
 import { isTauri, openProjectTextNative, saveBlobNative } from './desktop';
 import { projectFileText } from './interop';
+import { metaFromProject, type ProjectMeta } from './projectMeta';
 import { migrate, parseProjectText } from './projectFile';
 
 export { migrate, parseProjectText };
@@ -95,26 +94,7 @@ export const localStore: LocalStore = {
   removeClient: (id) => removeClientLocal(id),
 };
 
-export interface ProjectMeta {
-  id: string;
-  name: string;
-  modified: number;
-  thumb?: string;
-  client?: string;
-  clientId?: string;
-  clientPhone?: string;
-  clientEmail?: string;
-  address?: string;
-  objects: number;
-  status?: ProjectStatus;
-  estimateTotal?: number;
-  followUpDate?: string;
-  followUpNote?: string;
-  optionTier?: OptionTier;
-  optionLabel?: string;
-  quoteNumber?: string;
-  pendingRevisions?: number;
-}
+export type { ProjectMeta } from './projectMeta';
 
 export interface MediaItem {
   id: string;
@@ -151,41 +131,6 @@ async function writeIndex(meta: ProjectMeta, opts: { upload?: boolean } = {}) {
 let thumbProvider: (() => Promise<string | undefined>) | null = null;
 export function setThumbnailProvider(fn: () => Promise<string | undefined>) {
   thumbProvider = fn;
-}
-
-function computeProjectEstimateTotal(p: Project): number {
-  try {
-    const site = new SiteModel(p);
-    const est = computeEstimate(p, site);
-    return Math.round(est.reduce((sum, l) => sum + l.total, 0) * 100) / 100;
-  } catch {
-    return 0;
-  }
-}
-
-function metaFromProject(copy: Project, thumb?: string): ProjectMeta {
-  const crm = copy.crm ?? defaultProjectCrm(copy.id);
-  const pendingRevisions = (crm.revisions ?? []).filter((r) => !r.done).length;
-  return {
-    id: copy.id,
-    name: copy.name,
-    modified: copy.modified,
-    client: copy.info.client || undefined,
-    clientId: crm.clientId,
-    clientPhone: copy.info.clientPhone || undefined,
-    clientEmail: copy.info.clientEmail || undefined,
-    address: copy.info.address || undefined,
-    objects: copy.objects.length,
-    status: crm.status ?? 'designing',
-    estimateTotal: computeProjectEstimateTotal(copy),
-    followUpDate: crm.followUpDate || undefined,
-    followUpNote: crm.followUpNote || undefined,
-    optionTier: crm.optionTier || '',
-    optionLabel: crm.optionLabel || undefined,
-    quoteNumber: crm.quoteNumber || undefined,
-    pendingRevisions,
-    ...(thumb ? { thumb } : {}),
-  };
 }
 
 export async function saveProject(p: Project = store.get().project, opts: { thumb?: boolean } = {}): Promise<void> {
