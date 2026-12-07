@@ -3,7 +3,7 @@
 // saves in a visit package. Kept free of storage and UI imports so it can run anywhere (the editor, Field visit
 // imports, and the unit tests in tests/unit).
 import type { Project } from '../model/types';
-import { newProject } from '../model/defaults';
+import { newProject, newHardscape, newPlant, newPropertyLine, newLabel } from '../model/defaults';
 import { defaultProjectCrm } from '../crm/types';
 import { uid } from '../lib/random';
 import { fromSharedFile } from './interop';
@@ -48,10 +48,48 @@ export function fromFieldDesign(raw: Json): Json {
   // Only set what's there, so migrate() fills the rest from the defaults (an undefined key would override them).
   const u = raw.units ?? units;
   if (u === 'imperial' || u === 'metric') out.units = u;
-  out.objects = raw.objects.map((o: unknown) =>
-    // Field leaves out the property line's display options; give it the same defaults a new line gets.
-    isObj(o) && o.type === 'propertyLine' ? { setback: 0, showBearings: true, ...o } : o,
-  );
+  out.objects = raw.objects.map((o: unknown) => (isObj(o) ? completedFieldObject(o) : o));
+  return out;
+}
+
+const HARDSCAPE_KINDS = ['patio', 'walkway', 'driveway', 'step', 'lawn', 'bed', 'gravel', 'kitchen', 'pool', 'spa', 'pond', 'stream', 'other'];
+
+/**
+ * Field writes only what it knows of an object (a hardscape's kind and outline, say, with no surface or coping).
+ * Fill the rest from the defaults for a new object of its type, keeping Field's values, as Groundwork Native does
+ * (FieldDesign.swift there). Without this the estimate can't price the design. Other types pass through.
+ */
+function completedFieldObject(o: Json): Json {
+  let base: Json;
+  switch (o.type) {
+    case 'hardscape': {
+      const kind = HARDSCAPE_KINDS.includes(o.kind) ? o.kind : 'other';
+      base = newHardscape([], kind);
+      o = { ...o, kind };
+      break;
+    }
+    case 'plant':
+      base = newPlant(typeof o.species === 'string' ? o.species : '', 0, 0);
+      break;
+    case 'propertyLine':
+      base = newPropertyLine([]);
+      break;
+    case 'label':
+      base = newLabel(0, 0, '');
+      break;
+    default:
+      return o;
+  }
+  return mergedOver(base, o);
+}
+
+/** `over`'s values on top of `base`, merging nested objects; null values are skipped. */
+function mergedOver(base: Json, over: Json): Json {
+  const out: Json = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    if (v === null || v === undefined) continue;
+    out[k] = isObj(out[k]) && isObj(v) ? mergedOver(out[k], v) : v;
+  }
   return out;
 }
 
