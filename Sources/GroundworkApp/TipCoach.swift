@@ -20,6 +20,9 @@ extension EditorModel {
             case .freehand: c.method = "freehand"
             }
         case .carve: c.tool = "carve"
+        case .guide: c.tool = "guide"
+        case .measure: c.tool = "measure"
+        case .score: c.tool = "score"
         case .wall(let kind):
             c.drawingObject = kind.rawValue
             c.method = "line"

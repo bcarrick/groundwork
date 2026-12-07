@@ -99,6 +99,12 @@ enum Tool: Equatable {
     case road
     /// Cuts a hole in the selected patio, deck, planter or custom shape, drawn with the current shape mode.
     case carve
+    /// A construction guide: a line drawing snaps to, shown across the whole plan.
+    case guide
+    /// A tape measure: shows a distance until the next click; adds nothing to the design.
+    case measure
+    /// A score line (saw cut or joint) across a patio, walk or other hardscape.
+    case score
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
@@ -112,7 +118,7 @@ enum Tool: Equatable {
     /// Tools that drag from one point to another.
     var isTwoPoint: Bool {
         switch self {
-        case .section: true
+        case .section, .guide, .measure, .score: true
         case .markup(let k): !k.isPolyline && !k.isPoint
         default: false
         }
@@ -144,6 +150,9 @@ enum Tool: Equatable {
         case .stringLights: "String Lights"
         case .road: "Road"
         case .carve: "Cut Hole"
+        case .guide: "Guide Line"
+        case .measure: "Measure"
+        case .score: "Score Line"
         }
     }
 
@@ -165,6 +174,9 @@ enum Tool: Equatable {
         case .stringLights: "lightbulb"
         case .road: "road.lanes"
         case .carve: "scissors.circle"
+        case .guide: "line.diagonal.arrow"
+        case .measure: "ruler"
+        case .score: "square.split.diagonal"
         }
     }
 
@@ -194,6 +206,9 @@ enum Tool: Equatable {
         case .road: "Click the road centerline. Double-click or press Return to finish."
         case .stringLights: "Click the supports for the run. Double-click or press Return to finish."
         case .carve: "Draw the hole over the selected shape: drag a rectangle or click points, as with the shape tools."
+        case .guide: "Drag between two points. Shapes snap to guides while you draw."
+        case .measure: "Drag between two points to read the distance. Nothing is added to the design."
+        case .score: "Drag a score line across a patio or walk (the selected one, or the one you start on)."
         }
     }
 }

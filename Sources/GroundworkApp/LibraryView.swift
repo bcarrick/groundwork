@@ -224,6 +224,15 @@ struct LibraryView: View {
                 }
                 toolRow("Cut Hole", Tool.carve.symbol, .carve)
                     .help("Select a patio, deck, planter or custom shape, then draw the hole: a planting pocket or an opening")
+                toolRow("Score Line", Tool.score.symbol, .score)
+                    .help("Draw a saw cut or joint line across a patio or walk")
+            }
+
+            toolGroup("Measure & Layout") {
+                toolRow("Measure", Tool.measure.symbol, .measure)
+                    .help("Read a distance without adding anything to the design")
+                toolRow("Guide Line", Tool.guide.symbol, .guide)
+                    .help("A construction line that shapes snap to while you draw")
             }
 
             toolGroup("Transportation") {
