@@ -331,3 +331,15 @@ export async function runLidarAnalysisNative<T>(req: NativeLidarRequest): Promis
     unlisten?.();
   }
 }
+
+// Property Capture writes straight into the chosen folder on disk here, so nothing waits in memory for a ZIP
+// download as it does in the browser.
+export function captureFolderFileCount(_folder: string): number {
+  return 0;
+}
+
+export async function downloadCaptureFolder(_folder: string): Promise<boolean> {
+  return false;
+}
+
+export function discardCaptureFolder(_folder: string): void {}

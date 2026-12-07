@@ -10,6 +10,7 @@ import { EFFECTS, applyEffect, drawCaption, type PhotoEffect, type Caption } fro
 import { previewStoryboard, stopPreview, renderVideo, totalDuration, RES } from './video';
 import { addMedia, downloadBlob, safeName, pickFile, readFileAsDataURL } from '../app/persistence';
 import { exportGLB, exportOBJ, exportUSDZ, startXR, xrSupported } from './xr';
+import { exportForBlender } from './blenderExport';
 import { fmtTime } from '../ui/Editor';
 import type { PhotoDesignLayer, VideoKey } from '../model/types';
 import { PLANTS } from '../plants/catalog';
@@ -586,8 +587,40 @@ function PresentMode() {
             Export USDZ
           </Button>
         </div>
-        <div className="tip">Open USDZ on iPhone/iPad for AR Quick Look; GLB and OBJ import cleanly into Blender, Unity, Android Scene Viewer, and other 3D apps.</div>
+        <div className="tip">Open USDZ on iPhone/iPad for AR Quick Look; GLB and OBJ import into Unity, Android Scene Viewer, and other 3D apps.</div>
       </Section>
+      <BlenderExport />
     </>
+  );
+}
+
+function BlenderExport() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Section title="Blender">
+      <div className="panel-sub" style={{ padding: 0 }}>
+        Downloads a folder that builds a ready-to-render .blend: objects sorted into House, Hardscape, Structures, Plants, Furniture, Lighting &amp; Terrain collections, a sun for the design&rsquo;s time of day, a camera per saved view, and the aerial photo on the ground.
+      </div>
+      <Button
+        small
+        variant="primary"
+        icon={<Box size={14} />}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await exportForBlender();
+            store.toast('Unzip it and double-click Build-Blend-File to make the .blend', 'success');
+          } catch (e) {
+            store.toast('Blender export failed: ' + (e as Error).message, 'error');
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? 'Preparing…' : 'Export for Blender'}
+      </Button>
+      <div className="tip">Needs Blender 4.2 or newer. Unzip, then double-click Build-Blend-File (Mac or Windows), or run build_blend.py from Blender&rsquo;s Scripting tab.</div>
+    </Section>
   );
 }

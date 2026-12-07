@@ -7,7 +7,8 @@ import { viewport } from '../three/Viewport3D';
 import { store } from '../app/store';
 import { downloadBlob, safeName } from '../app/persistence';
 
-function exportRoot(includeTerrain: boolean): THREE.Object3D {
+/** A copy of the 3D design centered on the site (x east, z = -north, y up), ready for an exporter. */
+export function exportRoot(includeTerrain: boolean): THREE.Object3D {
   const root = viewport!.sync.root.clone(true);
   root.traverse((c) => {
     if ((c as THREE.Mesh).isMesh) {
@@ -17,6 +18,10 @@ function exportRoot(includeTerrain: boolean): THREE.Object3D {
     }
     if (c.name === 'fire' || (c as THREE.Points).isPoints || (c as THREE.Sprite).isSprite) c.visible = false;
     if (!includeTerrain && c.userData.terrain) c.visible = false;
+    if ((c as THREE.Mesh).isMesh) {
+      const m = c as THREE.Mesh;
+      m.material = Array.isArray(m.material) ? m.material.map(exportSafeMaterial) : exportSafeMaterial(m.material);
+    }
   });
   // center on the site
   const s = store.get().project.site;
@@ -24,6 +29,28 @@ function exportRoot(includeTerrain: boolean): THREE.Object3D {
   const g = new THREE.Group();
   g.add(root);
   return g;
+}
+
+const TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'] as const;
+const safeMatCache = new WeakMap<THREE.Material, THREE.Material>();
+/** Exporters read texture pixels through a 2D canvas, which can't take the procedural DataTextures many
+ *  materials use. Swap those for canvas copies (cached, so shared materials stay shared in the file). */
+function exportSafeMaterial(mat: THREE.Material): THREE.Material {
+  const hit = safeMatCache.get(mat);
+  if (hit) return hit;
+  const anyMat = mat as unknown as Record<string, THREE.Texture | null | undefined>;
+  const bad = TEX_SLOTS.filter((k) => {
+    const img: any = anyMat[k]?.image;
+    return img && !(img instanceof HTMLCanvasElement || img instanceof HTMLImageElement || (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) || (typeof OffscreenCanvas !== 'undefined' && img instanceof OffscreenCanvas));
+  });
+  let out = mat;
+  if (bad.length) {
+    out = mat.clone();
+    const o = out as unknown as Record<string, THREE.Texture | null | undefined>;
+    for (const k of bad) o[k] = usdzSafe(anyMat[k] ?? null);
+  }
+  safeMatCache.set(mat, out);
+  return out;
 }
 
 export async function exportGLB(includeTerrain = true) {
@@ -68,6 +95,7 @@ function usdzSafe(tex: THREE.Texture | null): THREE.Texture | null {
     t.wrapT = tex.wrapT;
     t.repeat.copy(tex.repeat);
     t.colorSpace = tex.colorSpace;
+    t.flipY = tex.flipY;
     out = t;
   }
   texCanvasCache.set(tex, out);

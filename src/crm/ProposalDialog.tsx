@@ -30,6 +30,7 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
   const [includeGallery, setIncludeGallery] = useState(true);
   const [includePlants, setIncludePlants] = useState(true);
   const [includeBloomCalendar, setIncludeBloomCalendar] = useState(true);
+  const [includeFieldChecklist, setIncludeFieldChecklist] = useState(false);
   const [includeTerms, setIncludeTerms] = useState(true);
   const [markSent, setMarkSent] = useState(crm.status !== 'approved' && crm.status !== 'in-construction' && crm.status !== 'completed');
   const [busy, setBusy] = useState('');
@@ -57,6 +58,7 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
         includePlants,
         includeBloomCalendar,
         includeTerms,
+        includeFieldChecklist,
         onProgress: setBusy,
       });
       store.update((d) => {
@@ -161,6 +163,22 @@ export function ProposalDialog({ onClose }: { onClose: () => void }) {
               <Row label="4-Season Bloom Calendar">
                 <Toggle value={includeBloomCalendar} onChange={setIncludeBloomCalendar} label="12-mo color + care guide" />
               </Row>
+              {Boolean(crm.fieldChecklist?.length) && <>
+                <Row label="Field visit checklist">
+                  <Toggle value={includeFieldChecklist} onChange={setIncludeFieldChecklist} label="Include in client PDF" />
+                </Row>
+                {crm.fieldChecklist!.map((item) => <label key={`${item.visitId}/${item.id}`} className="row">
+                  <input aria-label={`${item.zone} · ${item.text}`} type="checkbox" checked={item.done}
+                    onChange={(e) => {
+                      const done = e.target.checked;
+                      store.update((d) => {
+                        const entry = d.crm?.fieldChecklist?.find((value) => value.visitId === item.visitId && value.id === item.id);
+                        if (entry) entry.done = done;
+                      });
+                    }} />
+                  <span>{item.zone} · {item.text}</span>
+                </label>)}
+              </>}
               <Row label="Show Monthly Financing">
                 <Toggle
                   value={fin.enabled}

@@ -112,9 +112,15 @@ export interface AppState {
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
+  /** Library autosave status, shown next to the project name. */
+  saveState: 'idle' | 'saving' | 'error';
+  /** Phones and tablets: the design can be looked at and its text details edited, but not drawn or moved. */
+  viewOnly: boolean;
   library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
+  /** Property Capture runs in its own window (not the single dialog slot) so it can be minimized and keep going. */
+  capture: null | { minimized: boolean };
   presentation: boolean;
   walk: null | 'walk' | 'fly';
   constructionView: 'markup' | 'pages';
@@ -200,9 +206,12 @@ class Store {
       config,
       dirty: false,
       lastSaved: null,
+      saveState: 'idle',
+      viewOnly: false,
       library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
+      capture: null,
       presentation: false,
       walk: null,
       constructionView: 'markup',

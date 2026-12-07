@@ -883,4 +883,16 @@ export interface Project {
   customEstimateItems?: CustomEstimateItem[];
   /** Design-to-Close CRM metadata (pipeline stage, client link, proposal settings, activity log, revisions) */
   crm?: ProjectCrm;
+  /** Set when this design was imported from a Groundwork Field visit (src/app/fieldVisitImport.ts). */
+  fieldVisit?: FieldVisitOrigin;
+}
+
+/** Where an imported Field visit design came from. One project per visit revision. */
+export interface FieldVisitOrigin {
+  visitId: string;
+  revision: number;
+  packageId: string;
+  /** The CRM project the visit was linked to on the phone ('' if none). */
+  linkedProjectId: string;
+  importedAt: number;
 }

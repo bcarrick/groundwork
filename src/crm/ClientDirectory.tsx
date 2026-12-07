@@ -27,7 +27,7 @@ import {
 } from './types';
 import { saveClient, deleteClient } from './clients';
 import { exportClientsAndPipeline, type CrmExportPlatform } from './exports';
-import { duplicateProjectAsOption, type ProjectMeta } from '../app/persistence';
+import { duplicateProjectAsOption, type ProjectMeta, openAndKeep } from '../app/persistence';
 import { store } from '../app/store';
 import { newProject } from '../model/defaults';
 import { fmtMoney } from '../lib/units';
@@ -114,7 +114,7 @@ export function ClientDirectory({
       budgetRange: c.budgetRange,
       optionTier: tier,
     };
-    store.loadProject(p);
+    void openAndKeep(p);
     store.toast(`Started new design for ${c.name}`, 'success');
   };
 
