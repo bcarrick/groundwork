@@ -131,18 +131,26 @@ struct AccountSyncStatusView: View {
     @State private var sync = AccountSync.shared
 
     var body: some View {
+        label
+            .font(.caption)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var label: some View {
         switch sync.status {
         case .off:
             EmptyView()
         case .syncing:
-            Label("Syncing…", systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary)
+            Label("Syncing…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
         case .synced:
             Label(sync.lastSynced.map { "Synced \($0.formatted(date: .omitted, time: .shortened))" } ?? "Synced", systemImage: "checkmark.icloud")
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
         case .offline:
-            Label("Offline: changes upload when you’re back online", systemImage: "icloud.slash").font(.caption).foregroundStyle(.orange)
+            Label("Offline", systemImage: "icloud.slash").foregroundStyle(.orange)
+                .help("Changes upload when you’re back online")
         case .failed(let message):
-            Label("Sync problem", systemImage: "exclamationmark.icloud").font(.caption).foregroundStyle(.red).help(message)
+            Label("Sync problem", systemImage: "exclamationmark.icloud").foregroundStyle(.red).help(message)
         }
     }
 }

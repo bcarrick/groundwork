@@ -88,9 +88,13 @@ struct CRMHubView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Label("Projects & CRM", systemImage: "rectangle.3.group")
-                .font(.headline)
-                .foregroundStyle(GroundworkStyle.accent)
+            // The title gives up its words first when the window is narrow.
+            ViewThatFits(in: .horizontal) {
+                Label("Projects & CRM", systemImage: "rectangle.3.group").fixedSize()
+                Image(systemName: "rectangle.3.group").help("Projects & CRM")
+            }
+            .font(.headline)
+            .foregroundStyle(GroundworkStyle.accent)
 
             AccountMenu()
             AccountSyncStatusView()
@@ -103,7 +107,7 @@ struct CRMHubView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 380)
+            .frame(minWidth: 300, maxWidth: 380)
             .help(fieldVisits.newCount(in: store.projects) > 0 ? "New Field visits are waiting to be imported" : "")
 
             Spacer()
@@ -113,7 +117,7 @@ struct CRMHubView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search projects, clients, addresses…", text: $search)
                         .textFieldStyle(.plain)
-                        .frame(width: 210)
+                        .frame(minWidth: 90, maxWidth: 210)
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
