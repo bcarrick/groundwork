@@ -8,20 +8,23 @@ const root = new URL('../../', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
 const MODEL = read('ai-model.txt').trim();
 const src = read('src/ai/gemini.ts');
+// The model names live with the other shared AI rules (Groundwork Native reads them from there too).
+const models = read('src/ai/designPrompts.ts');
 
 test('web default model matches ai-model.txt', () => {
   assert.match(MODEL, /^gemini-[\w.-]+$/);
-  assert.equal(/export const DEFAULT_MODEL = '([^']+)'/.exec(src)?.[1], MODEL);
+  assert.equal(/export const DEFAULT_MODEL = '([^']+)'/.exec(models)?.[1], MODEL);
 });
 
 test('fallback list starts with the default and only holds known free-tier models', () => {
-  assert.match(src, /FALLBACK_MODELS = \[DEFAULT_MODEL,/);
-  const list = [...(/FALLBACK_MODELS = \[([^\]]*)\]/.exec(src)?.[1] ?? '').matchAll(/'(gemini-[^']+)'/g)].map((m) => m[1]);
+  assert.match(models, /FALLBACK_MODELS = \[DEFAULT_MODEL,/);
+  const list = [...(/FALLBACK_MODELS = \[([^\]]*)\]/.exec(models)?.[1] ?? '').matchAll(/'(gemini-[^']+)'/g)].map((m) => m[1]);
   for (const m of list) assert.ok(['gemini-3.5-flash-lite', 'gemini-3.8-flash'].includes(m), `unexpected fallback ${m}`);
 });
 
 test('no retired model names in src or the README', () => {
   assert.doesNotMatch(src, /hydrogen/);
+  assert.doesNotMatch(models, /hydrogen/);
   assert.doesNotMatch(read('README.md'), /hydrogen/);
 });
 

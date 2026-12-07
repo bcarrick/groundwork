@@ -20,3 +20,40 @@ import { computeEstimate } from '../src/data/smartData';
 export function estimateLines(project: Project) {
   return computeEstimate(project, new SiteModel(project));
 }
+
+// The in-app AI designer's rules, schemas and prompts (src/ai/designPrompts.ts), so the Mac sends Gemini exactly
+// what this app sends. The catalog digest gets this app's catalogs here, the same ones the Mac bundles.
+import { PLANTS } from '../src/plants/catalog';
+import { MATERIALS } from '../src/materials/catalog';
+import { ITEMS } from '../src/items/catalog';
+import { catalogDigest as catalogDigestFor } from '../src/ai/designPrompts';
+export {
+  DEFAULT_MODEL,
+  FALLBACK_MODELS,
+  BUILD_MODEL,
+  DESIGN_RULES,
+  PLAN_SCHEMA,
+  BATCH_SCHEMA,
+  EDIT_TOOLS,
+  REVIEW_PASSES,
+  isRateLimit,
+  isBillingError,
+  isTimeout,
+  isUnavailable,
+  isDailyQuota,
+  retrySeconds,
+  explainAiError,
+  priceList,
+  planPromptText,
+  budgetNote,
+  buildPromptText,
+  budgetCheck,
+  isOverBudget,
+  reviewPromptText,
+  editInstructions,
+  optionInstructions,
+} from '../src/ai/designPrompts';
+
+export function catalogDigest(zone?: number | null) {
+  return catalogDigestFor({ plants: PLANTS, materials: MATERIALS, items: ITEMS }, zone);
+}
