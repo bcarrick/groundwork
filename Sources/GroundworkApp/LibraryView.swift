@@ -222,6 +222,8 @@ struct LibraryView: View {
                         shapeTile(kind)
                     }
                 }
+                toolRow("Cut Hole", Tool.carve.symbol, .carve)
+                    .help("Select a patio, deck, planter or custom shape, then draw the hole: a planting pocket or an opening")
             }
 
             toolGroup("Transportation") {

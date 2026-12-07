@@ -97,6 +97,8 @@ enum Tool: Equatable {
     case arc(String, Int)
     case stringLights
     case road
+    /// Cuts a hole in the selected patio, deck, planter or custom shape, drawn with the current shape mode.
+    case carve
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
@@ -141,6 +143,7 @@ enum Tool: Equatable {
         case .arc: "Three-Point Arc"
         case .stringLights: "String Lights"
         case .road: "Road"
+        case .carve: "Cut Hole"
         }
     }
 
@@ -161,6 +164,7 @@ enum Tool: Equatable {
         case .arc: "arc"
         case .stringLights: "lightbulb"
         case .road: "road.lanes"
+        case .carve: "scissors.circle"
         }
     }
 
@@ -189,6 +193,30 @@ enum Tool: Equatable {
         case .arc: "Click the point the selected edge should pass through."
         case .road: "Click the road centerline. Double-click or press Return to finish."
         case .stringLights: "Click the supports for the run. Double-click or press Return to finish."
+        case .carve: "Draw the hole over the selected shape: drag a rectangle or click points, as with the shape tools."
+        }
+    }
+}
+
+/// How shapes are drawn, as in the web app's shape drawing modes: drag a rectangle (or click points for a polygon),
+/// drag a circle from its center, click points for a smooth curve, or draw freehand.
+enum ShapeDrawMode: String, CaseIterable, Identifiable {
+    case rectangle = "Rectangle", circle = "Circle", curve = "Curve", freehand = "Freehand"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .rectangle: "rectangle"
+        case .circle: "circle"
+        case .curve: "point.bottomleft.forward.to.point.topright.scurvepath"
+        case .freehand: "scribble"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .rectangle: "Drag a rectangle or click points. Finish with Return, a double-click, or a click on the first point."
+        case .circle: "Drag from the center outward."
+        case .curve: "Click points the curve passes through. Finish with Return, a double-click, or a click on the first point."
+        case .freehand: "Drag to draw the outline."
         }
     }
 }
@@ -242,6 +270,8 @@ final class EditorModel {
     var selection: String?
     var viewMode: ViewMode = .split
     var tool: Tool = .select
+    /// How the shape tools (and Cut Hole) draw.
+    var shapeMode: ShapeDrawMode = .rectangle
     /// Bumped to ask the plan to fit the site.
     var fitRequest = 0
     /// Cumulative steps from the plan toolbar's zoom buttons.

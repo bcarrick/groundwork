@@ -94,8 +94,18 @@ final class PlanCanvas: NSView {
         case vertex(id: String, index: Int, current: Vec2)
         /// Dragging an edge's middle handle to curve it.
         case bulge(id: String, edge: Int, current: Vec2)
+        /// Drawing a shape freehand (the shape tools' Freehand mode).
+        case freehand(points: [Vec2])
     }
     private var drag: Drag = .none
+    /// The shape tools and Cut Hole draw with the shape mode (rectangle, circle, curve, freehand).
+    private var drawsShapes: Bool {
+        switch tool {
+        case .rectangle, .carve: true
+        default: false
+        }
+    }
+    private var shapeMode: ShapeDrawMode { model?.shapeMode ?? .rectangle }
     /// Contour lines, recomputed when the terrain or grading objects change.
     private var contourKey: (TerrainData, Site, [DesignObject])?
     private var contourLines: [(level: Double, segments: [(Vec2, Vec2)])] = []
@@ -645,6 +655,13 @@ final class PlanCanvas: NSView {
                 ctx.strokePath()
             }
             drawDimension(ctx, hypot(b.x - a.x, b.y - a.y), at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        } else if case .rect(let a, let b) = drag, drawsShapes, shapeMode == .circle {
+            let c = toView(a), r = hypot(b.x - a.x, b.y - a.y) * Double(scale)
+            ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            drawDimension(ctx, hypot(b.x - a.x, b.y - a.y), at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        } else if case .freehand(let points) = drag, points.count > 1 {
+            ctx.addPath(cgPath(points, closed: false))
+            ctx.strokePath()
         } else if case .rect(let a, let b) = drag {
             let pts = [a, Vec2(b.x, a.y), b, Vec2(a.x, b.y)]
             ctx.addPath(cgPath(pts, closed: true))
@@ -678,10 +695,11 @@ final class PlanCanvas: NSView {
             ctx.addPath(cgPath(pts, closed: false))
             ctx.strokePath()
         }
-        if case .rectangle = tool, !wallPoints.isEmpty {
-            // Free polygon in progress: the outline so far, closing back to the first point.
+        if drawsShapes, !wallPoints.isEmpty {
+            // Free polygon in progress: the outline so far, closing back to the first point (smoothed in Curve mode).
             var pts = wallPoints
             if let hover { pts.append(hover) }
+            if shapeMode == .curve, pts.count >= 3 { pts = PathMath.catmullRom(pts, closed: true) }
             ctx.addPath(cgPath(pts, closed: pts.count >= 3))
             ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [])
@@ -909,16 +927,23 @@ final class PlanCanvas: NSView {
                 model?.overlapStack = []
                 drag = .pan(last: vp)
             }
-        case .rectangle(let kind):
+        case .rectangle, .carve:
             let s = snap(p)
-            if wallPoints.isEmpty {
+            switch shapeMode {
+            case .circle:
                 drag = .rect(start: s, current: s)
-            } else if event.clickCount >= 2 {
-                finishPolygon(kind)
-            } else if wallPoints.count >= 3, hypot(toView(wallPoints[0]).x - vp.x, toView(wallPoints[0]).y - vp.y) < 9 {
-                finishPolygon(kind)
-            } else {
-                wallPoints.append(s)
+            case .freehand:
+                drag = .freehand(points: [p])
+            case .rectangle, .curve:
+                if wallPoints.isEmpty {
+                    if shapeMode == .rectangle { drag = .rect(start: s, current: s) } else { wallPoints = [s]; hover = s }
+                } else if event.clickCount >= 2 {
+                    finishClickedShape()
+                } else if wallPoints.count >= 3, hypot(toView(wallPoints[0]).x - vp.x, toView(wallPoints[0]).y - vp.y) < 9 {
+                    finishClickedShape()
+                } else {
+                    wallPoints.append(s)
+                }
             }
         case .wall(let kind):
             let s = snap(p)
@@ -1005,6 +1030,10 @@ final class PlanCanvas: NSView {
             drag = .vertex(id: id, index: index, current: snap(toPlan(vp)))
         case .bulge(let id, let edge, _):
             drag = .bulge(id: id, edge: edge, current: toPlan(vp))
+        case .freehand(var points):
+            let q = toPlan(vp)
+            if let last = points.last, hypot(q.x - last.x, q.y - last.y) * Double(scale) >= 2 { points.append(q) }
+            drag = .freehand(points: points)
         case .none:
             break
         }
@@ -1054,17 +1083,20 @@ final class PlanCanvas: NSView {
                     if let i = p.index(of: id) { p.objects[i] = updated }
                 }
             }
+        case .rect(let a, let b) where drawsShapes && shapeMode == .circle:
+            let r = hypot(b.x - a.x, b.y - a.y)
+            if r > 0.1 { finishShape(PathMath.circle(cx: a.x, cy: a.y, r: r)) }
         case .rect(let a, let b) where abs(b.x - a.x) <= 0.2 && abs(b.y - a.y) <= 0.2:
             // A click without a drag starts a free polygon.
-            if case .rectangle = tool { wallPoints = [a]; hover = a }
+            if drawsShapes { wallPoints = [a]; hover = a }
         case .rect(let a, let b):
-            if case .rectangle(let kind) = tool, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
-                let pts = Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y))
-                let obj = kind.make(pts)
-                edit?("Add \(kind.label)") { $0.objects.append(obj) }
-                model?.selection = obj.id
-                model?.tool = .select
+            if drawsShapes, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
+                finishShape(Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y)))
             }
+        case .freehand(let points):
+            // Thinned as the web app does: within about 3 px, but never finer than 5 cm.
+            let pts = PathMath.simplify(points, tol: max(0.05, 3.2 / Double(scale)))
+            if pts.count >= 3 { finishShape(pts.map { PathPoint(x: $0.x, y: $0.y) }) }
         default:
             break
         }
@@ -1173,20 +1205,44 @@ final class PlanCanvas: NSView {
 
     // MARK: - Free polygons and point editing
 
-    private func finishPolygon(_ kind: ShapeKind) {
+    /// Finishes a shape drawn by clicking points: a polygon, or in Curve mode a smooth curve through them.
+    private func finishClickedShape() {
         var pts: [Vec2] = []
         for q in wallPoints where pts.last.map({ hypot($0.x - q.x, $0.y - q.y) > 0.01 }) ?? true { pts.append(q) }
         if pts.count > 3, let f = pts.first, let l = pts.last, hypot(f.x - l.x, f.y - l.y) < 0.01 { pts.removeLast() }
         wallPoints = []
         hover = nil
-        guard pts.count >= 3, abs(Polygon.signedArea(pts)) > 0.05 else { return }
+        if shapeMode == .curve, pts.count >= 3 { pts = PathMath.curve(through: pts) }
+        finishShape(pts.map { PathPoint(x: $0.x, y: $0.y) })
+    }
+
+    /// The object for a finished outline (a shape tool), or a hole in the selected shape (Cut Hole).
+    private func finishShape(_ outline: [PathPoint]) {
+        guard outline.count >= 3, abs(PathOps.signedArea(outline)) > 0.05 else { return }
         // Same winding as the rectangle tool, which the roof and offset code expect.
-        let reference = Factory.rect(cx: 0, cy: 0, width: 2, depth: 1).map(\.vec)
-        if (Polygon.signedArea(pts) > 0) != (Polygon.signedArea(reference) > 0) { pts.reverse() }
-        let obj = kind.make(pts.map { PathPoint(x: $0.x, y: $0.y) })
-        edit?("Add \(kind.label)") { $0.objects.append(obj) }
-        model?.selection = obj.id
-        model?.tool = .select
+        let reference = PathOps.signedArea(Factory.rect(cx: 0, cy: 0, width: 2, depth: 1)) > 0
+        var pts = outline
+        if (PathOps.signedArea(pts) > 0) != reference { pts = PathMath.reversed(pts) }
+        switch tool {
+        case .rectangle(let kind):
+            let obj = kind.make(pts)
+            edit?("Add \(kind.label)") { $0.objects.append(obj) }
+            model?.selection = obj.id
+            model?.tool = .select
+        case .carve:
+            // Holes wind clockwise, as the web app stores them.
+            let hole = PathOps.signedArea(pts) > 0 ? PathMath.reversed(pts) : pts
+            guard let id = model?.selection, let o = project.object(id: id), o.withHole(hole) != nil else {
+                model?.flashStatus("Select a patio, deck, planter or custom shape before cutting a hole.")
+                return
+            }
+            edit?("Cut Hole") { p in
+                if let i = p.index(of: id), let cut = p.objects[i].withHole(hole) { p.objects[i] = cut }
+            }
+            model?.tool = .select
+        default:
+            break
+        }
     }
 
     /// The selected object as it looks mid-drag (a moved point or a curved edge).
@@ -1482,7 +1538,7 @@ final class PlanCanvas: NSView {
             if tool == .stringLights { finishStringLights() }
             if tool == .road { finishRoad() }
             if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
-            if case .rectangle(let kind) = tool { finishPolygon(kind) }
+            if drawsShapes { finishClickedShape() }
         default:
             super.keyDown(with: event)
         }

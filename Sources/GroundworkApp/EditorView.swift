@@ -555,7 +555,15 @@ struct StatusBar: View {
                 ? "Choose a shape in the library to start drawing."
                 : "Click to select. Option-click or Tab cycles overlapping layers."
         }
+        if drawsShapes { return (model.tool == .carve ? "Select the shape first. " : "") + model.shapeMode.hint }
         return model.tool.hint
+    }
+
+    private var drawsShapes: Bool {
+        switch model.tool {
+        case .rectangle, .carve: true
+        default: false
+        }
     }
 
     var body: some View {
@@ -566,9 +574,22 @@ struct StatusBar: View {
                 .foregroundStyle(GroundworkStyle.accent)
                 .lineLimit(1)
                 .help(model.viewMode == .scene ? hint : model.tool.hint)
+            if drawsShapes && model.viewMode != .scene {
+                // The web app's shape drawing modes.
+                Picker("Shape drawing mode", selection: Binding(get: { model.shapeMode }, set: { model.shapeMode = $0 })) {
+                    ForEach(ShapeDrawMode.allCases) { m in
+                        Image(systemName: m.symbol).help(m.rawValue).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Shape drawing mode: rectangle or polygon, circle, curve, or freehand")
+            }
             Text(hint)
                 .lineLimit(1)
-                .help(model.viewMode == .scene ? hint : model.tool.hint)
+                .help(hint)
             if let status = model.statusMessage {
                 Text(status)
                     .font(.system(size: 11, weight: .semibold))
