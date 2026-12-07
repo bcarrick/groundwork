@@ -22,6 +22,7 @@ struct CRMHubView: View {
     @State private var search = ""
     @State private var showBrandSheet = false
     @State private var showNewProject = false
+    @State private var deleting: ProjectSummary?
     @State private var account = AccountStore.shared
     @State private var fieldVisits = FieldVisitsStore.shared
 
@@ -77,6 +78,17 @@ struct CRMHubView: View {
             }
         }
         .sheet(isPresented: $showBrandSheet) { BrandProfileSheet(store: store) }
+        .confirmationDialog(
+            "Delete “\(deleting?.name ?? "")”?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { s in
+            Button("Delete", role: .destructive) { store.deleteProject(s) }
+        } message: { s in
+            Text(store.isAccountProject(s)
+                 ? "It’s removed from your account, so it’s gone from the web app and Groundwork Windows too. This Mac’s copy goes to the Trash."
+                 : "The project file goes to the Trash.")
+        }
         .sheet(isPresented: $showNewProject) {
             NewOptionSheet(client: nil, source: nil) { name, optionLabel, stage in
                 store.createProject(name: name, client: nil, optionLabel: optionLabel, stage: stage)
@@ -462,7 +474,26 @@ struct CRMHubView: View {
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help("Reveal file in Finder")
+
+                    Button {
+                        deleting = s
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .disabled(s.isOpenInEditor)
+                    .help(s.isOpenInEditor ? "Close the project’s window to delete it" : "Delete project…")
                 }
+            }
+        }
+        .contextMenu {
+            Button("Open") { store.openProject(s) }
+            if let url = s.url {
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Divider()
+                Button("Delete Project…", role: .destructive) { deleting = s }
+                    .disabled(s.isOpenInEditor)
             }
         }
         .padding(11)

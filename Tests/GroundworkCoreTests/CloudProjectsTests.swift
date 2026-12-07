@@ -101,6 +101,11 @@ final class FakeFirestore: CloudHTTP, @unchecked Sendable {
         #expect(clients.first?.deleted == true && clients.first?.rec == nil && clients.first?.modified == 3000)
     }
 
+    @Test func projectsDeletedHereAreNotDownloadedAgainBeforeTheTombstoneIsSent() {
+        let actions = SyncPlan.plan(local: ["kept": 1], cloud: ["kept": (2, false), "deletedHere": (5, false)], pendingDeletes: ["deletedHere"])
+        #expect(actions == [.download("kept")])
+    }
+
     @Test func mergeFollowsTheWebAppsRules() {
         let actions = SyncPlan.plan(
             local: ["same": 5, "localNewer": 9, "cloudNewer": 1, "onlyLocal": 3, "deletedOld": 2, "deletedButEditedHere": 8],

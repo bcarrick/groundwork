@@ -356,6 +356,26 @@ final class CRMStore {
             .sorted { ($0.nextFollowUpDate ?? "9999") < ($1.nextFollowUpDate ?? "9999") }
     }
 
+    /// Whether a project is one of the signed-in account's (synced with the web app and Groundwork Windows).
+    func isAccountProject(_ summary: ProjectSummary) -> Bool {
+        guard let url = summary.url, let folder = AccountStore.shared.projectsFolder else { return false }
+        return url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path
+    }
+
+    /// Moves a project's file to the Trash; an account project is also deleted from the account.
+    func deleteProject(_ summary: ProjectSummary) {
+        guard let url = summary.url, !summary.isOpenInEditor else { return }
+        let inAccount = isAccountProject(summary)
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            NSLog("Groundwork: couldn't move \(url.path) to the Trash: \(error)")
+            return
+        }
+        if inAccount { AccountSync.shared.projectDeleted(summary.projectID) }
+        refreshProjects()
+    }
+
     func openProject(_ summary: ProjectSummary) {
         // Focus already-open window if present.
         if let handle = EditorRegistry.shared.all.first(where: {

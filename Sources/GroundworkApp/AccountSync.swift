@@ -46,6 +46,7 @@ final class AccountSync {
         status = .syncing
         do {
             let session = try await account.validSession()
+            try await sendPendingDeletes(uid: uid, idToken: session.idToken, http: account.http)
             try await syncProjects(uid: uid, folder: folder, idToken: session.idToken, http: account.http)
             try await syncClients(uid: uid, idToken: session.idToken, http: account.http)
             status = .synced
@@ -62,7 +63,8 @@ final class AccountSync {
         let local = Self.localProjects(in: folder)
         let records = try await CloudProjects.listProjects(uid: uid, idToken: idToken, http: http)
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let plan = SyncPlan.plan(local: local.mapValues(\.modified), cloud: byID.mapValues { ($0.modified, $0.deleted) })
+        let plan = SyncPlan.plan(local: local.mapValues(\.modified), cloud: byID.mapValues { ($0.modified, $0.deleted) },
+                                 pendingDeletes: pendingDeletes(uid: uid))
         var stillNewer: Set<String> = []
         for action in plan {
             switch action {
@@ -144,6 +146,46 @@ final class AccountSync {
         } catch {
             status = .failed(error.localizedDescription)
         }
+    }
+
+    /// An account project was deleted here (its file is already in the Trash): the account gets a tombstone, so the
+    /// web app and Groundwork Windows remove it too. Until the tombstone is sent (offline, say), the project is
+    /// remembered and not downloaded again.
+    func projectDeleted(_ projectID: String) {
+        guard let uid = AccountStore.shared.uid else { return }
+        uploads[projectID]?.cancel()
+        uploads[projectID] = nil
+        newerInCloud.remove(projectID)
+        var pending = pendingDeletes(uid: uid)
+        pending.insert(projectID)
+        setPendingDeletes(pending, uid: uid)
+        Task {
+            do {
+                let session = try await AccountStore.shared.validSession()
+                try await sendPendingDeletes(uid: uid, idToken: session.idToken, http: AccountStore.shared.http)
+            } catch let error as CloudError {
+                if case .network = error { status = .offline } else { status = .failed(error.localizedDescription) }
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func sendPendingDeletes(uid: String, idToken: String, http: CloudHTTP) async throws {
+        for id in pendingDeletes(uid: uid).sorted() {
+            try await CloudProjects.delete(uid: uid, projectID: id, idToken: idToken, http: http)
+            var pending = pendingDeletes(uid: uid)
+            pending.remove(id)
+            setPendingDeletes(pending, uid: uid)
+        }
+    }
+
+    private func pendingDeletes(uid: String) -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: "accountPendingDeletes.\(uid)") ?? [])
+    }
+
+    private func setPendingDeletes(_ ids: Set<String>, uid: String) {
+        UserDefaults.standard.set(ids.sorted(), forKey: "accountPendingDeletes.\(uid)")
     }
 
     func clientChanged(_ client: ClientRecord) {

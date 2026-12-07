@@ -12,7 +12,18 @@ public enum SyncAction: Equatable, Sendable {
 
 public enum SyncPlan {
     /// `local`: id → modified (ms) of the copies on this Mac. `cloud`: id → (modified, deleted) of the account's records.
-    public static func plan(local: [String: Double], cloud: [String: (modified: Double, deleted: Bool)]) -> [SyncAction] {
+    /// `pendingDeletes`: projects deleted here whose tombstone hasn't reached the account yet; they're left alone
+    /// (not downloaded again) until it does.
+    public static func plan(local: [String: Double], cloud: [String: (modified: Double, deleted: Bool)],
+                            pendingDeletes: Set<String> = []) -> [SyncAction] {
+        plan(local: local, cloud: cloud).filter { action in
+            switch action {
+            case .download(let id), .upload(let id), .removeLocal(let id): return !pendingDeletes.contains(id)
+            }
+        }
+    }
+
+    private static func plan(local: [String: Double], cloud: [String: (modified: Double, deleted: Bool)]) -> [SyncAction] {
         var actions: [SyncAction] = []
         for (id, rec) in cloud.sorted(by: { $0.key < $1.key }) {
             let mine = local[id]
