@@ -425,7 +425,7 @@ final class CRMStore {
     }
 
     /// Creates a new `.gwnative` project (optionally cloned from an existing design as a Good/Better/Best option),
-    /// saves it to Documents, and opens it immediately.
+    /// saves it to the account's projects (Documents when signed out), and opens it immediately.
     @discardableResult
     func createProject(
         name: String,
@@ -468,7 +468,8 @@ final class CRMStore {
         crm.addActivity(sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
         proj.crm = crm
 
-        let folder = Self.defaultProjectsFolder
+        // Signed in, new projects belong to the account (synced with the web app and Groundwork Windows).
+        let folder = AccountStore.shared.projectsFolder ?? Self.defaultProjectsFolder
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName = safe.isEmpty ? "New Landscape Project" : safe
         var dest = folder.appendingPathComponent("\(baseName).gwnative")
@@ -480,6 +481,7 @@ final class CRMStore {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try proj.encoded().write(to: dest, options: .atomic)
+            AccountSync.shared.scheduleUpload(proj.id)
             refreshProjects()
             NSDocumentController.shared.openDocument(withContentsOf: dest, display: true) { _, _, _ in }
             return dest
