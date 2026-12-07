@@ -80,6 +80,32 @@ public final class WebInterop: @unchecked Sendable {
         return fn
     }
 
+    /// Calls GroundworkInterop[name] with several JSON-able arguments and returns its result (plain JSON values:
+    /// String, NSNumber, Bool, arrays, dictionaries, NSNull; nil for undefined). Used for the AI designer's rules.
+    public func invoke(_ name: String, _ args: [Any] = []) throws -> Any? {
+        let argsText = String(decoding: try JSONSerialization.data(withJSONObject: args.map { $0 is NSNull ? NSNull() : $0 }, options: [.fragmentsAllowed]), as: UTF8.self)
+        return try queue.sync {
+            let context = try loadedContext()
+            guard let fn = context.evaluateScript("(function (name, args) { var r = GroundworkInterop[name].apply(null, JSON.parse(args)); return r === undefined ? undefined : JSON.stringify(r); })") else {
+                throw InteropError.script("can’t call \(name)")
+            }
+            context.exception = nil
+            let result = fn.call(withArguments: [name, argsText])
+            if let exception = context.exception {
+                context.exception = nil
+                throw InteropError.script(exception.toString() ?? "unknown error")
+            }
+            guard let result, !result.isUndefined, let text = result.toString() else { return nil }
+            return try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
+        }
+    }
+
+    /// GroundworkInterop[name] when it's a value, not a function (a model name, a schema).
+    public func constant(_ name: String) throws -> Any? {
+        guard let text = try evaluate("JSON.stringify(GroundworkInterop.\(name))") else { return nil }
+        return try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
+    }
+
     /// Runs a script in the conversion context and returns its result as text (for tests).
     func evaluate(_ js: String) throws -> String? {
         try queue.sync {

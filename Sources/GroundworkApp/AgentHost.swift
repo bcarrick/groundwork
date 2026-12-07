@@ -26,12 +26,20 @@ enum AgentHost {
         guard let editor = client == .chatGPT ? sharedEditor : EditorRegistry.shared.current else {
             throw ToolError("No project is open. Call new_project first (template \"empty\" or \"sample\").")
         }
+        if tool == "load_lot_from_address" { return try await loadLot(editor, a, client: client) }
+        return try await perform(tool, args: args, on: editor, actor: client.name)
+    }
+
+    /// Runs a design tool on one particular project window. `actor` names the undo step ("Claude: Add Object").
+    static func perform(_ tool: String, args: JSONValue, on editor: EditorHandle, actor: String) async throws -> AgentResult {
+        try Task.checkCancellation()
+        let a = args.objectValue ?? [:]
         switch tool {
         case "render_plan": return try renderPlan(editor.project(), a)
         case "render_3d": return try await render3D(editor.project(), a)
         case "save_project": return try save(editor)
         case "export_ar": return try await exportAR(editor, a)
-        case "load_lot_from_address": return try await loadLot(editor, a, client: client)
+        case "load_lot_from_address": throw ToolError("load_lot_from_address isn't available here.")
         case "undo":
             let n = max(1, min(20, Int(a["steps"]?.doubleValue ?? 1)))
             var done = 0
@@ -44,7 +52,7 @@ enum AgentHost {
             let result = try AgentTools.run(tool, args: args, project: &p)
             if p != before {
                 let action = tool.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
-                editor.apply("\(client.name): \(action)") { $0 = p }
+                editor.apply("\(actor): \(action)") { $0 = p }
             }
             return result
         }
@@ -127,7 +135,7 @@ enum AgentHost {
 
     // MARK: - Save
 
-    private static func save(_ editor: EditorHandle) throws -> AgentResult {
+    static func save(_ editor: EditorHandle) throws -> AgentResult {
         guard let doc = editor.window?.windowController?.document as? NSDocument else { throw ToolError("Couldn't find the document to save.") }
         let name = editor.project().name
         if let url = doc.fileURL {

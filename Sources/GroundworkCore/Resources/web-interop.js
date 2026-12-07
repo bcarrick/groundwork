@@ -11245,7 +11245,7 @@ var GroundworkInterop = (function(exports) {
 		angle,
 		penumbra
 	});
-	const point = (pos, intensity, distance) => ({
+	const point$1 = (pos, intensity, distance) => ({
 		kind: "point",
 		pos,
 		color: WARM,
@@ -11397,7 +11397,7 @@ var GroundworkInterop = (function(exports) {
 			.355
 		], FIN("#1f1f1f"), {
 			sub: "Wall Lights",
-			light: point([
+			light: point$1([
 				0,
 				.14,
 				.015
@@ -11410,7 +11410,7 @@ var GroundworkInterop = (function(exports) {
 			.26
 		], FIN("#2a2a2a"), {
 			sub: "Wall Lights",
-			light: point([
+			light: point$1([
 				0,
 				.13,
 				.03
@@ -11440,7 +11440,7 @@ var GroundworkInterop = (function(exports) {
 			2.7
 		], FIN("#1f1f1f"), {
 			sub: "Post Lights",
-			light: point([
+			light: point$1([
 				0,
 				2.38,
 				0
@@ -11453,7 +11453,7 @@ var GroundworkInterop = (function(exports) {
 			2.43
 		], FIN("#1f1f1f"), {
 			sub: "Post Lights",
-			light: point([
+			light: point$1([
 				0,
 				2.02,
 				0
@@ -11466,7 +11466,7 @@ var GroundworkInterop = (function(exports) {
 			.8
 		], FIN("#2a2a2a"), {
 			sub: "Post Lights",
-			light: point([
+			light: point$1([
 				0,
 				.7,
 				0
@@ -11496,7 +11496,7 @@ var GroundworkInterop = (function(exports) {
 			.9
 		], FIN("#1f1f1f"), {
 			sub: "Hanging",
-			light: point([
+			light: point$1([
 				0,
 				.19,
 				0
@@ -11509,7 +11509,7 @@ var GroundworkInterop = (function(exports) {
 			1.49
 		], FIN("#1f1f1f"), {
 			sub: "Hanging",
-			light: point([
+			light: point$1([
 				.135,
 				1.095,
 				0
@@ -11521,7 +11521,7 @@ var GroundworkInterop = (function(exports) {
 			3
 		], FIN("#1f1f1f"), {
 			sub: "String Lights",
-			light: point([
+			light: point$1([
 				0,
 				2.68,
 				0
@@ -11534,7 +11534,7 @@ var GroundworkInterop = (function(exports) {
 			.13
 		], FIN("#3b3027"), {
 			sub: "Deck Lights",
-			light: point([
+			light: point$1([
 				0,
 				.055,
 				0
@@ -34944,6 +34944,562 @@ var GroundworkInterop = (function(exports) {
 			...thumb ? { thumb } : {}
 		};
 	}
+	// src/ai/toolDeclarations.ts
+	const num = (description) => ({
+		type: "number",
+		description
+	});
+	const str = (description, values) => values ? {
+		type: "string",
+		description,
+		enum: values
+	} : {
+		type: "string",
+		description
+	};
+	const bool = (description) => ({
+		type: "boolean",
+		description
+	});
+	const point = {
+		type: "array",
+		items: { type: "number" },
+		description: "[x, y] in project units, or [x, y, bulge] for an arc segment"
+	};
+	const points = (description) => ({
+		type: "array",
+		items: point,
+		description
+	});
+	const shape = {
+		type: "object",
+		description: "Exactly one of rect, circle or points.",
+		properties: {
+			rect: {
+				type: "object",
+				description: "Rectangle centered on x,y (width along x/east, depth along y/north).",
+				properties: {
+					x: num("center x"),
+					y: num("center y"),
+					width: num("east-west size"),
+					depth: num("north-south size")
+				},
+				required: [
+					"x",
+					"y",
+					"width",
+					"depth"
+				]
+			},
+			circle: {
+				type: "object",
+				properties: {
+					x: num("center x"),
+					y: num("center y"),
+					radius: num("radius")
+				},
+				required: [
+					"x",
+					"y",
+					"radius"
+				]
+			},
+			points: points("Polygon or polyline points.")
+		}
+	};
+	const common = {
+		name: str("display name"),
+		kind: str("hardscape: patio|walkway|driveway|step|lawn|bed|gravel|kitchen|other. wall: wall|retaining|fence|railing|hedge"),
+		height: num("height (house: wall height; steps: total top height)"),
+		thickness: num("wall width, planter wall width, or slab thickness"),
+		elevation: num("base elevation offset (custom shapes, pergolas, kitchens, objects) or house floor height above grade"),
+		material: str("main material id from search_catalog \"materials\" (hardscape surface, deck boards, wall face, house siding)"),
+		secondary_material: str("secondary material id: hardscape coping, planter fill, house roof, wall cap, kitchen countertop, custom shape sides, pergola cover"),
+		follow_terrain: bool("hardscape/planter follows the slope (true) or sits level (false)"),
+		coping: bool("hardscape border/coping on or off"),
+		railing: bool("deck, hardscape or steps railing"),
+		roof_style: str("house roof", [
+			"hip",
+			"gable",
+			"shed",
+			"flat",
+			"none"
+		]),
+		roof_pitch: str("e.g. \"6/12\""),
+		fence_style: str("fence style", [
+			"privacy",
+			"board-on-board",
+			"picket",
+			"horizontal",
+			"split-rail",
+			"wrought-iron",
+			"chain-link",
+			"vinyl",
+			"lattice-top",
+			"glass",
+			"cable",
+			"baluster",
+			"ranch"
+		]),
+		preset: str("wall/fence preset id, e.g. cedar-privacy-6, white-picket-4, black-iron-5, stone-seat-wall, block-retaining, boxwood-hedge"),
+		closed: bool("close a wall/fence/terrain line into a loop"),
+		text: str("label text or valve zone name"),
+		steps: num("number of steps (steps type)"),
+		rotation_deg: num("rotation in degrees, counter-clockwise; 0 faces south")
+	};
+	function fn(name, description, properties, required = []) {
+		return properties ? {
+			name,
+			description,
+			parameters: {
+				type: "object",
+				properties,
+				required
+			}
+		} : {
+			name,
+			description
+		};
+	}
+	const DESIGN_TOOL_DECLARATIONS = [
+		fn("get_design", "Summary of the open design: units, site size and extents, environment, saved views, and every object with id, type, center, size, area and key properties."),
+		fn("search_catalog", "Search the plant (403 species), object (220 items) or material (270) catalogs. Returns ids to pass to other tools. Always look ids up here before using them.", {
+			catalog: str("which catalog", [
+				"plants",
+				"items",
+				"materials"
+			]),
+			query: str("words to match, e.g. \"japanese maple\", \"fire pit\", \"flagstone\""),
+			category: str("plants: shade-tree, ornamental-tree, conifer, palm, shrub, flowering-shrub, hedge, perennial, grass, groundcover, succulent. items: lounge, dining, kitchen, fire, lighting, shade, pots, decor, structures, play, utility, rocks. materials: pavers, brick, concrete, natural-stone, tile, wood-decking, composite-decking, wall-stone, block, stucco, siding, roofing, grass, mulch, gravel, countertop"),
+			zone: num("USDA hardiness zone filter for plants"),
+			limit: num("max results (default 20)")
+		}, ["catalog"]),
+		fn("add_object", "Add a design element. types: house, hardscape (patio/walkway/driveway/step/lawn/bed/gravel via kind), deck, wall (garden/seat/retaining/hedge via kind), fence, planter, custom (extruded shape: benches, bars, columns, fire pit surrounds), pergola, kitchen (outdoor kitchen island; shape is the back line as points), steps (position + direction_deg), string_lights (points), terrain_line, property_line, label (position + text), pool, spa, pond, stream (a path), irrigation_pipe, sprinkler, irrigation_valve.", {
+			type: str("object type", [
+				"house",
+				"hardscape",
+				"pool",
+				"spa",
+				"pond",
+				"stream",
+				"deck",
+				"wall",
+				"fence",
+				"planter",
+				"custom",
+				"pergola",
+				"kitchen",
+				"steps",
+				"string_lights",
+				"terrain_line",
+				"property_line",
+				"label",
+				"irrigation_pipe",
+				"sprinkler",
+				"irrigation_valve"
+			]),
+			shape,
+			position: {
+				...point,
+				description: "steps: top edge center; label, sprinkler, irrigation_valve: location"
+			},
+			direction_deg: num("steps: direction they go down (0 east, 90 north, 180 west, 270 south)"),
+			width: num("steps width"),
+			elevation_value: num("terrain_line elevation"),
+			...common
+		}, ["type"]),
+		fn("add_opening", "Add a door, window or garage door to a house wall, picked by compass side or edge index.", {
+			house_id: str("house object id"),
+			wall: str("wall side", [
+				"north",
+				"south",
+				"east",
+				"west"
+			]),
+			edge: num("edge index (edge i runs from corner i to corner i+1)"),
+			kind: str("opening kind", [
+				"window",
+				"picture",
+				"door",
+				"french",
+				"slider",
+				"garage",
+				"opening"
+			]),
+			offset: num("distance from the wall start corner to the opening center"),
+			width: num("opening width"),
+			height: num("opening height"),
+			sill: num("bottom of the opening above the floor")
+		}, ["house_id"]),
+		fn("place_plants", "Place plants by species id (from search_catalog). Give explicit positions or a straight row with a count. scale 1 = mature size; 0.4-0.6 shows newly planted size.", {
+			species: str("plant species id"),
+			positions: points("plant positions"),
+			row: {
+				type: "object",
+				properties: {
+					from: point,
+					to: point,
+					count: num("number of plants")
+				},
+				required: [
+					"from",
+					"to",
+					"count"
+				]
+			},
+			scale: num("1 = mature size"),
+			container: str("1gal, 3gal, 5gal, 15gal, 24box, 36box, bb, flat")
+		}, ["species"]),
+		fn("place_items", "Place objects (furniture, grills, fire pits, lights, pots, play equipment...). Positions are [x, y, rotation_deg]; rotation 0 faces south. Objects sit on patios, decks and counters automatically.", {
+			item: str("item id from search_catalog \"items\""),
+			positions: points("[x, y, rotation_deg] for each copy"),
+			scale: num("size multiplier")
+		}, ["item", "positions"]),
+		fn("update_object", "Change an existing object: any add_object option, a new shape, a new position (plants/objects/labels), move by [dx, dy], or rotate_deg about its center.", {
+			id: str("object id"),
+			shape,
+			position: point,
+			move: {
+				...point,
+				description: "[dx, dy]"
+			},
+			rotate_deg: num("rotate about center, degrees"),
+			...common
+		}, ["id"]),
+		fn("delete_objects", "Delete objects by id. Do not delete existing site features (house, existing trees, driveway) unless the plan calls for removing them.", { ids: {
+			type: "array",
+			items: { type: "string" },
+			description: "object ids"
+		} }, ["ids"]),
+		fn("set_terrain", "Shape the ground: elevation points [x, y, elevation, blend_radius] for mounds and dips, or a new lawn material.", {
+			elevation_points: points("[x, y, elevation, blend_radius?]"),
+			ground_material: str("lawn/ground material id")
+		}),
+		fn("set_environment", "Time of day (0-24), season, sky, surroundings, landscape lights, fire features.", {
+			time: num("hour 0-24, e.g. 13 day, 19.6 dusk, 22 night"),
+			season: str("season", [
+				"spring",
+				"summer",
+				"fall",
+				"winter"
+			]),
+			sky: str("sky", [
+				"clear",
+				"partly-cloudy",
+				"overcast"
+			]),
+			lights: str("landscape lights", [
+				"auto",
+				"on",
+				"off"
+			]),
+			fire: bool("fire features lit")
+		}),
+		fn("render_plan", "Render the 2D site plan (north up, grid and dimensions, aerial underneath) to check positions and layout. Returns an image.", {
+			dimensions: bool("show dimensions"),
+			style: str("style", ["color", "bw"])
+		}),
+		fn("render_3d", "Render a 3D image of the design to check your work. view: overview (default), north/south/east/west/southeast..., or a saved view name.", {
+			view: str("camera view"),
+			time: num("time of day for this render only")
+		}),
+		fn("get_quantities", "Quantities for the design (areas, volumes, walls, deck boards, plant schedule, lighting) plus a rough installed-cost estimate in USD.")
+	];
+	DESIGN_TOOL_DECLARATIONS.map((d) => d.name);
+	// src/ai/designPrompts.ts
+	/** Default model. Keep in sync with ai-model.txt (tests/unit/aiModel.test.ts checks it). Override per browser with localStorage['groundwork.aiModel'] (or move it to Remote Config). */
+	const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+	/** Tried in this order after the preferred model. Flash-Lite first, the small-pool full Flash last. */
+	const FALLBACK_MODELS = [
+		DEFAULT_MODEL,
+		"gemini-3.5-flash-lite",
+		"gemini-3.8-flash"
+	];
+	/**
+	* The one step that decides the layout (an option's first full build, or an edit request) runs on the stronger
+	* full Flash model; the draft and the review/budget passes stay on the default Flash-Lite. That spends one request
+	* from Flash's small daily pool per option. When that pool is used up the build falls back to the normal order.
+	* A per-browser override (localStorage['groundwork.aiModel']) wins over this for every step.
+	*/
+	const BUILD_MODEL = "gemini-3.8-flash";
+	function errText(e) {
+		return e?.message ?? String(e);
+	}
+	/** Any "too many requests" answer: daily or per-minute quota, or the model being short on capacity. */
+	function isRateLimit(e) {
+		return /\b429\b|RESOURCE_EXHAUSTED|quota|exhausted/i.test(errText(e));
+	}
+	/**
+	* The Gemini account itself can't pay (prepaid credits used up, billing off or past due). It applies to every
+	* model in the project, so there's no point retrying or falling back: stop and say so.
+	*/
+	const BILLING_RE = /prepayment credits|credits are depleted|BILLING_DISABLED|billing (?:is )?(?:not enabled|disabled|account)|insufficient (?:funds|credit|balance)|payment required|\b402\b/i;
+	function isBillingError(e) {
+		return BILLING_RE.test(errText(e));
+	}
+	/**
+	* The model ran out of time on this request (Google's "Deadline expired" 503/504, or the SDK's own 180 s timeout).
+	* That's about this request's size on this model, so retrying the same model would just wait again: move on.
+	*/
+	function isTimeout(e) {
+		return /Deadline expired|DEADLINE_EXCEEDED|\b504\b|Timeout has expired|timed out/i.test(errText(e));
+	}
+	/** Google's servers can't take the request right now (503 / UNAVAILABLE without a deadline): treat like busy. */
+	function isUnavailable(e) {
+		return /\b503\b|UNAVAILABLE|temporarily unavailable/i.test(errText(e)) && !isTimeout(e);
+	}
+	function isDailyQuota(e) {
+		return isRateLimit(e) && /per ?day|PerDay/i.test(errText(e));
+	}
+	/** Turn Firebase AI errors into something a designer can act on. */
+	function explainAiError(e, model = DEFAULT_MODEL) {
+		const msg = e?.message ?? String(e);
+		const detail = ` (${msg.slice(0, 400)})`;
+		if (/appCheck\/|App attestation failed|app check token/i.test(msg)) return "Firebase App Check rejected the request. Register this browser’s debug token (see the browser console) or set APP_CHECK_SITE_KEY in src/cloud/firebase.ts." + detail;
+		if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return "Firebase AI Logic is not set up for this project. In the Firebase console open AI Services → AI Logic and click Get started (choose the Gemini Developer API)." + detail;
+		if (/\b404\b|NOT_FOUND|is not supported/i.test(msg) && /model/i.test(msg)) return `The model "${model}" is not available. Set a different one with localStorage['groundwork.aiModel'] and reload.` + detail;
+		if (isBillingError(e)) return "Gemini stopped because the project’s AI credits are used up (billing, not a rate limit, so waiting won’t help). Add credits or change the plan in Google AI Studio (ai.studio/projects → this Firebase project → Billing), then try again." + detail;
+		if (/OVERLOADED|overloaded/.test(msg)) return "Gemini is overloaded right now (Google’s servers are busy; your quota is fine). Try again in a few minutes." + detail;
+		if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) return quotaMessage(msg) + (/per ?day|PerDay|per ?minute|PerMinute/i.test(msg) ? "" : detail);
+		return msg;
+	}
+	/** Seconds until Gemini accepts requests again, from "Please retry in 3h15m13.06s" or "retryDelay": "11713s". */
+	function retrySeconds(msg) {
+		const m = /retry in\s+((?:\d+h)?(?:\d+m(?!s))?(?:[\d.]+s)?)/i.exec(msg);
+		if (m && m[1]) {
+			const part = (re) => Number(re.exec(m[1])?.[1] ?? 0);
+			const s = part(/(\d+)h/) * 3600 + part(/(\d+)m(?!s)/) * 60 + part(/([\d.]+)s/);
+			if (s > 0) return s;
+		}
+		const d = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(msg);
+		return d ? Number(d[1]) : null;
+	}
+	function quotaMessage(msg) {
+		const daily = /per ?day|PerDay/i.test(msg);
+		const limit = /limit:\s*(\d+)/.exec(msg)?.[1];
+		const secs = retrySeconds(msg);
+		const perMinute = /per ?minute|PerMinute/i.test(msg);
+		const what = daily ? `Gemini's daily free limit${limit ? ` (${limit} requests a day)` : ""} is used up.` : perMinute ? `Gemini's per-minute limit${limit ? ` (${limit} requests a minute)` : ""} was reached.` : `Gemini's request limit${limit ? ` (${limit})` : ""} was reached.`;
+		let when = daily ? " Try again tomorrow." : " Wait a minute and try again.";
+		if (secs) {
+			const at = new Date(Date.now() + secs * 1e3);
+			const time = at.toLocaleTimeString([], {
+				hour: "numeric",
+				minute: "2-digit"
+			});
+			const sameDay = at.toDateString() === (/* @__PURE__ */ new Date()).toDateString();
+			const wait = secs >= 3600 ? `${Math.floor(secs / 3600)} h ${Math.round(secs % 3600 / 60)} min` : secs >= 90 ? `${Math.round(secs / 60)} min` : `${Math.ceil(secs)} s`;
+			when = ` Try again ${secs < 90 ? `in ${wait}` : `after ${time}${sameDay ? "" : " tomorrow"} (in ${wait})`}.`;
+		}
+		return `${what}${when}${daily ? " The Blaze plan removes the daily limit." : ""}`;
+	}
+	const DESIGN_RULES = `You are the design assistant inside Groundwork, a 3D landscape and outdoor living design app used by a landscape company to design for and sell to homeowners.
+
+Coordinates and units
+- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east, y = north. get_design reports the site's x_range and y_range and every object's center and size.
+- Points are [x, y]; an optional third number in a path is an arc bulge (0.41 ≈ quarter circle).
+- Shapes: {"rect": {"x","y","width","depth"}} centered on x,y, {"circle": {"x","y","radius"}}, or {"points": [[x,y], ...]}.
+- Hardscape height is the top surface above grade (patios 0 to 0.15 ft). Object rotation 0 faces south; rotation_deg turns counter-clockwise.
+
+The "before"
+- The open design was usually made by Property Capture from the real property: aerial photo, terrain, the house from its footprint, neighbors, and existing trees (marked estimatedExisting). Treat all of that as existing conditions.
+- Keep the house, neighbors, property lines and existing trees unless the plan explicitly removes them. Build around them; keep new work inside the lot and off the house footprint and neighbors.
+
+How to work
+1. Start from the design summary and the plan image (aerial, house, driveway, yard).
+2. Use only catalog ids you were given. Prefer plants hardy in the site's USDA zone.
+3. Add hardscape (patios, walks), then structures (pergolas, walls, kitchens, fire features), then planting beds and plants, then furniture and lighting.
+4. Check your work against the plan image and fix overlaps or misplacements with update_object or delete_objects.
+5. Finish with a short plain-language summary (what you added, where, approximate cost). Do not ask questions; make sensible professional choices.`;
+	const PLAN_SCHEMA = {
+		type: "object",
+		properties: {
+			brief: {
+				type: "string",
+				description: "2-4 sentence design brief restating the client's goals, constraints, style and budget."
+			},
+			options: {
+				type: "array",
+				items: {
+					type: "object",
+					properties: {
+						tier: {
+							type: "string",
+							enum: [
+								"good",
+								"better",
+								"best",
+								"custom"
+							]
+						},
+						name: {
+							type: "string",
+							description: "short option name, e.g. \"Patio Retreat\""
+						},
+						summary: {
+							type: "string",
+							description: "one sentence for the client"
+						},
+						scope: {
+							type: "array",
+							items: { type: "string" },
+							description: "4-10 concrete build items with sizes, materials and locations relative to the house"
+						},
+						budget: {
+							type: "number",
+							description: "target installed cost in USD"
+						}
+					},
+					required: [
+						"tier",
+						"name",
+						"summary",
+						"scope",
+						"budget"
+					]
+				}
+			}
+		},
+		required: ["brief", "options"]
+	};
+	/** Installed unit prices the estimate uses (the project's own prices override the defaults). */
+	function priceList(own = {}) {
+		return [
+			"PRICE LIST (installed USD, used for the estimate):",
+			Object.values(DEFAULT_PRICES).filter((d) => d.key !== "object:allowance").map((d) => `${d.label}: $${own[d.key] ?? d.price}/${d.unit}`).join("; "),
+			"Patios/walks price by surface material (pavers, concrete, natural stone); beds count as mulch area; plants price by container (1-3 gal small, 5-7 gal medium, 15 gal large, box/B&B tree); lights per fixture; furniture and decor are not in the estimate."
+		].join("\n");
+	}
+	const usd = (n) => `$${Math.round(n).toLocaleString()}`;
+	/** Compact catalog so Gemini never spends a request searching for ids. Plants are filtered to the site's zone. */
+	function catalogDigest$1(catalogs, zone) {
+		const plants = catalogs.plants.filter((p) => !zone || zone >= p.zones[0] && zone <= p.zones[1]);
+		const group = (list, cat, line) => {
+			const m = /* @__PURE__ */ new Map();
+			for (const t of list) m.set(cat(t), [...m.get(cat(t)) ?? [], line(t)]);
+			return [...m].map(([c, l]) => `[${c}] ${l.join("; ")}`).join("\n");
+		};
+		return [
+			`PLANTS${zone ? ` (hardy in zone ${zone})` : ""} — id=common name:`,
+			group(plants, (p) => p.category, (p) => `${p.id}=${p.common}`),
+			"MATERIALS — id=name:",
+			group(catalogs.materials, (m) => m.category, (m) => `${m.id}=${m.name}`),
+			"ITEMS — id=name:",
+			group(catalogs.items, (i) => i.category, (i) => `${i.id}=${i.name}`)
+		].join("\n");
+	}
+	/** Tools Gemini may put in a batch. Read-only tools are run by the app and their results sent along. */
+	const EDIT_TOOLS = [
+		"add_object",
+		"add_opening",
+		"place_plants",
+		"place_items",
+		"update_object",
+		"delete_objects",
+		"set_terrain",
+		"set_environment"
+	];
+	const BATCH_SCHEMA = {
+		type: "object",
+		properties: {
+			actions: {
+				type: "array",
+				description: "Edits to run in order.",
+				items: {
+					type: "object",
+					properties: {
+						tool: {
+							type: "string",
+							enum: EDIT_TOOLS
+						},
+						args_json: {
+							type: "string",
+							description: "The tool arguments as a JSON object string, following the tool reference."
+						}
+					},
+					required: ["tool", "args_json"]
+				}
+			},
+			done: {
+				type: "boolean",
+				description: "true when the design is complete and needs no more edits"
+			},
+			summary: {
+				type: "string",
+				description: "plain-language summary for the designer: what was added, where, approximate cost"
+			}
+		},
+		required: [
+			"actions",
+			"done",
+			"summary"
+		]
+	};
+	/** Tool reference for the prompt, generated from the same declarations the MCP-equivalent tools use. */
+	function toolReference() {
+		return DESIGN_TOOL_DECLARATIONS.filter((d) => EDIT_TOOLS.includes(d.name)).map((d) => `${d.name}: ${d.description}\n  args: ${JSON.stringify(d.parameters?.properties ?? {})}`).join("\n");
+	}
+	/** The planning request's text; the plan image follows it. */
+	function planPromptText(input, prices, designText) {
+		return [
+			"Write proposal options for this property. Do not edit anything yet; another step will build each option.",
+			`Options wanted (one each, in this order): ${input.tiers.join(", ")}. Good is the essential scope, Better adds comfort and features, Best is the full vision. Custom follows the client's request exactly.`,
+			input.budget ? `Client budget: ${input.budget}. Keep "better" near the budget, "good" below it, "best" may go above.` : "",
+			input.zone ? `USDA zone: ${input.zone}.` : "",
+			`${prices}\nSize each option's scope so it fits its budget at these prices.`,
+			`Customer input (from the site visit / client conversation):\n"""${input.customerInput.trim() || "(none given: propose a balanced backyard upgrade)"}"""`,
+			`Current design (the "before"):\n${designText}`
+		].filter(Boolean).join("\n\n");
+	}
+	/** The budget note in the first build request. `baseline` is what the "before" already estimates. */
+	function budgetNote(budget, baseline) {
+		return budget ? `BUDGET: the new work must come to about ${usd(budget)} installed (no more than ${usd(budget * 1.1)}). The existing design already estimates ${usd(baseline)}; that does not count. Add up your edits with the price list before replying: sizes of patios, beds and structures, plant counts and containers, and light counts are what drive the cost.` : "";
+	}
+	/** The first build request's text; the plan image follows it. */
+	function buildPromptText(p) {
+		return [
+			"Return the complete list of edits for this task in one reply, in build order (hardscape, structures, beds, plants, furniture, lighting). Use only ids from the catalog below. Prefer few, larger actions (one place_plants with many positions, not one per plant). New objects get ids you cannot know yet, so do not reference them; you will get a review step with the new ids. Set done=true only if nothing else is needed.",
+			`TASK:\n${p.instructions}`,
+			`CURRENT DESIGN:\n${p.designText}`,
+			`TOOL REFERENCE (args_json must match these):\n${toolReference()}`,
+			p.catalog,
+			p.prices,
+			p.budgetNote,
+			"The site plan image with the aerial photo follows."
+		].join("\n\n");
+	}
+	/** Whether a build is more than 10% over its budget (budget 0 = no budget). */
+	const isOverBudget = (newWork, budget) => budget > 0 && newWork > budget * 1.1;
+	/** The budget part of a review request. */
+	function budgetCheck(newWork, budget, lines) {
+		const biggest = [...lines].sort((a, b) => b.total - a.total).slice(0, 8).map((l) => `- ${l.label}: ${l.qty} ${l.unit} x $${l.unitPrice} = ${usd(l.total)}`).join("\n");
+		return isOverBudget(newWork, budget) ? `OVER BUDGET: the new work estimates ${usd(newWork)} against a target of ${usd(budget)}, ${usd(newWork - budget)} over. Bring it to ${usd(budget)} or less: shrink or delete objects starting with the biggest lines below (smaller patio or beds, cheaper surface material, fewer or smaller-container plants, fewer lights). Do not add anything new. Keep the client's must-haves.\nBiggest cost lines:\n${biggest}` : budget ? `Budget check: new work estimates ${usd(newWork)} against ${usd(budget)}. Stay at or under it.` : "";
+	}
+	/** A review request's text, after running a batch; the plan image follows it. */
+	function reviewPromptText(p) {
+		return [
+			`Ran ${p.ran} edits.${p.errors.length ? ` These failed:\n${p.errors.join("\n")}` : " All succeeded."}`,
+			`DESIGN NOW (with the new ids):\n${p.designText}`,
+			`QUANTITIES AND COST:\n${p.quantitiesText}`,
+			p.budgetCheck,
+			"Check the plan image below for overlaps, misplacements, things off the lot or on the house, and the budget. Return only the corrective edits (update_object / delete_objects / additions), or done=true with an empty list and the final summary."
+		].join("\n\n");
+	}
+	/** The instruction for edit mode: a plain request applied to the open design. */
+	const editInstructions = (request) => `Make these changes to the open design, keeping everything else as it is:\n"""${request.trim()}"""`;
+	/** How many review passes a build gets (plus 2 budget-only passes when it has a budget). */
+	const REVIEW_PASSES = 2;
+	/** Instructions for building one proposal option on a copy of the "before". */
+	function optionInstructions(plan, opt, customerInput) {
+		return [
+			`Build this proposal option on the open design (a copy of the client's "before").`,
+			`Design brief: ${plan.brief}`,
+			`Customer input:\n"""${customerInput.trim()}"""`,
+			`Option: ${opt.name} (${opt.tier}). ${opt.summary}`,
+			`Target installed cost: about $${Math.round(opt.budget).toLocaleString()}.`,
+			`Scope:\n${opt.scope.map((s) => `- ${s}`).join("\n")}`
+		].join("\n\n");
+	}
 	// scripts/native-interop-entry.ts
 	/** A shared file in this app's shape, as this app opens one: converted, then migrated (missing fields get their
 	* defaults, as for Groundwork Field's slimmer designs). Unlike opening a file here, the project keeps its id. */
@@ -34954,9 +35510,41 @@ var GroundworkInterop = (function(exports) {
 	function estimateLines(project) {
 		return computeEstimate(project, new SiteModel(project));
 	}
+	function catalogDigest(zone) {
+		return catalogDigest$1({
+			plants: PLANTS,
+			materials: MATERIALS,
+			items: ITEMS
+		}, zone);
+	}
+	exports.BATCH_SCHEMA = BATCH_SCHEMA;
+	exports.BUILD_MODEL = BUILD_MODEL;
+	exports.DEFAULT_MODEL = DEFAULT_MODEL;
+	exports.DESIGN_RULES = DESIGN_RULES;
+	exports.EDIT_TOOLS = EDIT_TOOLS;
+	exports.FALLBACK_MODELS = FALLBACK_MODELS;
+	exports.PLAN_SCHEMA = PLAN_SCHEMA;
+	exports.REVIEW_PASSES = REVIEW_PASSES;
+	exports.budgetCheck = budgetCheck;
+	exports.budgetNote = budgetNote;
+	exports.buildPromptText = buildPromptText;
+	exports.catalogDigest = catalogDigest;
+	exports.editInstructions = editInstructions;
 	exports.estimateLines = estimateLines;
+	exports.explainAiError = explainAiError;
 	exports.fromSharedFile = fromSharedFile;
+	exports.isBillingError = isBillingError;
+	exports.isDailyQuota = isDailyQuota;
+	exports.isOverBudget = isOverBudget;
+	exports.isRateLimit = isRateLimit;
+	exports.isTimeout = isTimeout;
+	exports.isUnavailable = isUnavailable;
 	exports.metaFromProject = metaFromProject;
+	exports.optionInstructions = optionInstructions;
+	exports.planPromptText = planPromptText;
+	exports.priceList = priceList;
+	exports.retrySeconds = retrySeconds;
+	exports.reviewPromptText = reviewPromptText;
 	exports.toSharedFile = toSharedFile;
 	return exports;
 })({});

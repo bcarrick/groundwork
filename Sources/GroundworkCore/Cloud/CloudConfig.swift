@@ -21,4 +21,9 @@ public enum CloudConfig {
     public static let desktopClientSecret = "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"
 
     public static var isSignInConfigured: Bool { !desktopClientID.isEmpty && !desktopClientSecret.isEmpty }
+
+    // The separate free-tier Firebase project the in-app AI designer runs on (Gemini through Firebase AI Logic),
+    // the same as aiFirebaseConfig in the web app's src/cloud/firebase.ts. Public by design, like the config above.
+    public static let aiProjectID = "armstrong-property-care-ai"
+    public static let aiAPIKey = "AIzaSyDND2Lo-lBSqW9v-pL8FvYbz3Vmx6gRs5E"
 }

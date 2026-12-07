@@ -12,6 +12,7 @@ struct EditorView: View {
     @State private var showInspector = true
     @State private var showDesign = false
     @State private var handle = EditorHandle()
+    @State private var showAIDesign = false
     @State private var showChatGPT = false
     @State private var showData = false
     @State private var showProposal = false
@@ -81,6 +82,10 @@ struct EditorView: View {
                 PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR, showProposal: $showProposal)
             }
             ToolbarItem {
+                Button { showAIDesign = true } label: { Label("Design with AI", systemImage: "sparkles") }
+                    .help("Design with AI: draft Good / Better / Best proposal options from the client’s wishes, or describe a change")
+            }
+            ToolbarItem {
                 Button { showProposal = true } label: { Label("Proposal", systemImage: "doc.text.image") }
                     .help("Generate a Branded Client Proposal PDF (⇧⌘B)")
             }
@@ -102,6 +107,7 @@ struct EditorView: View {
         .accentColor(GroundworkStyle.accent)
         .navigationTitle(project.name)
         .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
+        .sheet(isPresented: $showAIDesign) { AIDesignSheet(editor: handle) }
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showProposal) { ProposalSheet(project: project, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }

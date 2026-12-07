@@ -453,10 +453,16 @@ final class CRMStore {
         client: ClientRecord?,
         optionLabel: String?,
         stage: ProjectStage = .designing,
-        basedOn sourceURL: URL? = nil
+        basedOn sourceURL: URL? = nil,
+        copying source: Project? = nil
     ) -> URL? {
         var proj: Project
-        if let sourceURL, let data = try? Data(contentsOf: sourceURL), let loaded = try? Project.decode(data) {
+        if let source {
+            // An open design, as it is in its window (the AI designer builds options on copies of the "before").
+            proj = source
+            proj.id = uid("prj")
+            proj.created = Date().timeIntervalSince1970 * 1000
+        } else if let sourceURL, let data = try? Data(contentsOf: sourceURL), let loaded = try? Project.decode(data) {
             proj = loaded
             proj.id = uid("prj")
             proj.created = Date().timeIntervalSince1970 * 1000
@@ -486,7 +492,7 @@ final class CRMStore {
         } else {
             crm.proposal?.quoteNumber = allocateQuoteNumber()
         }
-        crm.addActivity(sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
+        crm.addActivity(source != nil ? "Created design option from \(source!.name)" : sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
         proj.crm = crm
 
         // Signed in, new projects belong to the account (synced with the web app and Groundwork Windows).
