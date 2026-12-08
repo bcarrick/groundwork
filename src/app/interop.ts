@@ -18,6 +18,7 @@
 //   importedModels/Materials   [EmbeddedAsset]      <-> {id: {...}} dictionaries
 //   customEstimateItems        qty / unitPrice      <-> quantity / price (both written)
 //   hardscape pool/spa/pond/stream: kind = water kind <-> kind "other" + water {kind, depth, color, light, fountain}
+//   crm                        pipeline status, follow-ups, activities and revisions
 //   house.facadeDetail         boolean (old Windows files had an object)
 
 import type { Project } from '../model/types';
@@ -27,6 +28,13 @@ type Json = Record<string, any>;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const WATER_KINDS = new Set(['pool', 'spa', 'pond', 'stream']);
 const WATER_COLORS: Record<string, string> = { pool: '#2a9fd6', spa: '#2a9fd6', pond: '#2c6b68', stream: '#2c6b68' };
+const CRM_STAGE_TO_MAC: Record<string, string> = {
+  lead: 'lead', 'site-visit': 'siteVisit', designing: 'designing', 'proposal-sent': 'proposalSent',
+  approved: 'approved', 'in-construction': 'inConstruction', completed: 'completed', archived: 'completed',
+};
+const CRM_STAGE_FROM_MAC = Object.fromEntries(Object.entries(CRM_STAGE_TO_MAC)
+  .filter(([stage]) => stage !== 'archived').map(([stage, mac]) => [mac, stage]));
+
 
 /** "data:image/png;base64,AAA" -> "AAA" (Swift Data fields are plain base64). */
 export function stripDataUrl(s: unknown): string {
@@ -128,6 +136,28 @@ export function toSharedFile(project: Project): Json {
     p.customEstimateItems = p.customEstimateItems.map((it: Json) => ({ ...it, quantity: it.quantity ?? it.qty ?? 1, price: it.price ?? it.unitPrice ?? 0 }));
   }
 
+  if (p.crm && typeof p.crm === 'object') {
+    const crm: Json = p.crm;
+    crm.stage = CRM_STAGE_TO_MAC[crm.status] ?? crm.stage ?? 'designing';
+    crm.clientID = crm.clientId ?? crm.clientID;
+    crm.nextFollowUpDate = crm.followUpDate ?? crm.nextFollowUpDate;
+    crm.nextFollowUpNote = crm.followUpNote ?? crm.nextFollowUpNote;
+    crm.activities = (crm.activities ?? []).map((entry: Json) => ({
+      ...entry, timestamp: entry.date ?? entry.timestamp,
+      kind: entry.kind === 'status' ? 'stage' : entry.kind === 'revision' ? 'note' : entry.kind,
+      windowsKind: entry.kind,
+    }));
+    crm.revisions = (crm.revisions ?? []).map((item: Json) => ({
+      ...item, title: item.text ?? item.title, created: item.createdAt ?? item.created,
+    }));
+    for (const item of crm.fieldChecklist ?? []) {
+      const id = `field-proposal-${item.visitId}-${item.id}`;
+      if (!crm.revisions.some((revision: Json) => revision.id === id)) {
+        crm.revisions.push({ id, title: `${item.zone} · ${item.text}`, done: item.done, created: p.created });
+      }
+    }
+  }
+
   // objects
   p.objects = (p.objects ?? []).map((o: Json) => {
     if (o.type === 'house' && o.facadeDetail !== undefined && typeof o.facadeDetail !== 'boolean') {
@@ -216,6 +246,21 @@ export function fromSharedFile(raw: Json): Project {
 
   if (Array.isArray(p.customEstimateItems)) {
     p.customEstimateItems = p.customEstimateItems.map((it: Json) => ({ category: 'custom', ...it, qty: it.qty ?? it.quantity ?? 1, unitPrice: it.unitPrice ?? it.price ?? 0 }));
+  }
+
+  if (p.crm && typeof p.crm === 'object') {
+    const crm: Json = p.crm;
+    crm.status = crm.status ?? CRM_STAGE_FROM_MAC[crm.stage] ?? 'designing';
+    crm.clientId = crm.clientId ?? crm.clientID;
+    crm.followUpDate = crm.followUpDate ?? crm.nextFollowUpDate;
+    crm.followUpNote = crm.followUpNote ?? crm.nextFollowUpNote;
+    crm.activities = (crm.activities ?? []).map((entry: Json) => ({
+      ...entry, date: entry.date ?? entry.timestamp,
+      kind: entry.windowsKind ?? (entry.kind === 'stage' ? 'status' : entry.kind),
+    }));
+    crm.revisions = (crm.revisions ?? []).filter((item: Json) => {
+      return !crm.fieldChecklist?.length || typeof item.id !== 'string' || !item.id.startsWith('field-proposal-');
+    }).map((item: Json) => ({ ...item, text: item.text ?? item.title, createdAt: item.createdAt ?? item.created }));
   }
 
   if (Array.isArray(p.objects)) {

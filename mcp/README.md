@@ -118,6 +118,8 @@ Claude works best when you give it real measurements. It can estimate layout and
 
 Coordinates use the project's units (feet or meters), with the origin at the site center, x pointing east and y pointing north. Lengths can also be strings like `12'6"` or `3.5m`.
 
+This connector's tool list is the reference for Groundwork's other assistants. `node mcp/list-tools.mjs` prints it as JSON. The in-app Gemini assistant (`src/ai/toolDeclarations.ts`) is checked against it by `tests/unit/assistantTools.test.ts`, Groundwork Windows generates its connector's list from it (`npm run mcp:schemas` there), and Groundwork Native compares its own with `node scripts/check-tool-schemas.mjs` there.
+
 ## Settings
 
 - `GROUNDWORK_PORT`: WebSocket port (default `7520`). If you change it, set the same port in the app with `localStorage['groundwork.claudeBridge.v1'] = '{"enabled":true,"port":7600}'` and reload.

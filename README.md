@@ -108,7 +108,7 @@ The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatG
 - `src/three`: 3D viewport, scene sync, builders per object type, environment, effects
 - `src/plan`: 2D plan renderer and interactive canvas
 - `src/app`: store (undo/redo), tools, snapping, commands, persistence, templates
-- `src/materials`, `src/plants`, `src/items`: procedural libraries
+- `src/materials`, `src/plants`, `src/items`: procedural libraries. Groundwork Native (Mac) loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (with `../groundwork-native` next to this repo, or pass its path; `-- --check` only compares)
 - `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
 - `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
 - `src/agent`: assistant tools, the connector bridge and the Assistants menu

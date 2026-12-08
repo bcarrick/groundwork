@@ -4,6 +4,7 @@
 // Firestore: users/{uid}/fieldVisits/{visitId}
 //   { schemaVersion: 1, title, revision, projectId ('' if unlinked), updatedAt (timestamp), bytes, packageId }
 // Storage:   users/{uid}/fieldVisits/{visitId}/{packageId}   a ZIP with the visit's .gwnative design inside.
+// The package and this record are specified in the Groundwork Field repo: docs/field-visit-package.md.
 
 export const FIELD_VISIT_SCHEMA = 1;
 
