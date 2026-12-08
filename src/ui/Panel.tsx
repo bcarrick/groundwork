@@ -25,6 +25,7 @@ import {
   Droplets,
   AlertTriangle,
   CheckCircle2,
+  BookOpen,
 } from 'lucide-react';
 import { store, useStore, addObjects, select, setStage } from '../app/store';
 import { startDrawing } from '../app/tools';
@@ -351,6 +352,10 @@ function SiteTab() {
         >
           <ImageIcon size={16} />
           <span>Plot plan</span>
+        </button>
+        <button className="tile" title="Design Library: presets, CAD symbols and library packs" onClick={() => store.set({ dialog: { kind: 'design-library' } })}>
+          <BookOpen size={16} />
+          <span>Library</span>
         </button>
         <button className="tile" title="Import a CAD drawing (.dxf)" onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
           <FileCode size={16} />

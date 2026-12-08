@@ -1,5 +1,6 @@
 // Modal dialogs.
 import React, { useEffect, useState } from 'react';
+import { DesignLibraryDialog } from './DesignLibraryDialog';
 import { X } from 'lucide-react';
 import { store, useStore, addObjects } from '../app/store';
 import { startNewProject, saveNow, type UnsavedActionKind } from '../app/commands';
@@ -58,6 +59,8 @@ export function Dialogs() {
       return <BackgroundScale onClose={close} data={d.data} />;
     case 'dxf-import':
       return <DxfImport onClose={close} />;
+    case 'design-library':
+      return <DesignLibraryDialog onClose={close} />;
     case 'property-capture':
       return null; // opened by PropertyCaptureHost (src/gis/PropertyCaptureDialog.tsx)
     case 'chatgpt':

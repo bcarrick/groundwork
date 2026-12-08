@@ -532,6 +532,10 @@ export interface MarkupObj extends BaseObject {
   points: PathPoint[];
   text?: string;
   symbol?: string;
+  /** A design library symbol (built in or from a pack), drawn from its paths. */
+  symbolID?: string;
+  /** Library symbol width in plan units (default 0.9). */
+  size?: number;
   color?: string;
   width?: number;
   dash?: 'solid' | 'dash' | 'dot' | 'dashdot';
@@ -889,6 +893,8 @@ export interface Project {
   photoDesign?: PhotoDesign;
   /** embedded imported 3D models (base64 USDZ/GLB) */
   importedModels?: EmbeddedAsset[];
+  /** Design library packs added to this project, by title (Groundwork Native stores the same). */
+  designLibraries?: Record<string, import('./library').DesignLibraryRecord>;
   /** embedded imported PBR material textures (base64) */
   importedMaterials?: EmbeddedAsset[];
   /** optional default camera to open on load (e.g. Property Approach) */
