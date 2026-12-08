@@ -168,12 +168,21 @@ enum AgentHost {
         CGSize(width: min(maxW, max(320, (a["width"]?.doubleValue ?? w).rounded())), height: min(maxH, max(240, (a["height"]?.doubleValue ?? h).rounded())))
     }
 
-    private static func renderPlan(_ p: Project, _ a: [String: JSONValue]) throws -> AgentResult {
+    /// Options as in the web app: dimensions (edge lengths, on unless false) and style ("bw" draws the plan as CAD
+    /// linework, "color" in full color; left out, the project's own plan style).
+    static func renderPlan(_ project: Project, _ a: [String: JSONValue]) throws -> AgentResult {
+        var p = project
+        switch a["style"]?.stringValue {
+        case "bw": p.planAppearance = .drafting
+        case "color": p.planAppearance = .color
+        default: break
+        }
         let sz = size(a, 1400, 1000, maxW: 2000, maxH: 2000)
         let s = p.site
         var box = Rect2(minX: s.x, minY: s.y, maxX: s.x + s.width, maxY: s.y + s.depth)
         for o in p.objects where !o.isHidden && o.type != "markup" { if let b = o.bounds { box = box.union(b) } }
-        guard let img = Renderers.plan(p, size: sz, fit: box, ruler: true) , let data = Renderers.jpeg(img, quality: 0.88) else {
+        let dimensions = a["dimensions"]?.boolValue ?? true
+        guard let img = Renderers.plan(p, size: sz, fit: box, ruler: true, dimensions: dimensions), let data = Renderers.jpeg(img, quality: 0.88) else {
             throw ToolError("The plan couldn't be rendered.")
         }
         let u = p.units == .metric ? "m" : "ft"

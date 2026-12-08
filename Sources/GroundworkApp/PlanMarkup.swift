@@ -250,7 +250,8 @@ extension PlanCanvas {
                     let dx = b.x - a.x, dy = b.y - a.y, l = max(1e-9, hypot(dx, dy))
                     let out = Vec2(m.x + dy / l * Double(fs * 1.1 / scale), m.y - dx / l * Double(fs * 1.1 / scale))
                     let pa = toView(a.vec), pb = toView(b.vec)
-                    label(LengthFormat.format(len, units: project.units), at: toView(out), size: fs, color: NSColor(white: 0.15, alpha: 1), angle: atan2(pb.y - pa.y, pb.x - pa.x), ctx: ctx)
+                    label(LengthFormat.format(len, units: project.units), at: toView(out), size: fs, color: NSColor(white: 0.15, alpha: 1), angle: atan2(pb.y - pa.y, pb.x - pa.x),
+                          box: !printMode, ctx: ctx) // on white paper the text alone reads; over lawn or an aerial it needs a backing
                 }
             default: continue
             }

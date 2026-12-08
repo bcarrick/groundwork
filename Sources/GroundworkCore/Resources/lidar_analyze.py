@@ -9,8 +9,12 @@ y north, z up from the ground at the house):
   lidar/terrain_1m.obj     bare-earth surface on a 1 m grid
   lidar/summary.json       ground level, building heights and roof planes, trees, survey info
 
-Input: one JSON object on stdin (lat, lon, radius, footprint [[x, y], ...], out, cache).
+Input: one JSON object on stdin (lat, lon, radius, footprint [[x, y], ...], buildings, lot, out, cache, and
+user_agent, the app's own User-Agent for the USGS requests).
 Progress: JSON lines {"progress": "..."} on stdout; the last line is {"result": {...}} or {"error": "..."}.
+
+Groundwork Native (Mac) and Groundwork Windows run this same file. Edit the copy in groundwork-native
+(Sources/GroundworkCore/Resources/lidar_analyze.py); Groundwork Windows copies it with `npm run lidar:sync`.
 """
 import json
 import math
@@ -22,7 +26,12 @@ import urllib.request
 
 import numpy as np
 
-UA = "GroundworkNative/0.1 (landscape design app)"
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
+UA = "Groundwork (landscape design app)"  # replaced by the app's user_agent
 TNM = "https://tnmaccess.nationalmap.gov/api/v1/products"
 
 
@@ -65,10 +74,14 @@ def survey_name(i):
     return t.split(" ")[4] if t.startswith("USGS Lidar Point Cloud") and len(t.split(" ")) > 4 else t
 
 
+def url_basename(u):
+    return urllib.parse.urlparse(u).path.rsplit("/", 1)[-1]
+
+
 def survey_year(tiles):
-    """The year the lidar was flown, from the tile names (…_2018_D19_…, …_2023.laz), else the publication year."""
+    """The year the lidar was flown, from the tile names (..._2018_D19_..., ..._2023.laz), else the publication year."""
     import re
-    years = [int(y) for t in tiles for y in re.findall(r"(?<!\d)(20[0-3]\d|19\d\d)(?!\d)", os.path.basename(t["downloadURL"]))]
+    years = [int(y) for t in tiles for y in re.findall(r"(?<!\d)(20[0-3]\d|19\d\d)(?!\d)", url_basename(t["downloadURL"]))]
     return max(years) if years else max(year(t) for t in tiles)
 
 
@@ -91,7 +104,7 @@ def find_surveys(lat, lon, r):
 def download(item, cache, label):
     os.makedirs(cache, exist_ok=True)
     url = item["downloadURL"]
-    path = os.path.join(cache, os.path.basename(urllib.parse.urlparse(url).path))
+    path = os.path.join(cache, url_basename(url))
     size = item.get("sizeInBytes") or 0
     if os.path.exists(path) and (not size or os.path.getsize(path) >= size):
         return path
@@ -185,8 +198,10 @@ def read_ept(name, lat, lon, R):
             if sel.any():
                 lx, ly = (px[sel] - X0) * k, (py[sel] - Y0) * k
                 keep = lx * lx + ly * ly < R * R
-                xs.append(lx[keep]); ys.append(ly[keep])
-                zs.append(np.asarray(las.z)[sel][keep]); cs.append(np.asarray(las.classification)[sel][keep])
+                xs.append(lx[keep])
+                ys.append(ly[keep])
+                zs.append(np.asarray(las.z)[sel][keep])
+                cs.append(np.asarray(las.classification)[sel][keep])
         for dx in (0, 1):
             for dy in (0, 1):
                 for dz in (0, 1):
@@ -267,7 +282,7 @@ def write_ply(path, x, y, z, cls):
         f.write(("ply\nformat binary_little_endian 1.0\n"
                  f"comment Groundwork lidar, meters, x east y north z up\nelement vertex {n}\n"
                  "property float x\nproperty float y\nproperty float z\n"
-                 "property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar classification\nend_header\n").encode())
+                 "property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar classification\nend_header\n").encode("utf-8"))
         rec = np.zeros(n, dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("r", "u1"), ("g", "u1"), ("b", "u1"), ("c", "u1")])
         rec["x"], rec["y"], rec["z"] = x, y, z
         rec["r"], rec["g"], rec["b"] = cols[:, 0], cols[:, 1], cols[:, 2]
@@ -277,7 +292,7 @@ def write_ply(path, x, y, z, cls):
 
 def write_obj(path, dtm, x0, y0, cell):
     ny, nx = dtm.shape
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("# Groundwork lidar bare earth, 1 m grid, meters, x east y north z up\n")
         for j in range(ny):
             for i in range(nx):
@@ -321,7 +336,7 @@ def roof_planes(bx, by, bz):
 
 
 def find_shrubs(x, y, hag, cls, veg_mask, x0, y0, n, cell):
-    """Shrubs and hedges: connected patches of low vegetation (0.5–3 m tall) at least 1 m² in area,
+    """Shrubs and hedges: connected patches of low vegetation (0.5-3 m tall) at least 1 m2 in area,
     within 40 m of the house. Lidar can't tell a shrub from a fence or parked car, so treat these as
     places to look in the photos."""
     low = veg_mask & (hag > 0.5) & (hag < 3.0) | (((cls >= 3) & (cls <= 4)) & (hag > 0.5) & (hag < 3.0))
@@ -346,7 +361,8 @@ def find_shrubs(x, y, hag, cls, veg_mask, x0, y0, n, cell):
                         stack.append((jj, ii))
             if len(cells) < 2 or len(cells) > 400:
                 continue
-            js = np.array([c[0] for c in cells]); is_ = np.array([c[1] for c in cells])
+            js = np.array([c[0] for c in cells])
+            is_ = np.array([c[1] for c in cells])
             cx, cy = x0 + (is_.mean() + 0.5) * cell, y0 + (js.mean() + 0.5) * cell
             if math.hypot(cx, cy) > 40:
                 continue
@@ -393,7 +409,10 @@ def find_trees(chm, x0, y0, cell, exclude):
 
 
 def main():
-    args = json.load(sys.stdin)
+    global UA
+    raw_in = sys.stdin.buffer.read().decode("utf-8")
+    args = json.loads(raw_in)
+    UA = str(args.get("user_agent") or UA)
     lat, lon, R = args["lat"], args["lon"], float(args.get("radius", 60))
     out = os.path.join(args["out"], "lidar")
     os.makedirs(out, exist_ok=True)
@@ -413,7 +432,7 @@ def main():
     paths = []
     notes = []
     # The Entwine copy on AWS sends only the pieces around the house, in seconds. The tile server
-    # (rockyweb) sends whole tiles of 20–180 MB and rate-limits, so a survey that is only there is
+    # (rockyweb) sends whole tiles of 20-180 MB and rate-limits, so a survey that is only there is
     # used only when no survey here is on the cloud copy.
     ept, survey = None, ""
     skipped = []
@@ -545,7 +564,8 @@ def main():
     # Grow outlines so eaves, porches and gutters don't read as canopy: more for the house itself,
     # whose recorded outline often leaves out the entry and porch roofs.
     for poly, grow in ([(fp, 2.5)] if len(fp) >= 3 else []) + [(o, 1.5) for o in others]:
-        cx = sum(p[0] for p in poly) / len(poly); cy = sum(p[1] for p in poly) / len(poly)
+        cx = sum(p[0] for p in poly) / len(poly)
+        cy = sum(p[1] for p in poly) / len(poly)
         grown = [(px + (px - cx) / (math.hypot(px - cx, py - cy) or 1) * grow, py + (py - cy) / (math.hypot(px - cx, py - cy) or 1) * grow) for px, py in poly]
         veg &= ~points_in_polygon(x, y, grown)
     chm = grid_stat(x[veg], y[veg], hag[veg], x0, y0, cell, n, n, "max")
@@ -584,7 +604,7 @@ def main():
               "classes": classes, "groundZ": round(z0, 2), "terrainRangeM": round(float(np.nanmax(dtm) - np.nanmin(dtm)), 2),
               "building": building, "trees": trees, "shrubs": shrubs, "canopyOnLotPercent": canopy_on_lot, "files": ["lidar/points.ply", "lidar/terrain_1m.obj", "lidar/summary.json"],
               "notes": notes}
-    with open(os.path.join(out, "summary.json"), "w") as f:
+    with open(os.path.join(out, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({"result": result}), flush=True)
 

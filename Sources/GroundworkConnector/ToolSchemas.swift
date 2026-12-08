@@ -1,4 +1,7 @@
-// Generated from the web connector (mcp/server.mjs) with native-specific descriptions. Do not edit by hand.
+// The tools the Mac connector offers, run by GroundworkCore/Agent/AgentTools.swift and GroundworkApp/AgentHost.swift.
+// Where the Mac works like the web app, this matches the web connector (groundwork/mcp/server.mjs) exactly;
+// scripts/check-tool-schemas.mjs compares the two and lists the intended differences, and
+// AgentToolSchemaTests checks that the Mac code reads every option offered here.
 
 let toolSchemasJSON = #"""
 {
@@ -170,9 +173,6 @@ let toolSchemasJSON = #"""
        "spa",
        "pond",
        "stream",
-       "irrigation_pipe",
-       "sprinkler",
-       "irrigation_valve",
        "deck",
        "wall",
        "fence",
@@ -184,7 +184,10 @@ let toolSchemasJSON = #"""
        "string_lights",
        "terrain_line",
        "property_line",
-       "label"
+       "label",
+       "irrigation_pipe",
+       "sprinkler",
+       "irrigation_valve"
       ]
      },
      "water_depth": {"type": ["number", "string"], "description": "Water depth for a pool, spa, pond or stream, in project units or with units."},
@@ -285,7 +288,7 @@ let toolSchemasJSON = #"""
       "description": "exactly one of rect, circle, points"
      },
      "position": {
-      "description": "steps: top edge center; label: location",
+      "description": "steps: top edge center; label, sprinkler, irrigation_valve: location",
       "minItems": 2,
       "maxItems": 4,
       "type": "array",
@@ -435,7 +438,7 @@ let toolSchemasJSON = #"""
    "inputSchema": {
     "type": "object",
     "properties": {
-     "recess": {"type": ["number", "string"], "description": "Setback behind a straight wall face, in project units or with units."},
+     "recess": {"type": ["number", "string"], "description": "how far the opening is set back into the wall (deep-set windows and doors)"},
      "house_id": {
       "type": "string"
      },
@@ -1084,7 +1087,7 @@ let toolSchemasJSON = #"""
   },
   {
    "name": "get_quantities",
-   "description": "Quantities for the design: hardscape areas by surface, deck areas, wall and fence lengths and faces, planters, plant schedule with containers, and object counts.",
+   "description": "Quantities for the design (areas, volumes, wall faces and blocks, deck boards, fence posts, plant schedule, lighting count, cut/fill) plus a rough installed-cost estimate.",
    "inputSchema": {
     "type": "object",
     "properties": {}

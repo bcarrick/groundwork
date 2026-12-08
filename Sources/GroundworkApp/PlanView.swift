@@ -244,8 +244,9 @@ final class PlanCanvas: NSView {
         }
         drawDrainageOverlay(ctx)
         drawSetbacksOverlay(ctx)
+        // Construction pages and PDFs (print mode) and the assistants' plan renders turn dimensions on.
+        if showDims { drawDimensions(ctx) }
         if printMode {
-            if showDims { drawDimensions(ctx) }
             if showLabels { drawObjectLabels(ctx) }
             if plantTags { drawPlantTags(ctx) }
         }

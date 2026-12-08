@@ -187,9 +187,15 @@ public enum ProjectError: LocalizedError {
 }
 
 extension Project {
-    /// Decodes a .groundwork.json file.
+    /// Decodes a .groundwork.json / .gwnative file, or the slimmer design Groundwork Field saves (see FieldDesign).
     public static func decode(_ data: Data) throws -> Project {
-        let p = try JSONDecoder().decode(Project.self, from: data)
+        let p: Project
+        do {
+            p = try JSONDecoder().decode(Project.self, from: data)
+        } catch {
+            guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], FieldDesign.isFieldDesign(raw) else { throw error }
+            p = try JSONDecoder().decode(Project.self, from: FieldDesign.completed(raw))
+        }
         guard p.format == "groundwork" else { throw ProjectError.notGroundwork }
         guard p.version == 1 else { throw ProjectError.unsupportedVersion(p.version) }
         return p
