@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{Emitter, Manager};
 
+mod oauth;
+
 static STARTUP_PROJECT_TAKEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize)]
@@ -1024,7 +1026,9 @@ pub fn run() {
             get_mcp_helper_path,
             take_startup_project_path,
             run_lidar_analysis,
-            cancel_lidar_analysis
+            cancel_lidar_analysis,
+            oauth::oauth_loopback,
+            oauth::cancel_oauth_loopback
         ])
         .run(tauri::generate_context!())
         .expect("error while running Groundwork");

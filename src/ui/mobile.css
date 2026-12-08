@@ -1,0 +1,588 @@
+/* Phones and tablets (html.mobile, set from ui/device.ts). Touch targets are at least 44 px; safe areas are
+   respected for notched phones; text inputs use 16 px so iOS doesn't zoom the page when they get focus. */
+
+html.mobile,
+html.mobile body {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+html.mobile input,
+html.mobile select,
+html.mobile textarea {
+  font-size: 16px;
+}
+
+/* ------------------------------------------------------------ mobile editor */
+.m-editor {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--bg);
+  color: var(--text);
+}
+.m-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px) 6px calc(env(safe-area-inset-left) + 4px);
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+}
+.m-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--text);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.m-icon:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+.m-title {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  font-size: 17px !important;
+  padding: 7px 8px;
+  text-overflow: ellipsis;
+}
+.m-title:focus {
+  outline: none;
+  border-color: var(--accent-bright);
+  background: var(--panel-2);
+}
+.m-save {
+  flex: none;
+  width: 32px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--accent-bright);
+}
+.m-save.error {
+  color: var(--danger);
+}
+
+.m-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.m-canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.m-canvas.hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.m-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.m-float {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+.m-float > * {
+  pointer-events: auto;
+}
+.m-seg {
+  display: inline-flex;
+  padding: 3px;
+  background: rgba(24, 27, 31, 0.86);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  backdrop-filter: blur(8px);
+}
+.m-seg button {
+  min-width: 76px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+}
+.m-seg button.active {
+  background: var(--accent);
+  color: #fff;
+}
+.m-fab {
+  background: rgba(24, 27, 31, 0.86);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(8px);
+}
+.m-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: rgba(238, 241, 245, 0.85);
+  background: rgba(20, 22, 26, 0.6);
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: m-fade 4s 3s forwards;
+}
+@keyframes m-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* bottom sheet (phones, tablets in portrait) */
+.m-sheet {
+  background: var(--panel);
+  border-top: 1px solid var(--border-strong);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
+  padding-bottom: env(safe-area-inset-bottom);
+  display: flex;
+  flex-direction: column;
+  max-height: 62vh;
+  max-height: 62dvh;
+}
+.m-handle {
+  height: 22px;
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.m-handle span {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+.m-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 8px;
+  flex: none;
+}
+.m-tabs button {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+}
+.m-tabs button.active {
+  color: var(--text);
+  background: var(--panel-3);
+}
+.sheet-open .m-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+.m-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 16px 16px;
+  min-height: 0;
+}
+.m-selected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 6px 4px 6px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(166, 203, 176, 0.35);
+}
+.m-selected div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.m-selected b {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-selected span {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.m-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.m-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.m-field > span,
+.m-group-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.m-field-row {
+  display: flex;
+  gap: 8px;
+}
+.m-field input,
+.m-field select,
+.m-field textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: inherit;
+}
+.m-field textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.m-field input:focus,
+.m-field select:focus,
+.m-field textarea:focus {
+  outline: none;
+  border-color: var(--accent-bright);
+}
+.m-act {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  background: var(--accent);
+  color: #fff;
+}
+.m-note {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.m-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.m-chips button {
+  min-height: 42px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 21px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.m-chips button.active {
+  background: var(--accent);
+  border-color: var(--accent-2);
+}
+.m-range {
+  width: 100%;
+  accent-color: var(--accent-bright);
+  height: 32px;
+}
+.m-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+.m-total span {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.m-total b {
+  font-size: 26px;
+  color: var(--accent-bright);
+}
+.m-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-lines li {
+  display: flex;
+  justify-content: space-between;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14.5px;
+}
+.m-lines li span {
+  text-transform: capitalize;
+}
+
+/* tablets in landscape: the panel sits on the right instead of the bottom */
+@media (orientation: landscape) and (min-width: 900px) {
+  .m-editor {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 1fr 380px;
+  }
+  .m-top {
+    grid-column: 1 / -1;
+  }
+  .m-sheet {
+    grid-row: 2;
+    grid-column: 2;
+    max-height: none;
+    border-radius: 0;
+    border-top: none;
+    border-left: 1px solid var(--border-strong);
+    box-shadow: none;
+    padding-top: 10px;
+  }
+  .m-handle {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ mobile Home */
+html.mobile .home-shell {
+  position: fixed;
+  inset: 0;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+}
+html.mobile .home-side {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) 8px calc(env(safe-area-inset-left) + 12px);
+  border-right: none;
+  border-bottom: 1px solid var(--border);
+  height: auto;
+  overflow: visible;
+}
+html.mobile .home-brand {
+  margin: 0 auto 0 0;
+  padding: 0;
+}
+html.mobile .home-brand-sub,
+html.mobile .home-side-tools {
+  display: none;
+}
+html.mobile .home-nav-item {
+  width: auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  order: 3;
+}
+html.mobile .home-side-foot {
+  margin: 0;
+  padding: 0;
+  border: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  order: 2;
+}
+html.mobile .home-side-foot .account-text {
+  display: none;
+}
+html.mobile .home-topbar {
+  height: auto;
+  padding: 8px 12px;
+}
+html.mobile .home-crumb {
+  display: none;
+}
+html.mobile .home-search {
+  flex: 1;
+  max-width: none;
+}
+html.mobile .home-search input {
+  width: 100%;
+}
+html.mobile .home-content {
+  padding: 12px 12px calc(env(safe-area-inset-bottom) + 20px);
+}
+html.mobile .home-quick-row {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+html.mobile .home-quick-card {
+  min-height: 56px;
+}
+html.mobile .crm-kpi-row {
+  grid-template-columns: repeat(2, 1fr);
+}
+html.mobile .pipeline-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+html.mobile .pipeline-filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html.mobile .stage-pill {
+  flex: none;
+  min-height: 34px;
+}
+html.mobile .pipeline-right {
+  justify-content: flex-end;
+}
+html.mobile .sort-select {
+  height: 36px;
+}
+html.mobile .recent-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+html.mobile .card-menu-wrap {
+  opacity: 1;
+}
+html.mobile .card-menu-btn {
+  width: 36px;
+  height: 36px;
+}
+html.mobile .card-menu-item {
+  min-height: 44px;
+  font-size: 15px;
+}
+html.mobile .welcome {
+  margin-top: 4vh;
+  padding: 0 8px;
+}
+html.mobile .welcome-actions {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: 340px;
+}
+html.mobile .btn.btn-lg {
+  height: 46px;
+}
+
+/* dialogs fill the screen width on phones */
+html.mobile .modal-back {
+  align-items: flex-end;
+}
+html.mobile .modal,
+html.mobile .modal.wide {
+  width: 100%;
+  max-width: 100% !important;
+  max-height: 92dvh;
+  border-radius: 16px 16px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+html.mobile .modal .btn {
+  min-height: 40px;
+}
+html.mobile .toasts {
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  width: calc(100% - 24px);
+}
+html.mobile .toast {
+  justify-content: space-between;
+  font-size: 14px;
+  padding: 11px 14px;
+}
+
+/* compact Home on phones: projects first, start actions as small tiles */
+html.mobile .home-topbar .grow {
+  display: none;
+}
+html.mobile .home-quick-row {
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 16px;
+}
+html.mobile .home-quick-card {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 10px 6px;
+  min-height: 78px;
+}
+html.mobile .home-quick-card p {
+  display: none;
+}
+html.mobile .home-quick-card h3 {
+  font-size: 12.5px;
+  line-height: 1.25;
+  margin: 0;
+}
+html.mobile .crm-kpi-row {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+html.mobile .crm-kpi {
+  padding: 8px 10px;
+}
+html.mobile .crm-kpi-sub {
+  display: none;
+}
+html.mobile .crm-kpi-val {
+  font-size: 17px;
+}
+html.mobile .pipeline-filters::-webkit-scrollbar {
+  display: none;
+}
+html.mobile .pipeline-toolbar {
+  margin-bottom: 10px;
+}
+html.mobile .pipeline-toolbar > * {
+  min-width: 0;
+  max-width: 100%;
+}

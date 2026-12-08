@@ -1,16 +1,28 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { store, useStore } from '../app/store';
 import { forceCloseApp, isCloseBypassed } from '../app/commands';
+import { flushSave } from '../app/persistence';
 import { onCloseRequestedNative, setWindowTitleNative } from '../app/desktop';
 import { Home } from './Home';
 import { Editor } from './Editor';
+import { MobileEditor } from './MobileEditor';
+import { useMobileLayout } from './device';
+import './mobile.css';
 import { Dialogs } from './Dialogs';
+import { PropertyCaptureHost } from '../gis/PropertyCaptureDialog';
+import { edition } from '../app/edition';
 
 export function App() {
   const screen = useStore((s) => s.screen);
   const projectName = useStore((s) => s.project.name);
   const dirty = useStore((s) => s.dirty);
   const toasts = useStore((s) => s.toasts);
+  const mobile = useMobileLayout();
+  useEffect(() => {
+    store.set({ viewOnly: mobile });
+    document.documentElement.classList.toggle('mobile', mobile);
+  }, [mobile]);
+  const gate = edition.useAccountGate();
 
   useEffect(() => {
     const title = screen === 'editor' ? `${dirty ? '● ' : ''}${projectName || 'Untitled'} — Groundwork` : 'Groundwork';
@@ -20,6 +32,7 @@ export function App() {
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
+      void flushSave().catch(() => undefined);
       const s = store.get();
       if (!isCloseBypassed() && s.screen === 'editor' && s.dirty) {
         e.preventDefault();
@@ -62,8 +75,13 @@ export function App() {
 
   return (
     <>
-      {screen === 'home' ? <Home /> : <Editor />}
-      <Dialogs />
+      {gate ?? (
+        <>
+          {screen === 'home' ? <Home /> : mobile ? <MobileEditor /> : <Editor />}
+          <Dialogs />
+          <PropertyCaptureHost />
+        </>
+      )}
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className={'toast ' + t.kind} role="status">

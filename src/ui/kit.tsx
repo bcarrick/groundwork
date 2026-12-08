@@ -237,9 +237,19 @@ export function ColorInput(p: { value: string; onChange: (v: string) => void }) 
   );
 }
 
-export function TextInput(p: { value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean }) {
+export function TextInput(p: { value: string; onChange: (v: string) => void; placeholder?: string; multiline?: boolean; autoFocus?: boolean; onEnter?: () => void }) {
   if (p.multiline) return <textarea className="input" rows={3} value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />;
-  return <input className="input" value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />;
+  return (
+    <input
+      className="input"
+      value={p.value}
+      placeholder={p.placeholder}
+      autoFocus={p.autoFocus}
+      onFocus={p.autoFocus ? (e) => e.currentTarget.select() : undefined}
+      onKeyDown={p.onEnter ? (e) => e.key === 'Enter' && p.onEnter!() : undefined}
+      onChange={(e) => p.onChange(e.target.value)}
+    />
+  );
 }
 
 export function Segmented<T extends string>(p: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[] }) {

@@ -1,5 +1,6 @@
 // Modal dialogs.
 import React, { useEffect, useState } from 'react';
+import { DesignLibraryDialog } from './DesignLibraryDialog';
 import { X } from 'lucide-react';
 import { store, useStore, addObjects } from '../app/store';
 import { startNewProject, saveNow, type UnsavedActionKind } from '../app/commands';
@@ -7,9 +8,9 @@ import { Row, Button, LengthInput, Segmented, TextInput, Select, Toggle, Kbd } f
 import { FT, fmtLen, parseLength, getUnits } from '../lib/units';
 import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
 import { MediaViewer } from '../presentation/MediaViewer';
-import { PropertyCaptureDialog } from '../gis/PropertyCaptureDialog';
 import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { ProposalDialog } from '../crm/ProposalDialog';
+import { edition } from '../app/edition';
 import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
 import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
 import { listClients } from '../crm/clients';
@@ -20,7 +21,7 @@ import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
 import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
 import { invalidateSnapCache } from '../app/hittest';
 
-function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
+export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
       <div className={'modal' + (p.wide ? ' wide' : '')}>
@@ -58,16 +59,22 @@ export function Dialogs() {
       return <BackgroundScale onClose={close} data={d.data} />;
     case 'dxf-import':
       return <DxfImport onClose={close} />;
+    case 'design-library':
+      return <DesignLibraryDialog onClose={close} />;
     case 'property-capture':
-      return <PropertyCaptureDialog onClose={close} />;
+      return null; // opened by PropertyCaptureHost (src/gis/PropertyCaptureDialog.tsx)
     case 'chatgpt':
       return <ChatGPTDialog onClose={close} />;
     case 'proposal':
       return <ProposalDialog onClose={close} />;
+    case 'ai-design':
+      return edition.AiDesignDialog ? <edition.AiDesignDialog onClose={close} initialMode={d.data?.mode} /> : null;
     case 'auto-populate':
       return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
     case 'space-along-path':
       return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'access':
+      return edition.AccessDialog ? <edition.AccessDialog onClose={close} /> : null;
     case 'unsaved-changes':
       return <UnsavedChangesDialog onClose={close} data={d.data} />;
   }
@@ -96,6 +103,31 @@ function NewProject({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const create = () => {
+    const cli = clients.find((c) => c.id === clientId);
+    startNewProject(name, w / FT, dpt / FT, units);
+    store.update(
+      (p) => {
+        p.info.address = address || cli?.address || '';
+        if (cli) {
+          p.info.client = cli.name;
+          p.info.clientPhone = cli.phone;
+          p.info.clientEmail = cli.email;
+          p.crm = {
+            ...defaultProjectCrm(p.id),
+            ...(p.crm ?? {}),
+            clientId: cli.id,
+            leadSource: cli.leadSource,
+            budgetRange: cli.budgetRange,
+          };
+        }
+      },
+      { history: false },
+    );
+    const finalAddr = address || cli?.address || '';
+    store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
+  };
+
   return (
     <Modal
       title="New project"
@@ -103,34 +135,8 @@ function NewProject({ onClose }: { onClose: () => void }) {
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              const cli = clients.find((c) => c.id === clientId);
-              startNewProject(name, w / FT, dpt / FT, units);
-              store.update(
-                (p) => {
-                  p.info.address = address || cli?.address || '';
-                  if (cli) {
-                    p.info.client = cli.name;
-                    p.info.clientPhone = cli.phone;
-                    p.info.clientEmail = cli.email;
-                    p.crm = {
-                      ...defaultProjectCrm(p.id),
-                      ...(p.crm ?? {}),
-                      clientId: cli.id,
-                      leadSource: cli.leadSource,
-                      budgetRange: cli.budgetRange,
-                    };
-                  }
-                },
-                { history: false },
-              );
-              const finalAddr = address || cli?.address || '';
-              store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
-            }}
-          >
-            Create
+          <Button variant="primary" onClick={create}>
+            Create project
           </Button>
         </>
       }
@@ -145,7 +151,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
         </Row>
       )}
       <Row label="Project name">
-        <TextInput value={name} onChange={setName} />
+        <TextInput value={name} onChange={setName} autoFocus onEnter={create} />
       </Row>
       <Row label="Units">
         <Segmented
@@ -167,7 +173,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
         <LengthInput value={dpt} min={3} max={777} onChange={setD} />
       </Row>
       <Row label="Client address (optional)">
-        <TextInput value={address} onChange={setAddress} placeholder="Loads aerial imagery and terrain" />
+        <TextInput value={address} onChange={setAddress} placeholder="Loads aerial imagery and terrain" onEnter={create} />
       </Row>
     </Modal>
   );
@@ -198,7 +204,7 @@ function Config({ onClose }: { onClose: () => void }) {
         <Segmented value={c.quality} onChange={(v) => set({ quality: v })} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }]} />
       </Row>
       <TipSettings />
-      <Row label="Autosave every">
+      <Row label="Backup snapshot every">
         <Select
           value={String(c.autosaveMinutes)}
           onChange={(v) => {

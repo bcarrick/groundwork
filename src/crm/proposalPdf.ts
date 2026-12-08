@@ -27,6 +27,7 @@ export interface ProposalPdfOptions {
   includePlants: boolean;
   includeBloomCalendar?: boolean;
   includeTerms: boolean;
+  includeFieldChecklist?: boolean;
   onProgress?: (msg: string) => void;
 }
 
@@ -661,6 +662,37 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
     }
   }
 
+  const fieldPages = new Set<number>();
+  const fieldItems = opts.includeFieldChecklist ? crm.fieldChecklist ?? [] : [];
+  if (fieldItems.length) {
+    const startFieldPage = () => {
+      doc.addPage();
+      fieldPages.add(doc.getNumberOfPages());
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(...FOREST);
+      doc.text('Field Visit Checklist', 0.55, 0.92);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(...SLATE);
+      return 1.28;
+    };
+    let y = startFieldPage();
+    for (const item of fieldItems) {
+      const lines: string[] = doc.splitTextToSize(`${item.zone} · ${item.text}`, W - 1.5);
+      const height = 0.20 * lines.length + 0.10;
+      if (y + height > H - 0.65) y = startFieldPage();
+      doc.setDrawColor(...FOREST);
+      doc.rect(0.57, y - 0.105, 0.12, 0.12);
+      if (item.done) {
+        doc.line(0.59, y - 0.04, 0.62, y - 0.012);
+        doc.line(0.62, y - 0.012, 0.675, y - 0.086);
+      }
+      doc.text(lines, 0.8, y);
+      y += height;
+    }
+  }
+
   // =========================================================================
   // ESTIMATE, OPTIONAL ENHANCEMENTS, PAYMENT SCHEDULE, TERMS & SIGNATURE
   // =========================================================================
@@ -867,7 +899,7 @@ export async function generateProposalPDF(project: Project, site: SiteModel, opt
   if (opts.includePlants && plantCat && plantCat.rows.length > 0) pageTitles.push('Planting Schedule');
   for (let p = 2; p <= totalPages; p++) {
     doc.setPage(p);
-    const title = pageTitles[p - 1] ?? 'Investment Estimate & Acceptance';
+    const title = fieldPages.has(p) ? 'Field Visit Checklist' : pageTitles[p - 1] ?? 'Investment Estimate & Acceptance';
     drawPageChrome(doc, title, company, quoteNo, p, totalPages);
   }
 

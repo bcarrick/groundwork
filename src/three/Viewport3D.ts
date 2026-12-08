@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -17,7 +18,7 @@ import { materials } from './materials';
 import { tickEffects } from './effects';
 import { translateObject, rotateObject, objectCenter, selectionBounds } from '../model/transform';
 import { initSkeleton } from './builders/house';
-import type { AnyObject } from '../model/types';
+import type { AnyObject, Project } from '../model/types';
 
 /** Lightweight photographic color grading + gentle lens vignette for crisp VizTerra-like realism. */
 const RealismGradeShader = {
@@ -96,6 +97,11 @@ export class Viewport3D {
   private gizmoProxy = new THREE.Object3D();
   private gizmoStart: { pos: THREE.Vector3; rot: number; originals: Map<string, AnyObject> } | null = null;
   private helpers = new THREE.Group();
+  /** Faint dashed outline of the lot on the ground, so an empty site is easy to see in 3D. */
+  private siteOutline = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineDashedMaterial({ color: '#f4f8f2', dashSize: 0.9, gapSize: 0.6, transparent: true, opacity: 0.55, depthWrite: false }),
+  );
   private draftLine: THREE.Line;
   private cursorMark: THREE.Mesh;
   private ghost: THREE.Object3D | null = null;
@@ -162,7 +168,8 @@ export class Viewport3D {
     this.cursorMark.rotation.x = -Math.PI / 2;
     this.cursorMark.renderOrder = 21;
     this.cursorMark.visible = false;
-    this.helpers.add(this.draftLine, this.cursorMark);
+    this.helpers.add(this.draftLine, this.cursorMark, this.siteOutline);
+    this.siteOutline.renderOrder = 2;
 
     // transform gizmo
     this.transform = new TransformControls(this.camera, this.renderer.domElement);
@@ -180,7 +187,10 @@ export class Viewport3D {
 
     // post-processing
     const size = new THREE.Vector2(1, 1);
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    // The composer target is deliberately not multisampled: with any MSAA render in the frame, Chromium on
+    // macOS (ANGLE over Metal) turns UnrealBloomPass's output transparent black and the whole 3D view goes
+    // dark. Edges are antialiased by the SMAA pass after tone mapping instead.
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.composer = new EffectComposer(this.renderer, rt);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
@@ -206,6 +216,7 @@ export class Viewport3D {
     this.composer.addPass(this.gradePass);
     this.output = new OutputPass();
     this.composer.addPass(this.output);
+    this.composer.addPass(new SMAAPass());
 
     this.makeLightPool(16, 16);
 
@@ -323,6 +334,7 @@ export class Viewport3D {
     } catch (e) {
       console.error('SceneSync error:', e);
     }
+    this.updateSiteOutline(s.project, site, s.presentation);
     {
       const f = site.terrain;
       const g = f.grid;
@@ -355,12 +367,46 @@ export class Viewport3D {
     this.updateGizmo();
   }
 
+  private updateSiteOutline(project: Project, site: ReturnType<typeof store.site>, presentation: boolean) {
+    const hasLotLine = project.objects.some((o) => o.type === 'propertyLine' && !o.hidden);
+    this.siteOutline.visible = !presentation && !hasLotLine;
+    if (!this.siteOutline.visible) return;
+    const s = project.site;
+    const corners = [
+      [s.x, s.y],
+      [s.x + s.width, s.y],
+      [s.x + s.width, s.y + s.depth],
+      [s.x, s.y + s.depth],
+      [s.x, s.y],
+    ];
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = corners[i];
+      const [bx, by] = corners[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
+      for (let k = 0; k < n; k++) {
+        const x = ax + ((bx - ax) * k) / n;
+        const y = ay + ((by - ay) * k) / n;
+        pts.push(new THREE.Vector3(x, site.terrain.heightAt(x, y) + 0.06, -y));
+      }
+    }
+    pts.push(pts[0].clone());
+    this.siteOutline.geometry.dispose();
+    this.siteOutline.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    this.siteOutline.computeLineDistances();
+  }
+
+  /** Overview of the whole lot from the south-east, fitted to the view's shape. */
   frameSite() {
     const s = store.get().project.site;
     const c = new THREE.Vector3(s.x + s.width / 2, 0, -(s.y + s.depth / 2));
-    const r = Math.max(s.width, s.depth);
+    const radius = Math.hypot(s.width, s.depth) / 2;
+    const vfov = THREE.MathUtils.degToRad(this.camera.fov);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
+    const dist = (radius * 1.08) / Math.sin(Math.min(vfov, hfov) / 2);
+    const dir = new THREE.Vector3(0.45, 0.62, 0.65).normalize();
     this.controls.target.copy(c);
-    this.camera.position.set(c.x + r * 0.55, r * 0.6, c.z + r * 0.9);
+    this.camera.position.copy(c).addScaledVector(dir, Math.min(dist, 400));
     this.controls.update();
   }
 
@@ -422,7 +468,7 @@ export class Viewport3D {
   private updateGizmo() {
     const s = store.get();
     const sel = s.selection.map((id) => getObj(id)).filter(Boolean) as AnyObject[];
-    const movable = sel.length > 0 && s.tool === 'select' && !s.presentation && !s.walk && sel.every((o) => !o.locked && o.type !== 'terrainLine' && o.type !== 'markup');
+    const movable = sel.length > 0 && s.tool === 'select' && !s.presentation && !s.walk && !s.viewOnly && sel.every((o) => !o.locked && o.type !== 'terrainLine' && o.type !== 'markup');
     if (!movable) {
       if (this.transform.object) this.transform.detach();
       return;
@@ -861,11 +907,11 @@ export class Viewport3D {
     this.updateHelpers();
     const sunDir = this.env.sun.position.clone().sub(this.env.sun.target.position).normalize();
     tickEffects(this.clock.elapsedTime, sunDir, this.env.sun.color, this.env.state.night, this.env.state.dusk);
-    // Subtle sunlit highlight bloom during day, warm glow bloom at dusk & night
+    // Warm glow bloom at dusk & night only: in daylight it puts halos around sunlit white walls
     const night = this.env.state.night;
     const dusk = this.env.state.dusk;
     const bloomOk = !s.fastEdit && QUALITY[this.quality].bloom;
-    this.bloom.enabled = bloomOk && (night > 0.15 || this.quality === 'high' || this.quality === 'ultra');
+    this.bloom.enabled = bloomOk && (night > 0.15 || dusk > 0.35);
     this.bloom.strength = night > 0.15 ? 0.24 + night * 0.48 + dusk * 0.1 : 0.12 + dusk * 0.14;
     this.bloom.threshold = night > 0.15 ? 0.85 - night * 0.25 : 1.12 - dusk * 0.15;
     this.gradePass.enabled = !s.fastEdit;

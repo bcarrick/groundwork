@@ -21,6 +21,7 @@
     "delaunator": "^5.1.0",
     "dxf-parser": "^1.1.2",
     "fflate": "^0.8.3",
+    "firebase": "^13.4.0",
     "idb-keyval": "^6.3.0",
     "immer": "^11.2.13",
     "jspdf": "^4.2.1",
