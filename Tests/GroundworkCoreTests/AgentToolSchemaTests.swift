@@ -20,7 +20,7 @@ import Testing
         "export_ar": ["exportAR"],
         "render_plan": ["renderPlan", "size"],
         "render_3d": ["render3D", "size"],
-        "undo": ["run"],
+        "undo": ["perform"],
     ]
 
     func source(_ path: String) throws -> String {

@@ -70,6 +70,8 @@ struct PresentMenu: View {
             Button { showPhoto = true } label: { Label("Take Photo…", systemImage: "camera") }
             Button { showVideo = true } label: { Label("Video Storyboard…", systemImage: "film") }
             Button { showAR = true } label: { Label("View in AR…", systemImage: "arkit") }
+            Button { BlenderExport.run(project) } label: { Label("Export for Blender…", systemImage: "cube.transparent") }
+                .help("A ZIP with the design, cameras, sun, lights and aerial, plus a script that builds an organized .blend file")
         } label: {
             Label("Present", systemImage: "camera")
         }

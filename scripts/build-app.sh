@@ -31,6 +31,8 @@ cp "$ROOT"/Sources/GroundworkCore/Resources/*.json "$APP/Contents/Resources/Cata
 # Property Capture's lidar analysis, run in a Python environment the app sets up on first use.
 cp "$ROOT/Sources/GroundworkCore/Resources/lidar_analyze.py" "$APP/Contents/Resources/"
 cp "$ROOT/Sources/GroundworkCore/Resources/path_trace.py" "$APP/Contents/Resources/"
+# The web app's project conversion code, run through JavaScriptCore for account sync (generated there).
+cp "$ROOT/Sources/GroundworkCore/Resources/web-interop.js" "$APP/Contents/Resources/"
 
 TMP="$(mktemp -d)"
 xcrun --sdk macosx swift "$ROOT/scripts/make-icon.swift" "$TMP/AppIcon.iconset"

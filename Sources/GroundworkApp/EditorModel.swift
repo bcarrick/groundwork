@@ -97,6 +97,22 @@ enum Tool: Equatable {
     case arc(String, Int)
     case stringLights
     case road
+    /// Cuts a hole in the selected patio, deck, planter or custom shape, drawn with the current shape mode.
+    case carve
+    /// A construction guide: a line drawing snaps to, shown across the whole plan.
+    case guide
+    /// A tape measure: shows a distance until the next click; adds nothing to the design.
+    case measure
+    /// A score line (saw cut or joint) across a patio, walk or other hardscape.
+    case score
+    /// A gate, clicked into a wall or fence.
+    case gate
+    /// Stairs, clicked onto a deck edge.
+    case deckStair
+    /// Free-standing stairs, dragged the way they climb.
+    case stairs
+    /// A saved measurement between two points on surfaces, shown in the plan and in 3D.
+    case measure3D
 
     /// Tools that collect clicked points until a double-click or Return.
     var isPolyline: Bool {
@@ -110,7 +126,7 @@ enum Tool: Equatable {
     /// Tools that drag from one point to another.
     var isTwoPoint: Bool {
         switch self {
-        case .section: true
+        case .section, .guide, .measure, .score, .measure3D: true
         case .markup(let k): !k.isPolyline && !k.isPoint
         default: false
         }
@@ -141,6 +157,14 @@ enum Tool: Equatable {
         case .arc: "Three-Point Arc"
         case .stringLights: "String Lights"
         case .road: "Road"
+        case .carve: "Cut Hole"
+        case .guide: "Guide Line"
+        case .measure: "Measure"
+        case .score: "Score Line"
+        case .gate: "Gate"
+        case .deckStair: "Deck Stairs"
+        case .stairs: "Stairs"
+        case .measure3D: "3D Measure"
         }
     }
 
@@ -161,6 +185,14 @@ enum Tool: Equatable {
         case .arc: "arc"
         case .stringLights: "lightbulb"
         case .road: "road.lanes"
+        case .carve: "scissors.circle"
+        case .guide: "line.diagonal.arrow"
+        case .measure: "ruler"
+        case .score: "square.split.diagonal"
+        case .gate: "door.left.hand.open"
+        case .deckStair: "stairs"
+        case .stairs: "figure.stairs"
+        case .measure3D: "ruler.fill"
         }
     }
 
@@ -189,6 +221,37 @@ enum Tool: Equatable {
         case .arc: "Click the point the selected edge should pass through."
         case .road: "Click the road centerline. Double-click or press Return to finish."
         case .stringLights: "Click the supports for the run. Double-click or press Return to finish."
+        case .carve: "Draw the hole over the selected shape: drag a rectangle or click points, as with the shape tools."
+        case .guide: "Drag between two points. Shapes snap to guides while you draw."
+        case .measure: "Drag between two points to read the distance. Nothing is added to the design."
+        case .score: "Drag a score line across a patio or walk (the selected one, or the one you start on)."
+        case .gate: "Click on a wall or fence to add a gate. Set its width and style in the inspector."
+        case .deckStair: "Click on a deck edge to add stairs there."
+        case .stairs: "Click the top edge, then drag the way the stairs go down."
+        case .measure3D: "In the 3D view, click two points on any surface (or drag between them in the plan). The measurement stays in the design."
+        }
+    }
+}
+
+/// How shapes are drawn, as in the web app's shape drawing modes: drag a rectangle (or click points for a polygon),
+/// drag a circle from its center, click points for a smooth curve, or draw freehand.
+enum ShapeDrawMode: String, CaseIterable, Identifiable {
+    case rectangle = "Rectangle", circle = "Circle", curve = "Curve", freehand = "Freehand"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .rectangle: "rectangle"
+        case .circle: "circle"
+        case .curve: "point.bottomleft.forward.to.point.topright.scurvepath"
+        case .freehand: "scribble"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .rectangle: "Drag a rectangle or click points. Finish with Return, a double-click, or a click on the first point."
+        case .circle: "Drag from the center outward."
+        case .curve: "Click points the curve passes through. Finish with Return, a double-click, or a click on the first point."
+        case .freehand: "Drag to draw the outline."
         }
     }
 }
@@ -241,7 +304,17 @@ final class EditorModel {
     let camera = OrbitCamera()
     var selection: String?
     var viewMode: ViewMode = .split
-    var tool: Tool = .select
+    var tool: Tool = .select {
+        // Cut Hole and Score Line work on the shape selected when they're chosen (as the web app keeps the selection
+        // for its carve tool), even if a stray click deselects it while drawing.
+        didSet { if tool != oldValue { toolTarget = (tool == .carve || tool == .score) ? selection : nil } }
+    }
+    /// The shape Cut Hole or Score Line applies to: the selection when the tool was chosen.
+    var toolTarget: String?
+    /// How the shape tools (and Cut Hole) draw.
+    var shapeMode: ShapeDrawMode = .rectangle
+    /// The 3D Measure's first point, clicked in the 3D view (plan x, y and height).
+    var measureStart: SIMD3<Double>?
     /// Bumped to ask the plan to fit the site.
     var fitRequest = 0
     /// Cumulative steps from the plan toolbar's zoom buttons.

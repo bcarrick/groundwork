@@ -146,10 +146,29 @@ final class CRMStore {
         }
         clients.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         save()
+        AccountSync.shared.clientChanged(r)
         return r
     }
 
     func deleteClient(id: String) {
+        clients.removeAll { $0.id == id }
+        save()
+        AccountSync.shared.clientDeleted(id)
+    }
+
+    /// A client downloaded from the account: kept as it is (its own modified time), without syncing it back.
+    func putClientFromCloud(_ record: ClientRecord) {
+        if let idx = clients.firstIndex(where: { $0.id == record.id }) {
+            clients[idx] = record
+        } else {
+            clients.append(record)
+        }
+        clients.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        save()
+    }
+
+    /// A client deleted in the account.
+    func removeClientFromCloud(id: String) {
         clients.removeAll { $0.id == id }
         save()
     }
@@ -290,8 +309,9 @@ final class CRMStore {
             }
         }
         let crm = project.crm ?? ProjectCRM()
-        let includedAddOns = (crm.proposal?.addOns.filter(\.included) ?? []).reduce(0) { $0 + $1.price }
-        let total = lines.reduce(0) { $0 + $1.total } + includedAddOns
+        // The estimate alone, as the web app's pipeline shows it (ProjectMeta.estimateTotal); the proposal adds any
+        // included add-ons on top.
+        let total = lines.reduce(0) { $0 + $1.total }
         let plantCount = project.objects.filter { if case .plant = $0 { return !$0.isHidden }; return false }.count
         let key = url?.standardizedFileURL.path ?? "open:\(project.id)"
 
@@ -312,7 +332,7 @@ final class CRMStore {
             plantTotal: plants,
             structuresTotal: structures,
             waterTotal: water,
-            otherTotal: other + includedAddOns,
+            otherTotal: other,
             objectCount: project.objects.filter { !$0.isHidden }.count,
             plantCount: plantCount,
             openRevisions: crm.openRevisionCount,
@@ -335,6 +355,26 @@ final class CRMStore {
         projects
             .filter { $0.followUpStatus?.isUrgent == true && $0.stage != .completed }
             .sorted { ($0.nextFollowUpDate ?? "9999") < ($1.nextFollowUpDate ?? "9999") }
+    }
+
+    /// Whether a project is one of the signed-in account's (synced with the web app and Groundwork Windows).
+    func isAccountProject(_ summary: ProjectSummary) -> Bool {
+        guard let url = summary.url, let folder = AccountStore.shared.projectsFolder else { return false }
+        return url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path
+    }
+
+    /// Moves a project's file to the Trash; an account project is also deleted from the account.
+    func deleteProject(_ summary: ProjectSummary) {
+        guard let url = summary.url, !summary.isOpenInEditor else { return }
+        let inAccount = isAccountProject(summary)
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            NSLog("Groundwork: couldn't move \(url.path) to the Trash: \(error)")
+            return
+        }
+        if inAccount { AccountSync.shared.projectDeleted(summary.projectID) }
+        refreshProjects()
     }
 
     func openProject(_ summary: ProjectSummary) {
@@ -406,17 +446,23 @@ final class CRMStore {
     }
 
     /// Creates a new `.gwnative` project (optionally cloned from an existing design as a Good/Better/Best option),
-    /// saves it to Documents, and opens it immediately.
+    /// saves it to the account's projects (Documents when signed out), and opens it immediately.
     @discardableResult
     func createProject(
         name: String,
         client: ClientRecord?,
         optionLabel: String?,
         stage: ProjectStage = .designing,
-        basedOn sourceURL: URL? = nil
+        basedOn sourceURL: URL? = nil,
+        copying source: Project? = nil
     ) -> URL? {
         var proj: Project
-        if let sourceURL, let data = try? Data(contentsOf: sourceURL), let loaded = try? Project.decode(data) {
+        if let source {
+            // An open design, as it is in its window (the AI designer builds options on copies of the "before").
+            proj = source
+            proj.id = uid("prj")
+            proj.created = Date().timeIntervalSince1970 * 1000
+        } else if let sourceURL, let data = try? Data(contentsOf: sourceURL), let loaded = try? Project.decode(data) {
             proj = loaded
             proj.id = uid("prj")
             proj.created = Date().timeIntervalSince1970 * 1000
@@ -446,10 +492,11 @@ final class CRMStore {
         } else {
             crm.proposal?.quoteNumber = allocateQuoteNumber()
         }
-        crm.addActivity(sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
+        crm.addActivity(source != nil ? "Created design option from \(source!.name)" : sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
         proj.crm = crm
 
-        let folder = Self.defaultProjectsFolder
+        // Signed in, new projects belong to the account (synced with the web app and Groundwork Windows).
+        let folder = AccountStore.shared.projectsFolder ?? Self.defaultProjectsFolder
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName = safe.isEmpty ? "New Landscape Project" : safe
         var dest = folder.appendingPathComponent("\(baseName).gwnative")
@@ -461,6 +508,7 @@ final class CRMStore {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try proj.encoded().write(to: dest, options: .atomic)
+            AccountSync.shared.scheduleUpload(proj.id)
             refreshProjects()
             NSDocumentController.shared.openDocument(withContentsOf: dest, display: true) { _, _, _ in }
             return dest

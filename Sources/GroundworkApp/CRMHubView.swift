@@ -12,6 +12,7 @@ struct CRMHubView: View {
         case kanban = "Pipeline"
         case grid = "Projects"
         case clients = "Clients"
+        case fieldVisits = "Field Visits"
         var id: Self { self }
     }
 
@@ -21,6 +22,11 @@ struct CRMHubView: View {
     @State private var search = ""
     @State private var showBrandSheet = false
     @State private var showNewProject = false
+    @State private var deleting: ProjectSummary?
+    /// The board column a card is being dragged over.
+    @State private var dropStage: ProjectStage?
+    @State private var account = AccountStore.shared
+    @State private var fieldVisits = FieldVisitsStore.shared
 
     private var filteredProjects: [ProjectSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -35,10 +41,19 @@ struct CRMHubView: View {
     }
 
     var body: some View {
+        // Like the web app's Home: the projects and clients belong to the signed-in Groundwork account.
+        if account.isSignedIn {
+            hub
+        } else {
+            AccountSignInView()
+        }
+    }
+
+    private var hub: some View {
         VStack(spacing: 0) {
             topBar
             Divider()
-            if tab != .clients {
+            if tab != .clients && tab != .fieldVisits {
                 kpiStrip
                 if !store.urgentFollowUps.isEmpty {
                     Divider()
@@ -50,12 +65,30 @@ struct CRMHubView: View {
             case .kanban: kanbanBoard
             case .grid: projectsGrid
             case .clients: ClientDirectoryView(store: store)
+            case .fieldVisits: FieldVisitsListView(query: search)
             }
         }
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { store.refreshProjects() }
+        // Syncing runs in the background while signed in (AccountSync.startBackground); opening this window also
+        // brings everything up to date at once.
+        .task {
+            await AccountSync.shared.syncNow()
+            await fieldVisits.refresh()
+        }
         .sheet(isPresented: $showBrandSheet) { BrandProfileSheet(store: store) }
+        .confirmationDialog(
+            "Delete “\(deleting?.name ?? "")”?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { s in
+            Button("Delete", role: .destructive) { store.deleteProject(s) }
+        } message: { s in
+            Text(store.isAccountProject(s)
+                 ? "It’s removed from your account, so it’s gone from the web app and Groundwork Windows too. This Mac’s copy goes to the Trash."
+                 : "The project file goes to the Trash.")
+        }
         .sheet(isPresented: $showNewProject) {
             NewOptionSheet(client: nil, source: nil) { name, optionLabel, stage in
                 store.createProject(name: name, client: nil, optionLabel: optionLabel, stage: stage)
@@ -67,16 +100,27 @@ struct CRMHubView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Label("Projects & CRM", systemImage: "rectangle.3.group")
-                .font(.headline)
-                .foregroundStyle(GroundworkStyle.accent)
+            // The title gives up its words first when the window is narrow.
+            ViewThatFits(in: .horizontal) {
+                Label("Projects & CRM", systemImage: "rectangle.3.group").fixedSize()
+                Image(systemName: "rectangle.3.group").help("Projects & CRM")
+            }
+            .font(.headline)
+            .foregroundStyle(GroundworkStyle.accent)
+
+            AccountMenu()
+            AccountSyncStatusView()
 
             Picker("View", selection: $tab) {
-                ForEach(Tab.allCases) { t in Text(t.rawValue).tag(t) }
+                ForEach(Tab.allCases) { t in
+                    let count = t == .fieldVisits ? fieldVisits.newCount(in: store.projects) : 0
+                    Text(count > 0 ? "\(t.rawValue) (\(count))" : t.rawValue).tag(t)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 240)
+            .frame(minWidth: 300, maxWidth: 380)
+            .help(fieldVisits.newCount(in: store.projects) > 0 ? "New Field visits are waiting to be imported" : "")
 
             Spacer()
 
@@ -85,7 +129,7 @@ struct CRMHubView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search projects, clients, addresses…", text: $search)
                         .textFieldStyle(.plain)
-                        .frame(width: 210)
+                        .frame(minWidth: 90, maxWidth: 210)
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
@@ -266,6 +310,12 @@ struct CRMHubView: View {
                             LazyVStack(spacing: 8) {
                                 ForEach(col) { summary in
                                     projectCard(summary, compact: true)
+                                        // Drag a card to another column to move it to that stage, as in the web app.
+                                        .draggable(summary.id) {
+                                            Label(summary.name, systemImage: "rectangle.portrait.on.rectangle.portrait")
+                                                .padding(8)
+                                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                        }
                                 }
                                 if col.isEmpty {
                                     Text("No projects")
@@ -280,8 +330,20 @@ struct CRMHubView: View {
                     .padding(10)
                     .frame(width: 248)
                     .frame(maxHeight: .infinity)
-                    .background(Color(nsColor: .controlBackgroundColor).opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)) }
+                    .background(dropStage == stage ? GroundworkStyle.accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.45),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(dropStage == stage ? GroundworkStyle.accent : Color(nsColor: .separatorColor), lineWidth: dropStage == stage ? 2 : 1)
+                    }
+                    .dropDestination(for: String.self) { ids, _ in
+                        dropStage = nil
+                        let moved = ids.compactMap { id in store.projects.first { $0.id == id } }.filter { $0.stage != stage }
+                        for s in moved { store.updateProjectStage(s, to: stage) }
+                        return !moved.isEmpty
+                    } isTargeted: { over in
+                        if over { dropStage = stage } else if dropStage == stage { dropStage = nil }
+                    }
                 }
             }
             .padding(16)
@@ -342,6 +404,14 @@ struct CRMHubView: View {
 
     private func projectCard(_ s: ProjectSummary, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
+            // The project's picture, as the web app's cards show it (76 pt on the board, larger in the grid).
+            if let image = ProjectThumbnails.shared.image(for: s) {
+                Color.clear
+                    .frame(height: compact ? 76 : 120)
+                    .overlay { Image(nsImage: image).resizable().scaledToFill() }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
+            }
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.name)
@@ -430,7 +500,26 @@ struct CRMHubView: View {
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help("Reveal file in Finder")
+
+                    Button {
+                        deleting = s
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .disabled(s.isOpenInEditor)
+                    .help(s.isOpenInEditor ? "Close the project’s window to delete it" : "Delete project…")
                 }
+            }
+        }
+        .contextMenu {
+            Button("Open") { store.openProject(s) }
+            if let url = s.url {
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Divider()
+                Button("Delete Project…", role: .destructive) { deleting = s }
+                    .disabled(s.isOpenInEditor)
             }
         }
         .padding(11)

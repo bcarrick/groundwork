@@ -15,7 +15,9 @@ final class EditorHandle {
     var hasUnsavedChanges: () -> Bool = { false }
     var clearUnsavedChanges: () -> Void = {}
     var undoManager: UndoManager?
-    weak var window: NSWindow?
+    weak var window: NSWindow? { didSet { if window != nil { hadWindow = true } } }
+    /// Set once the editor has had a window: after that, no window means it was closed (not that it's still opening).
+    private(set) var hadWindow = false
 }
 
 @MainActor
@@ -40,9 +42,12 @@ final class EditorRegistry {
             let window = note.object as? NSWindow
             MainActor.assumeIsolated {
                 let r = EditorRegistry.shared
+                let closesEditor = r.handles.contains { $0.handle?.window != nil && $0.handle?.window === window }
                 r.handles.removeAll { $0.handle == nil || ($0.handle?.window != nil && $0.handle?.window === window) }
                 if r.pinned?.window === window { r.pinned = nil }
                 if r.active?.window === window { r.active = nil }
+                // Projects & CRM stops showing the project as open (so it can be deleted, and synced again).
+                if closesEditor { DispatchQueue.main.async { CRMStore.shared.refreshProjects() } }
             }
         }
     }
@@ -51,7 +56,7 @@ final class EditorRegistry {
     /// app all count (a minimized window isn't "visible" to AppKit, but it's still open).
     /// `ifUnknown` is the answer for a handle whose window isn't attached yet.
     private func isOpen(_ h: EditorHandle, ifUnknown: Bool) -> Bool {
-        guard let w = h.window else { return ifUnknown }
+        guard let w = h.window else { return h.hadWindow ? false : ifUnknown }
         return w.isVisible || w.isMiniaturized || NSApp.isHidden
     }
 

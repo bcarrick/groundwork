@@ -192,6 +192,7 @@ private struct ProjectInspector: View {
             AnalysisSections(project: project, model: model, edit: edit)
         case .details:
             ProjectCRMDetailsSection(project: project, edit: edit)
+            FieldSummariesSection(projectID: project.id)
         }
     }
 

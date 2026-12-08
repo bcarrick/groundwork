@@ -9,6 +9,7 @@ struct GroundworkApp: App {
 
     init() {
         MainActor.assumeIsolated {
+            AccountStore.shared.restore()
             AssistantBridge.claude.start()
             AssistantBridge.gemini.start()
         }
@@ -21,6 +22,8 @@ struct GroundworkApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             EditorCommands()
+            AccountCommands()
+            KeyboardShortcutsCommands()
             PropertyCaptureCommands()
             CRMHubCommands()
             CommandGroup(after: .appInfo) {
@@ -33,6 +36,17 @@ struct GroundworkApp: App {
             CRMHubView()
         }
         .defaultSize(width: 1180, height: 740)
+
+        Window("Keyboard Shortcuts", id: KeyboardShortcutsView.windowID) {
+            KeyboardShortcutsView()
+        }
+        .windowResizability(.contentSize)
+
+        Window("Manage Access", id: ManageAccessView.windowID) {
+            ManageAccessView()
+        }
+        .defaultSize(width: 520, height: 520)
+        .windowResizability(.contentSize)
 
         Window("Capture Property", id: PropertyCaptureView.windowID) {
             PropertyCaptureView()

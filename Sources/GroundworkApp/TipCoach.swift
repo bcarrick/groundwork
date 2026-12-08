@@ -13,7 +13,20 @@ extension EditorModel {
             c.selectionCount = selection == nil ? 0 : 1
         case .rectangle(let kind):
             c.drawingObject = kind.rawValue
-            c.method = [.pool, .pond, .stream].contains(kind) ? "line" : "rect"
+            switch shapeMode {
+            case .rectangle: c.method = [.pool, .pond, .stream].contains(kind) ? "line" : "rect"
+            case .circle: c.method = "circle"
+            case .curve: c.method = "curve"
+            case .freehand: c.method = "freehand"
+            }
+        case .carve: c.tool = "carve"
+        case .guide: c.tool = "guide"
+        case .measure: c.tool = "measure"
+        case .score: c.tool = "score"
+        case .gate: c.tool = "gate"
+        case .deckStair: c.tool = "deck-stair"
+        case .stairs: c.tool = "stairs"
+        case .measure3D: c.tool = "measure3d"
         case .wall(let kind):
             c.drawingObject = kind.rawValue
             c.method = "line"

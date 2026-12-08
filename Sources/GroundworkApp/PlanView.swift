@@ -94,8 +94,24 @@ final class PlanCanvas: NSView {
         case vertex(id: String, index: Int, current: Vec2)
         /// Dragging an edge's middle handle to curve it.
         case bulge(id: String, edge: Int, current: Vec2)
+        /// Drawing a shape freehand (the shape tools' Freehand mode).
+        case freehand(points: [Vec2])
     }
     private var drag: Drag = .none
+    private var snapper = Snapper([])
+    private var snapperObjects: [DesignObject]?
+    /// The last snap, for the marker the web app shows while drawing.
+    private var lastSnap: SnapResult?
+    /// The tape measure's last reading, shown until the next click or another tool.
+    private var measured: (a: Vec2, b: Vec2)?
+    /// The shape tools and Cut Hole draw with the shape mode (rectangle, circle, curve, freehand).
+    private var drawsShapes: Bool {
+        switch tool {
+        case .rectangle, .carve: true
+        default: false
+        }
+    }
+    private var shapeMode: ShapeDrawMode { model?.shapeMode ?? .rectangle }
     /// Contour lines, recomputed when the terrain or grading objects change.
     private var contourKey: (TerrainData, Site, [DesignObject])?
     private var contourLines: [(level: Double, segments: [(Vec2, Vec2)])] = []
@@ -130,7 +146,7 @@ final class PlanCanvas: NSView {
             contourLines = field.isFlat ? [] : TerrainBuilder.contours(field, interval: project.units == .imperial ? FT : 0.25)
         }
         self.selection = selection
-        if tool != self.tool { wallPoints = []; drag = .none; strokePath = [] }
+        if tool != self.tool { wallPoints = []; drag = .none; strokePath = []; measured = nil }
         if paintKey != project.terrain.paint {
             paintKey = project.terrain.paint
             paintShapes = TerrainEdit.paintRegions(project)
@@ -182,7 +198,23 @@ final class PlanCanvas: NSView {
 
     private var snapStep: Double { project.units == .imperial ? 6 * IN : 0.1 }
 
-    private func snap(_ p: Vec2) -> Vec2 {
+    /// A drawn point, snapped as the web app snaps (Snapper): corners, midpoints and centers, the angle from the
+    /// previous point, edges, guides, then the grid, within 7 px. Option turns snapping off; Shift locks to 15°.
+    /// `from` defaults to the last point placed; the shape being drawn snaps to its own points.
+    private func snap(_ p: Vec2, from: Vec2?? = nil, excluding: String? = nil) -> Vec2 {
+        let flags = NSEvent.modifierFlags
+        guard !flags.contains(.option) else { lastSnap = nil; return p }
+        if snapperObjects != project.objects {
+            snapperObjects = project.objects
+            snapper = Snapper(project.objects.filter { project.isVisible($0) && isLayerVisible($0) })
+        }
+        let r = snapper.snap(p, tol: Double(7 / scale), grid: snapStep, from: from ?? wallPoints.last, shift: flags.contains(.shift),
+                             excludeId: excluding, extra: wallPoints)
+        lastSnap = r
+        return r.p
+    }
+
+    private func snapToGrid(_ p: Vec2) -> Vec2 {
         let s = snapStep
         return Vec2((p.x / s).rounded() * s, (p.y / s).rounded() * s)
     }
@@ -387,7 +419,7 @@ final class PlanCanvas: NSView {
         ctx.addPath(path)
         let wash = planAppearance == .colorWash ? fill.mixed(with: .white, 0.48).withAlphaComponent(fill.alphaComponent) : fill
         ctx.setFillColor((planAppearance == .drafting ? NSColor.white.withAlphaComponent(fill.alphaComponent) : wash).cgColor)
-        ctx.fillPath()
+        ctx.fillPath(using: .evenOdd)
         ctx.addPath(path)
         ctx.setStrokeColor(planInk(stroke ?? fill.mixed(with: .black, 0.4)).cgColor)
         ctx.setLineWidth(width)
@@ -428,16 +460,21 @@ final class PlanCanvas: NSView {
                 }
             }
         case .hardscape(let h):
-            fillStroke(ctx, cgPath(PathMath.tessellate(h.points, closed: true), closed: true), fill: planMaterial(h.surface))
+            let surface = ringsPath(h.points, holes: h.holes)
+            fillStroke(ctx, surface, fill: planMaterial(h.surface))
+            drawScoring(ctx, h, clip: surface)
         case .deck(let d):
             let pts = PathMath.tessellate(d.points, closed: true)
-            let path = cgPath(pts, closed: true)
+            let path = ringsPath(d.points, holes: d.holes)
             fillStroke(ctx, path, fill: planMaterial(d.boards.material))
             drawHatch(ctx, clip: path, pts: pts, spacing: d.boards.width + d.boards.gap, angle: d.boards.angle, color: NSColor.black.withAlphaComponent(0.12))
         case .planter(let p):
             let pts = PathMath.tessellate(p.points, closed: true)
-            fillStroke(ctx, cgPath(pts, closed: true), fill: planMaterial(p.wall))
-            fillStroke(ctx, cgPath(inset(pts, by: p.wallThickness), closed: true), fill: planMaterial(p.fill), stroke: .clear)
+            fillStroke(ctx, ringsPath(p.points, holes: p.holes), fill: planMaterial(p.wall))
+            let soil = CGMutablePath()
+            soil.addPath(cgPath(inset(pts, by: p.wallThickness), closed: true))
+            for hole in p.holes where hole.count >= 3 { soil.addPath(cgPath(PathMath.tessellate(hole, closed: true), closed: true)) }
+            fillStroke(ctx, soil, fill: planMaterial(p.fill), stroke: .clear)
         case .custom(let c) where c.decal != nil:
             let ring = PathMath.tessellate(c.points, closed: true)
             ctx.saveGState()
@@ -447,7 +484,7 @@ final class PlanCanvas: NSView {
             ctx.strokePath()
             ctx.restoreGState()
         case .custom(let c):
-            fillStroke(ctx, cgPath(PathMath.tessellate(c.points, closed: true), closed: true), fill: planMaterial(c.material))
+            fillStroke(ctx, ringsPath(c.points, holes: c.holes), fill: planMaterial(c.material))
         case .pergola(let g):
             let pts = PathMath.tessellate(g.points, closed: true)
             let path = cgPath(pts, closed: true)
@@ -545,6 +582,29 @@ final class PlanCanvas: NSView {
             let s = NSAttributedString(string: l.text, attributes: attrs)
             let c = toView(Vec2(l.x, l.y))
             s.draw(at: CGPoint(x: c.x - s.size().width / 2, y: c.y - s.size().height / 2))
+        case .other("measure", _):
+            guard let m = Measurements.ends(o) else { break }
+            let a = Vec2(m.a.x, m.a.y), b = Vec2(m.b.x, m.b.y)
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor(red: 232 / 255, green: 89 / 255, blue: 12 / 255, alpha: 1).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.move(to: toView(a))
+            ctx.addLine(to: toView(b))
+            ctx.strokePath()
+            ctx.restoreGState()
+            drawDimension(ctx, m.length, at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        case .other("guide", _):
+            // Construction lines, across the whole plan, only while editing (not in plans or PDFs).
+            guard !printMode, let l = Guides.line(o) else { break }
+            let len = hypot(l.b.x - l.a.x, l.b.y - l.a.y), dx = (l.b.x - l.a.x) / len, dy = (l.b.y - l.a.y) / len
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor(red: 214 / 255, green: 51 / 255, blue: 108 / 255, alpha: 0.7).cgColor)
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+            ctx.setLineWidth(1)
+            ctx.move(to: toView(Vec2(l.a.x - dx * 1000, l.a.y - dy * 1000)))
+            ctx.addLine(to: toView(Vec2(l.a.x + dx * 1000, l.a.y + dy * 1000)))
+            ctx.strokePath()
+            ctx.restoreGState()
         case .other("stringLights", let raw):
             let points = Markup.points(raw)
             ctx.addPath(cgPath(points, closed: false))
@@ -558,11 +618,49 @@ final class PlanCanvas: NSView {
         }
     }
 
+    /// A shape's outline and its holes as one path; filled even-odd, the holes stay open.
+    private func ringsPath(_ points: [PathPoint], holes: [[PathPoint]]) -> CGPath {
+        let path = CGMutablePath()
+        for ring in [points] + holes where ring.count >= 3 {
+            path.addPath(cgPath(PathMath.tessellate(ring, closed: true), closed: true))
+        }
+        return path
+    }
+
+    /// A hardscape's score lines and score grid, clipped to its surface, as the web app draws them.
+    private func drawScoring(_ ctx: CGContext, _ h: HardscapeObj, clip: CGPath) {
+        let grid = h.scoring.grid
+        guard !h.scoring.lines.isEmpty || grid > 0.3 else { return }
+        ctx.saveGState()
+        ctx.addPath(clip)
+        ctx.clip(using: .evenOdd)
+        ctx.setStrokeColor(planInk(NSColor(white: 0.16, alpha: 0.55)).cgColor)
+        ctx.setLineWidth(0.8)
+        for l in h.scoring.lines {
+            ctx.move(to: toView(l.a))
+            ctx.addLine(to: toView(l.b))
+        }
+        if grid > 0.3, let box = Rect2(PathMath.tessellate(h.points, closed: true)), CGFloat(grid) * scale > 2 {
+            let c = box.center, r = hypot(box.width, box.height) / 2 + 1
+            let a = h.scoring.gridAngle * .pi / 180, ux = cos(a), uy = sin(a)
+            let n = Int((r / grid).rounded(.up))
+            for k in -n...n {
+                let off = Double(k) * grid
+                ctx.move(to: toView(Vec2(c.x - uy * off - ux * r, c.y + ux * off - uy * r)))
+                ctx.addLine(to: toView(Vec2(c.x - uy * off + ux * r, c.y + ux * off + uy * r)))
+                ctx.move(to: toView(Vec2(c.x + ux * off + uy * r, c.y + uy * off - ux * r)))
+                ctx.addLine(to: toView(Vec2(c.x + ux * off - uy * r, c.y + uy * off + ux * r)))
+            }
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
     private func drawHatch(_ ctx: CGContext, clip: CGPath, pts: [Vec2], spacing: Double, angle: Double, color: NSColor) {
         guard spacing > 0, CGFloat(spacing) * scale > 3, let box = Rect2(pts) else { return }
         ctx.saveGState()
         ctx.addPath(clip)
-        ctx.clip()
+        ctx.clip(using: .evenOdd)
         let a = angle * .pi / 180
         let d = Vec2(cos(a), sin(a)), n = Vec2(-sin(a), cos(a))
         let c = box.center
@@ -602,6 +700,20 @@ final class PlanCanvas: NSView {
         case .terrainPoint(let t):
             let c = toView(Vec2(t.x, t.y))
             ctx.strokeEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+        case .other("measure", _):
+            if let m = Measurements.ends(o) {
+                for q in [Vec2(m.a.x, m.a.y), Vec2(m.b.x, m.b.y)] {
+                    let c = toView(q)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+                }
+            }
+        case .other("guide", _):
+            if let l = Guides.line(o) {
+                for q in [l.a, l.b] {
+                    let c = toView(q)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+                }
+            }
         case .other(_, let raw):
             for q in Markup.points(raw) {
                 let c = toView(q)
@@ -633,6 +745,9 @@ final class PlanCanvas: NSView {
     }
 
     private func drawToolPreview(_ ctx: CGContext) {
+        drawSnapMarker(ctx)
+        if let m = measured { drawMeasurement(ctx, m.a, m.b) }
+        if case .rect(let a, let b) = drag, tool == .measure { drawMeasurement(ctx, a, b); return }
         ctx.setStrokeColor(Palette.selection.cgColor)
         ctx.setLineWidth(2)
         ctx.setLineDash(phase: 0, lengths: [6, 4])
@@ -645,6 +760,13 @@ final class PlanCanvas: NSView {
                 ctx.strokePath()
             }
             drawDimension(ctx, hypot(b.x - a.x, b.y - a.y), at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        } else if case .rect(let a, let b) = drag, drawsShapes, shapeMode == .circle {
+            let c = toView(a), r = hypot(b.x - a.x, b.y - a.y) * Double(scale)
+            ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            drawDimension(ctx, hypot(b.x - a.x, b.y - a.y), at: toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)), below: true)
+        } else if case .freehand(let points) = drag, points.count > 1 {
+            ctx.addPath(cgPath(points, closed: false))
+            ctx.strokePath()
         } else if case .rect(let a, let b) = drag {
             let pts = [a, Vec2(b.x, a.y), b, Vec2(a.x, b.y)]
             ctx.addPath(cgPath(pts, closed: true))
@@ -678,10 +800,11 @@ final class PlanCanvas: NSView {
             ctx.addPath(cgPath(pts, closed: false))
             ctx.strokePath()
         }
-        if case .rectangle = tool, !wallPoints.isEmpty {
-            // Free polygon in progress: the outline so far, closing back to the first point.
+        if drawsShapes, !wallPoints.isEmpty {
+            // Free polygon in progress: the outline so far, closing back to the first point (smoothed in Curve mode).
             var pts = wallPoints
             if let hover { pts.append(hover) }
+            if shapeMode == .curve, pts.count >= 3 { pts = PathMath.catmullRom(pts, closed: true) }
             ctx.addPath(cgPath(pts, closed: pts.count >= 3))
             ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [])
@@ -695,6 +818,70 @@ final class PlanCanvas: NSView {
             }
         }
         ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    /// Where the next point will snap, marked as the web app marks it: a square on a corner, a triangle on a
+    /// midpoint, a circle on a center, an × on an edge, the locked direction for an angle, and a plus otherwise.
+    private func drawSnapMarker(_ ctx: CGContext) {
+        let dragging: Bool = { if case .vertex = drag { return true }; if case .rect = drag { return true }; return false }()
+        guard !printMode, let s = lastSnap, let kind = s.kind, tool != .select || dragging, !tool.isBrush else { return }
+        let c = toView(s.p), x = c.x, y = c.y
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor(red: 247 / 255, green: 103 / 255, blue: 7 / 255, alpha: 1).cgColor)
+        ctx.setLineWidth(2)
+        ctx.setLineDash(phase: 0, lengths: [])
+        switch kind {
+        case .endpoint:
+            ctx.stroke(CGRect(x: x - 6, y: y - 6, width: 12, height: 12))
+        case .midpoint:
+            // Plan y runs up the screen here, so the triangle's point is at +y.
+            ctx.move(to: CGPoint(x: x, y: y + 7))
+            ctx.addLine(to: CGPoint(x: x + 7, y: y - 5))
+            ctx.addLine(to: CGPoint(x: x - 7, y: y - 5))
+            ctx.closePath()
+            ctx.strokePath()
+        case .center:
+            ctx.strokeEllipse(in: CGRect(x: x - 7, y: y - 7, width: 14, height: 14))
+        case .edge:
+            ctx.move(to: CGPoint(x: x - 6, y: y - 6)); ctx.addLine(to: CGPoint(x: x + 6, y: y + 6))
+            ctx.move(to: CGPoint(x: x + 6, y: y - 6)); ctx.addLine(to: CGPoint(x: x - 6, y: y + 6))
+            ctx.strokePath()
+        case .angle:
+            guard let ref = s.ref else { break }
+            let r = toView(ref)
+            ctx.setLineDash(phase: 0, lengths: [4, 4])
+            ctx.move(to: r)
+            ctx.addLine(to: CGPoint(x: r.x + (x - r.x) * 50, y: r.y + (y - r.y) * 50))
+            ctx.strokePath()
+        case .grid, .guide:
+            ctx.move(to: CGPoint(x: x - 5, y: y)); ctx.addLine(to: CGPoint(x: x + 5, y: y))
+            ctx.move(to: CGPoint(x: x, y: y - 5)); ctx.addLine(to: CGPoint(x: x, y: y + 5))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    /// The tape measure, as the web app shows it: an orange line and "length   Δh change in ground height".
+    private func drawMeasurement(_ ctx: CGContext, _ a: Vec2, _ b: Vec2) {
+        let orange = NSColor(red: 232 / 255, green: 89 / 255, blue: 12 / 255, alpha: 1)
+        ctx.saveGState()
+        ctx.setLineDash(phase: 0, lengths: [])
+        ctx.setStrokeColor(orange.cgColor)
+        ctx.setLineWidth(2)
+        ctx.move(to: toView(a))
+        ctx.addLine(to: toView(b))
+        ctx.strokePath()
+        let terrain = SiteModel(project).terrain
+        let dz = terrain.heightAt(b.x, b.y) - terrain.heightAt(a.x, a.y)
+        let text = "\(LengthFormat.format(hypot(b.x - a.x, b.y - a.y), units: project.units))   Δh \(LengthFormat.format(dz, units: project.units))"
+        let s = NSAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
+        let size = s.size(), mid = toView(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2))
+        let origin = CGPoint(x: mid.x - size.width / 2, y: mid.y + 8)
+        ctx.setFillColor(orange.cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -6, dy: -3), cornerWidth: 8, cornerHeight: 8, transform: nil))
+        ctx.fillPath()
+        s.draw(at: origin)
+        ctx.restoreGState()
     }
 
     private func drawDimension(_ ctx: CGContext, _ meters: Double, at p: CGPoint, below: Bool) {
@@ -816,6 +1003,12 @@ final class PlanCanvas: NSView {
                 })
             }
             return false
+        case .other("measure", _):
+            guard let m = Measurements.ends(o) else { return false }
+            return Polygon.distanceToPolyline(p, [Vec2(m.a.x, m.a.y), Vec2(m.b.x, m.b.y)], closed: false) <= tol
+        case .other("guide", _):
+            guard let l = Guides.line(o) else { return false }
+            return Polygon.distanceToPolyline(p, [l.a, l.b], closed: false) <= tol
         case .other(let type, let raw):
             guard ["markup", "section", "stringLights"].contains(type) else { return false }
             let pts = Markup.points(raw)
@@ -868,6 +1061,7 @@ final class PlanCanvas: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if measured != nil { measured = nil; needsDisplay = true }
         let vp = convert(event.locationInWindow, from: nil)
         let p = toPlan(vp)
         switch tool {
@@ -909,16 +1103,23 @@ final class PlanCanvas: NSView {
                 model?.overlapStack = []
                 drag = .pan(last: vp)
             }
-        case .rectangle(let kind):
+        case .rectangle, .carve:
             let s = snap(p)
-            if wallPoints.isEmpty {
+            switch shapeMode {
+            case .circle:
                 drag = .rect(start: s, current: s)
-            } else if event.clickCount >= 2 {
-                finishPolygon(kind)
-            } else if wallPoints.count >= 3, hypot(toView(wallPoints[0]).x - vp.x, toView(wallPoints[0]).y - vp.y) < 9 {
-                finishPolygon(kind)
-            } else {
-                wallPoints.append(s)
+            case .freehand:
+                drag = .freehand(points: [p])
+            case .rectangle, .curve:
+                if wallPoints.isEmpty {
+                    if shapeMode == .rectangle { drag = .rect(start: s, current: s) } else { wallPoints = [s]; hover = s }
+                } else if event.clickCount >= 2 {
+                    finishClickedShape()
+                } else if wallPoints.count >= 3, hypot(toView(wallPoints[0]).x - vp.x, toView(wallPoints[0]).y - vp.y) < 9 {
+                    finishClickedShape()
+                } else {
+                    wallPoints.append(s)
+                }
             }
         case .wall(let kind):
             let s = snap(p)
@@ -962,9 +1163,23 @@ final class PlanCanvas: NSView {
             edit?("Add \(k.label)") { $0.objects.append(obj) }
             model?.selection = obj.id
             model?.tool = .select
-        case .markup, .section:
+        case .markup, .section, .guide, .measure, .score, .stairs, .measure3D:
             let s = snap(p)
             drag = .rect(start: s, current: s)
+        case .gate:
+            if let (id, wall) = PathPlacement.gate(at: p, in: project.objects.filter { project.isVisible($0) && !project.isLocked($0) }, tol: Double(8 / scale)) {
+                edit?("Add Gate") { if let i = $0.index(of: id) { $0.objects[i] = wall } }
+                model?.selection = id
+            } else {
+                model?.flashStatus("Click on a wall or fence to add a gate.")
+            }
+        case .deckStair:
+            if let (id, deck) = PathPlacement.deckStair(at: p, in: project.objects.filter { project.isVisible($0) && !project.isLocked($0) }, tol: Double(8 / scale)) {
+                edit?("Add Deck Stairs") { if let i = $0.index(of: id) { $0.objects[i] = deck } }
+                model?.selection = id
+            } else {
+                model?.flashStatus("Click on a deck edge to add stairs.")
+            }
         case .plant(let id):
             let obj = DesignObject.plant(Factory.plant(id, x: p.x, y: p.y))
             edit?("Add Plant") { $0.objects.append(obj) }
@@ -997,14 +1212,21 @@ final class PlanCanvas: NSView {
             drag = .pan(last: vp)
         case .move(let id, let start, _):
             let p = toPlan(vp)
-            let d = snap(Vec2(p.x - start.x, p.y - start.y))
+            let d = snapToGrid(Vec2(p.x - start.x, p.y - start.y))
             drag = .move(id: id, start: start, current: Vec2(start.x + d.x, start.y + d.y))
         case .rect(let start, _):
-            drag = .rect(start: start, current: snap(toPlan(vp)))
+            drag = .rect(start: start, current: snap(toPlan(vp), from: tool.isTwoPoint ? start : .some(nil)))
         case .vertex(let id, let index, _):
-            drag = .vertex(id: id, index: index, current: snap(toPlan(vp)))
+            // As the web app: the shape's own points don't count, and the angle locks from the previous corner.
+            let pts = project.object(id: id)?.points ?? []
+            let previous = pts.isEmpty ? nil : pts[(index - 1 + pts.count) % pts.count].vec
+            drag = .vertex(id: id, index: index, current: snap(toPlan(vp), from: .some(previous), excluding: id))
         case .bulge(let id, let edge, _):
             drag = .bulge(id: id, edge: edge, current: toPlan(vp))
+        case .freehand(var points):
+            let q = toPlan(vp)
+            if let last = points.last, hypot(q.x - last.x, q.y - last.y) * Double(scale) >= 2 { points.append(q) }
+            drag = .freehand(points: points)
         case .none:
             break
         }
@@ -1054,17 +1276,25 @@ final class PlanCanvas: NSView {
                     if let i = p.index(of: id) { p.objects[i] = updated }
                 }
             }
+        case .rect(let a, let b) where tool == .stairs:
+            let st = PathPlacement.stairs(from: a, to: b)
+            edit?("Add Stairs") { $0.objects.append(st) }
+            model?.selection = st.id
+            model?.tool = .select
+        case .rect(let a, let b) where drawsShapes && shapeMode == .circle:
+            let r = hypot(b.x - a.x, b.y - a.y)
+            if r > 0.1 { finishShape(PathMath.circle(cx: a.x, cy: a.y, r: r)) }
         case .rect(let a, let b) where abs(b.x - a.x) <= 0.2 && abs(b.y - a.y) <= 0.2:
             // A click without a drag starts a free polygon.
-            if case .rectangle = tool { wallPoints = [a]; hover = a }
+            if drawsShapes { wallPoints = [a]; hover = a }
         case .rect(let a, let b):
-            if case .rectangle(let kind) = tool, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
-                let pts = Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y))
-                let obj = kind.make(pts)
-                edit?("Add \(kind.label)") { $0.objects.append(obj) }
-                model?.selection = obj.id
-                model?.tool = .select
+            if drawsShapes, abs(b.x - a.x) > 0.2, abs(b.y - a.y) > 0.2 {
+                finishShape(Factory.rect(cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, width: abs(b.x - a.x), depth: abs(b.y - a.y)))
             }
+        case .freehand(let points):
+            // Thinned as the web app does: within about 3 px, but never finer than 5 cm.
+            let pts = PathMath.simplify(points, tol: max(0.05, 3.2 / Double(scale)))
+            if pts.count >= 3 { finishShape(pts.map { PathPoint(x: $0.x, y: $0.y) }) }
         default:
             break
         }
@@ -1093,9 +1323,9 @@ final class PlanCanvas: NSView {
             needsDisplay = true
             return
         }
-        let drawingPolygon: Bool = { if case .rectangle = tool { return !wallPoints.isEmpty }; return false }()
-        guard tool.isPolyline || drawingPolygon else { return }
-        hover = snap(p)
+        let drawingPolygon = drawsShapes && !wallPoints.isEmpty
+        let s = snap(p)
+        if tool.isPolyline || drawingPolygon { hover = s }
         needsDisplay = true
     }
 
@@ -1144,6 +1374,34 @@ final class PlanCanvas: NSView {
 
     private func finishTwoPoint(_ a: Vec2, _ b: Vec2) {
         guard hypot(b.x - a.x, b.y - a.y) > 0.15 else { return }
+        switch tool {
+        case .measure:
+            measured = (a, b)
+            return
+        case .measure3D:
+            let site = SiteModel(project)
+            let m = Measurements.make(SIMD3(a.x, a.y, site.surfaceAt(a.x, a.y)), SIMD3(b.x, b.y, site.surfaceAt(b.x, b.y)))
+            edit?("Add Measurement") { $0.objects.append(m) }
+            return
+        case .guide:
+            let g = Guides.make(a, b)
+            edit?("Add Guide") { $0.objects.append(g) }
+            return
+        case .score:
+            // The selected hardscape, else the one the line starts on, as in the web app.
+            let target = [model?.selection, model?.toolTarget].compactMap { $0 }.first { project.object(id: $0)?.withScoreLine(a, b) != nil }
+                ?? hitTestAll(a).first { id in project.object(id: id)?.withScoreLine(a, b) != nil }
+            guard let id = target else {
+                model?.flashStatus("Start the score line on a patio, walk or other hardscape.")
+                return
+            }
+            edit?("Add Score Line") { p in
+                if let i = p.index(of: id), let scored = p.objects[i].withScoreLine(a, b) { p.objects[i] = scored }
+            }
+            return
+        default:
+            break
+        }
         let obj: DesignObject
         switch tool {
         case .section:
@@ -1173,20 +1431,46 @@ final class PlanCanvas: NSView {
 
     // MARK: - Free polygons and point editing
 
-    private func finishPolygon(_ kind: ShapeKind) {
+    /// Finishes a shape drawn by clicking points: a polygon, or in Curve mode a smooth curve through them.
+    private func finishClickedShape() {
         var pts: [Vec2] = []
         for q in wallPoints where pts.last.map({ hypot($0.x - q.x, $0.y - q.y) > 0.01 }) ?? true { pts.append(q) }
         if pts.count > 3, let f = pts.first, let l = pts.last, hypot(f.x - l.x, f.y - l.y) < 0.01 { pts.removeLast() }
         wallPoints = []
         hover = nil
-        guard pts.count >= 3, abs(Polygon.signedArea(pts)) > 0.05 else { return }
+        if shapeMode == .curve, pts.count >= 3 { pts = PathMath.curve(through: pts) }
+        finishShape(pts.map { PathPoint(x: $0.x, y: $0.y) })
+    }
+
+    /// The object for a finished outline (a shape tool), or a hole in the selected shape (Cut Hole).
+    private func finishShape(_ outline: [PathPoint]) {
+        guard outline.count >= 3, abs(PathOps.signedArea(outline)) > 0.05 else { return }
         // Same winding as the rectangle tool, which the roof and offset code expect.
-        let reference = Factory.rect(cx: 0, cy: 0, width: 2, depth: 1).map(\.vec)
-        if (Polygon.signedArea(pts) > 0) != (Polygon.signedArea(reference) > 0) { pts.reverse() }
-        let obj = kind.make(pts.map { PathPoint(x: $0.x, y: $0.y) })
-        edit?("Add \(kind.label)") { $0.objects.append(obj) }
-        model?.selection = obj.id
-        model?.tool = .select
+        let reference = PathOps.signedArea(Factory.rect(cx: 0, cy: 0, width: 2, depth: 1)) > 0
+        var pts = outline
+        if (PathOps.signedArea(pts) > 0) != reference { pts = PathMath.reversed(pts) }
+        switch tool {
+        case .rectangle(let kind):
+            let obj = kind.make(pts)
+            edit?("Add \(kind.label)") { $0.objects.append(obj) }
+            model?.selection = obj.id
+            model?.tool = .select
+        case .carve:
+            // Holes wind clockwise, as the web app stores them.
+            let hole = PathOps.signedArea(pts) > 0 ? PathMath.reversed(pts) : pts
+            let chosen = [model?.selection, model?.toolTarget].compactMap { $0 }.first { project.object(id: $0)?.withHole(hole) != nil }
+            guard let id = chosen else {
+                model?.flashStatus("Select a patio, deck, planter or custom shape before cutting a hole.")
+                return
+            }
+            edit?("Cut Hole") { p in
+                if let i = p.index(of: id), let cut = p.objects[i].withHole(hole) { p.objects[i] = cut }
+            }
+            model?.tool = .select
+            model?.selection = id
+        default:
+            break
+        }
     }
 
     /// The selected object as it looks mid-drag (a moved point or a curved edge).
@@ -1482,7 +1766,7 @@ final class PlanCanvas: NSView {
             if tool == .stringLights { finishStringLights() }
             if tool == .road { finishRoad() }
             if case .markup(let k) = tool, k.isPolyline { finishMarkupLine(k) }
-            if case .rectangle(let kind) = tool { finishPolygon(kind) }
+            if drawsShapes { finishClickedShape() }
         default:
             super.keyDown(with: event)
         }

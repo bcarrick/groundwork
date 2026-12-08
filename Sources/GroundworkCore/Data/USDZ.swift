@@ -74,6 +74,8 @@ public enum USDZ {
         /// Index into the scene's prototypes.
         public var prototype: Int?
         public var children: [Node] = []
+        /// Custom properties for glTF ("extras"); Blender's importer turns them into custom properties.
+        public var extras: [String: String] = [:]
 
         public init(name: String, transform: simd_float4x4 = matrix_identity_float4x4) {
             self.name = name

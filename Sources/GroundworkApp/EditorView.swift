@@ -12,6 +12,7 @@ struct EditorView: View {
     @State private var showInspector = true
     @State private var showDesign = false
     @State private var handle = EditorHandle()
+    @State private var showAIDesign = false
     @State private var showChatGPT = false
     @State private var showData = false
     @State private var showProposal = false
@@ -43,6 +44,7 @@ struct EditorView: View {
             .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
             VStack(spacing: 0) {
+                NewerInAccountBanner(projectID: project.id)
                 content
                 StatusBar(project: project, model: model, edit: edit, showPlan: { model.viewMode = .split })
             }
@@ -80,6 +82,10 @@ struct EditorView: View {
                 PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR, showProposal: $showProposal)
             }
             ToolbarItem {
+                Button { showAIDesign = true } label: { Label("Design with AI", systemImage: "sparkles") }
+                    .help("Design with AI: draft Good / Better / Best proposal options from the client’s wishes, or describe a change")
+            }
+            ToolbarItem {
                 Button { showProposal = true } label: { Label("Proposal", systemImage: "doc.text.image") }
                     .help("Generate a Branded Client Proposal PDF (⇧⌘B)")
             }
@@ -101,6 +107,7 @@ struct EditorView: View {
         .accentColor(GroundworkStyle.accent)
         .navigationTitle(project.name)
         .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
+        .sheet(isPresented: $showAIDesign) { AIDesignSheet(editor: handle) }
         .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
         .sheet(isPresented: $showProposal) { ProposalSheet(project: project, edit: edit) }
         .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
@@ -395,10 +402,19 @@ struct EditorView: View {
                 CameraModePicker(camera: model.camera)
                 WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
             }
-            SceneView(project: project, camera: model.camera) { id in
+            SceneView(project: project, camera: model.camera, onSelect: { id in
                 guard model.tool == .select else { return }
                 model.selection = id
-            }
+            }, onSurfaceClick: model.tool == .measure3D ? { point in
+                guard let start = model.measureStart else {
+                    model.measureStart = point
+                    model.flashStatus("Now click the second point.")
+                    return
+                }
+                model.measureStart = nil
+                let m = Measurements.make(start, point)
+                edit("Add Measurement") { $0.objects.append(m) }
+            } : nil)
         }
     }
 
@@ -548,7 +564,15 @@ struct StatusBar: View {
                 ? "Choose a shape in the library to start drawing."
                 : "Click to select. Option-click or Tab cycles overlapping layers."
         }
+        if drawsShapes { return (model.tool == .carve ? "Select the shape first. " : "") + model.shapeMode.hint }
         return model.tool.hint
+    }
+
+    private var drawsShapes: Bool {
+        switch model.tool {
+        case .rectangle, .carve: true
+        default: false
+        }
     }
 
     var body: some View {
@@ -559,9 +583,22 @@ struct StatusBar: View {
                 .foregroundStyle(GroundworkStyle.accent)
                 .lineLimit(1)
                 .help(model.viewMode == .scene ? hint : model.tool.hint)
+            if drawsShapes && model.viewMode != .scene {
+                // The web app's shape drawing modes.
+                Picker("Shape drawing mode", selection: Binding(get: { model.shapeMode }, set: { model.shapeMode = $0 })) {
+                    ForEach(ShapeDrawMode.allCases) { m in
+                        Image(systemName: m.symbol).help(m.rawValue).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Shape drawing mode: rectangle or polygon, circle, curve, or freehand")
+            }
             Text(hint)
                 .lineLimit(1)
-                .help(model.viewMode == .scene ? hint : model.tool.hint)
+                .help(hint)
             if let status = model.statusMessage {
                 Text(status)
                     .font(.system(size: 11, weight: .semibold))
