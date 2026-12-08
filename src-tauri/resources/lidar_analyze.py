@@ -9,8 +9,12 @@ y north, z up from the ground at the house):
   lidar/terrain_1m.obj     bare-earth surface on a 1 m grid
   lidar/summary.json       ground level, building heights and roof planes, trees, survey info
 
-Input: one JSON object on stdin (lat, lon, radius, footprint [[x, y], ...], out, cache).
+Input: one JSON object on stdin (lat, lon, radius, footprint [[x, y], ...], buildings, lot, out, cache, and
+user_agent, the app's own User-Agent for the USGS requests).
 Progress: JSON lines {"progress": "..."} on stdout; the last line is {"result": {...}} or {"error": "..."}.
+
+Groundwork Native (Mac) and Groundwork Windows run this same file. Edit the copy in groundwork-native
+(Sources/GroundworkCore/Resources/lidar_analyze.py); Groundwork Windows copies it with `npm run lidar:sync`.
 """
 import json
 import math
@@ -27,7 +31,7 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
-UA = "GroundworkWindows/0.2 (landscape design app)"
+UA = "Groundwork (landscape design app)"  # replaced by the app's user_agent
 TNM = "https://tnmaccess.nationalmap.gov/api/v1/products"
 
 
@@ -405,8 +409,10 @@ def find_trees(chm, x0, y0, cell, exclude):
 
 
 def main():
+    global UA
     raw_in = sys.stdin.buffer.read().decode("utf-8")
     args = json.loads(raw_in)
+    UA = str(args.get("user_agent") or UA)
     lat, lon, R = args["lat"], args["lon"], float(args.get("radius", 60))
     out = os.path.join(args["out"], "lidar")
     os.makedirs(out, exist_ok=True)
