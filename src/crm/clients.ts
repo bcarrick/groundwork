@@ -5,7 +5,7 @@ import type { ClientRecord } from './types';
 import type { Project } from '../model/types';
 import { uid } from '../lib/random';
 
-import { uploadClient, deleteCloudClient } from '../cloud/sync';
+import { edition } from '../app/edition';
 
 /** Clients saved before sign-in existed; adopted by the first account (see adoptLegacyData). */
 export const legacyClientsDB = createStore('groundwork-clients', 'clients');
@@ -59,13 +59,13 @@ export async function saveClient(
     modified: now,
   };
   await set(rec.id, rec, clientsDB);
-  void uploadClient(rec);
+  void edition.cloud?.uploadClient(rec);
   return rec;
 }
 
 export async function deleteClient(id: string): Promise<void> {
   await del(id, clientsDB);
-  void deleteCloudClient(id);
+  void edition.cloud?.deleteCloudClient(id);
 }
 
 /**

@@ -4,12 +4,22 @@
 // built in memory and downloaded as a ZIP; the captured design can be opened straight into the editor.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Minus, Maximize2 } from 'lucide-react';
+import { Camera, Download, FileText, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Minus, Maximize2, Copy, Check, Radio } from 'lucide-react';
 import { store, addObjects, useStore } from '../app/store';
 import { listProjects, openAndKeep, type ProjectMeta } from '../app/persistence';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
-import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
 import {
+  captureFolderFileCount,
+  defaultCaptureFolder,
+  discardCaptureFolder,
+  downloadCaptureFolder,
+  isTauri,
+  openInExplorerNative,
+  openPathDefaultNative,
+  pickFolderNative,
+} from '../app/desktop';
+import {
+  buildCapturePrompt,
   runPropertyCapture,
   searchAddresses,
   type AddressMatch,
@@ -36,6 +46,8 @@ interface Thumb {
  * Keeps Property Capture mounted outside the single dialog slot: any 'property-capture' dialog request opens (or
  * brings back) this window, and opening other dialogs while it's minimized doesn't cancel a capture in progress.
  */
+const FOLDER_KEY = 'groundwork.captureFolder.v1';
+
 export function PropertyCaptureHost() {
   const dialog = useStore((s) => s.dialog);
   const capture = useStore((s) => s.capture);
@@ -83,7 +95,7 @@ export function PropertyCaptureDialog({
   });
   const [options, setOptions] = useState<CaptureOptions>(() => ({
     siteInfo: true,
-    lidar: false, // LiDAR point clouds need the desktop app (Python); not offered on the web
+    lidar: false, // LiDAR point clouds need the desktop app (Python); only offered there
     aerial: true,
     usgsAerial: true,
     osmMap: true,
@@ -103,6 +115,16 @@ export function PropertyCaptureDialog({
   const [lastReport, setLastReport] = useState<PropertyReport | null>(null);
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  // Groundwork Windows saves captures into a folder on disk; the web keeps them in memory for a ZIP download.
+  const [baseFolder, setBaseFolder] = useState(() => {
+    try {
+      return localStorage.getItem(FOLDER_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lidarStatus, setLidarStatus] = useState<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
   const folderRef = useRef<string | null>(null);
 
@@ -252,9 +274,10 @@ export function PropertyCaptureDialog({
     setLastReport(null);
     setDesign(null);
     setErrorMsg('');
+    setLidarStatus(undefined);
 
     try {
-      const targetBase = await defaultCaptureFolder();
+      const targetBase = baseFolder || (await defaultCaptureFolder());
       const res = await runPropertyCapture({
         match: selectedMatch,
         address: address.trim() || selectedMatch.label,
@@ -270,6 +293,7 @@ export function PropertyCaptureDialog({
           setDone(ev.done);
           setTotal(Math.max(1, ev.total));
           setStatusMsg(ev.message);
+          setLidarStatus(ev.background);
           if (ev.previewDataUrl) {
             setThumbs((prev) => [{ id: `${ev.file ?? prev.length}-${Date.now()}`, src: ev.previewDataUrl!, label: ev.file ?? '' }, ...prev].slice(0, 48));
           }
@@ -294,6 +318,21 @@ export function PropertyCaptureDialog({
       }
     } finally {
       abortRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (isTauri() && !baseFolder) void defaultCaptureFolder().then((f) => setBaseFolder(f));
+  }, [baseFolder]);
+
+  const chooseFolder = async () => {
+    const picked = await pickFolderNative(baseFolder || undefined);
+    if (!picked) return;
+    setBaseFolder(picked);
+    try {
+      localStorage.setItem(FOLDER_KEY, picked);
+    } catch {
+      /* ignore */
     }
   };
 
@@ -497,6 +536,15 @@ export function PropertyCaptureDialog({
                   label="USA Structures & OSM outline, county parcel & 3DEP 1 m slope"
                 />
               </Row>
+              {isTauri() && (
+                <Row label="USGS LiDAR (US)">
+                  <Toggle
+                    value={Boolean(options.lidar)}
+                    onChange={(v) => setOptions({ ...options, lidar: v })}
+                    label="Roof heights/planes, trees, .ply point cloud & 1 m .obj mesh (sets up Python once)"
+                  />
+                </Row>
+              )}
               <Row label="Esri aerials">
                 <Toggle value={options.aerial} onChange={(v) => setOptions({ ...options, aerial: v })} label="Top-down, annotated (outlines/lot/scale), close-up" />
               </Row>
@@ -526,10 +574,22 @@ export function PropertyCaptureDialog({
                   <Row label="Google API Key">
                     <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static / Maps Static API)" />
                   </Row>
-                  <div className="tip" style={{ marginTop: -4 }}>
-                    The key is stored only in this browser. If you restrict it by website, allow this site's address.
-                  </div>
+                  {!isTauri() && (
+                    <div className="tip" style={{ marginTop: -4 }}>
+                      The key is stored only in this browser. If you restrict it by website, allow this site's address.
+                    </div>
+                  )}
                 </>
+              )}
+              {isTauri() && (
+                <Row label="Save folder">
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', width: '100%' }}>
+                    <input className="input" style={{ flex: 1 }} value={baseFolder} readOnly />
+                    <Button small icon={<FolderOpen size={13} />} onClick={chooseFolder}>
+                      Choose…
+                    </Button>
+                  </div>
+                </Row>
               )}
             </>
           ) : (
@@ -550,6 +610,13 @@ export function PropertyCaptureDialog({
               <div className="progress">
                 <div style={{ width: `${phase === 'finished' ? 100 : progressPct}%` }} />
               </div>
+
+              {lidarStatus && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.85 }}>
+                  <Radio size={13} />
+                  <span>LiDAR: {lidarStatus}</span>
+                </div>
+              )}
 
 
               {phase === 'finished' && check && (
@@ -597,6 +664,11 @@ export function PropertyCaptureDialog({
                 </div>
               )}
 
+              {outputFolder && isTauri() && (
+                <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
+                  Folder: <code>{outputFolder}</code>
+                </div>
+              )}
               {outputFolder && phase !== 'running' && captureFolderFileCount(outputFolder) > 0 && (
                 <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
                   {captureFolderFileCount(outputFolder)} files ready to download as <code>{outputFolder}.zip</code>
@@ -632,6 +704,33 @@ export function PropertyCaptureDialog({
           ) : (
             <>
               <Button onClick={() => setPhase('setup')}>New Capture</Button>
+              {lastReport && (
+                <Button
+                  icon={copiedPrompt ? <Check size={14} /> : <Copy size={14} />}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(buildCapturePrompt(lastReport));
+                      setCopiedPrompt(true);
+                      store.toast('Copied capture prompt to clipboard', 'success');
+                      setTimeout(() => setCopiedPrompt(false), 2000);
+                    } catch {
+                      store.toast('Could not copy prompt — open context.md in the ZIP', 'info');
+                    }
+                  }}
+                >
+                  {copiedPrompt ? 'Copied' : 'Copy Prompt'}
+                </Button>
+              )}
+              {outputFolder && isTauri() && (
+                <>
+                  <Button icon={<FolderOpen size={14} />} onClick={() => void openInExplorerNative(`${outputFolder}\\context.md`)}>
+                    Open Folder
+                  </Button>
+                  <Button icon={<FileText size={14} />} onClick={() => void openPathDefaultNative(`${outputFolder}\\context.md`)}>
+                    Open context.md
+                  </Button>
+                </>
+              )}
               {outputFolder && captureFolderFileCount(outputFolder) > 0 && (
                 <Button icon={<Download size={14} />} disabled={zipping} onClick={downloadZip}>
                   {zipping ? 'Zipping…' : 'Download ZIP'}

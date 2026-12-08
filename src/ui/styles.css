@@ -4603,6 +4603,7 @@ table.data input.input {
 .welcome-hint code {
   color: var(--text-2);
 }
+/* ------------------------------------------------------------ link button */
 .link-btn {
   background: none;
   border: none;

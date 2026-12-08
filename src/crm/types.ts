@@ -31,6 +31,14 @@ export interface RevisionItem {
   costDelta?: number;
 }
 
+export interface FieldChecklistItem {
+  visitId: string;
+  id: string;
+  zone: string;
+  text: string;
+  done: boolean;
+}
+
 export interface ProposalAddOn {
   id: string;
   label: string;
@@ -80,6 +88,7 @@ export interface ProjectCrm {
   paymentSchedule?: string;
   terms?: string;
   optionalAddOns?: ProposalAddOn[];
+  fieldChecklist?: FieldChecklistItem[];
   activities?: ActivityEntry[];
   revisions?: RevisionItem[];
 }

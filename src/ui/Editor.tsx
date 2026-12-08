@@ -72,7 +72,7 @@ import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
 import { TipCoach } from './tips';
 import { isTouchDevice, setLayoutOverride } from './device';
-import { useSyncStatus } from '../cloud/sync';
+import { edition } from '../app/edition';
 import { fmtLen, fmtMoney } from '../lib/units';
 import { computeEstimate } from '../data/smartData';
 import { DEFAULT_FINANCING, monthlyPayment, parseBudgetRangeTarget } from '../crm/types';
@@ -335,6 +335,13 @@ function AppBar() {
       <IconButton label="Download a copy (.gwnative — opens in Groundwork on the web, Mac and Windows)" onClick={exportFlow}>
         <Download size={15} />
       </IconButton>
+      {edition.fieldApp && (
+        <IconButton label="Field visit inbox for this project" onClick={() => {
+          window.open(edition.fieldApp!.inboxUrl(store.get().project.id), '_blank', 'noopener');
+        }}>
+          <Route size={15} />
+        </IconButton>
+      )}
 
       <div className="grow" />
 
@@ -1161,9 +1168,13 @@ function StatusBar() {
   );
 }
 
+const noCloud = () => ({ status: 'off' as const, error: null });
+/** Where the account's copies stand (always "off" in an app without cloud sync). A constant per app. */
+const useCloudStatus = edition.cloud?.useSyncStatus ?? noCloud;
+
 /** Autosave status: "Saving…" while changes are pending, "Saved" once they're in the project library. */
 function SaveStatus({ dirty, state, lastSaved }: { dirty: boolean; state: 'idle' | 'saving' | 'error'; lastSaved: number | null }) {
-  const cloud = useSyncStatus();
+  const cloud = useCloudStatus();
   const [, tick] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => tick((n) => n + 1), 30_000);

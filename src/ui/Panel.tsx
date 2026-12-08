@@ -25,6 +25,7 @@ import {
   Droplets,
   AlertTriangle,
   CheckCircle2,
+  BookOpen,
 } from 'lucide-react';
 import { store, useStore, addObjects, select, setStage } from '../app/store';
 import { startDrawing } from '../app/tools';
@@ -39,9 +40,10 @@ import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
 import { ProjectCrmSection } from '../crm/ProjectCrmSection';
-import { FieldSummariesList } from './FieldSummaries';
+import { edition } from '../app/edition';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
+import { xlsxSurveyText } from '../gis/xlsx';
 import { fmtTime } from './Editor';
 import type { Surroundings } from '../model/types';
 
@@ -351,17 +353,28 @@ function SiteTab() {
           <ImageIcon size={16} />
           <span>Plot plan</span>
         </button>
+        <button className="tile" title="Design Library: presets, CAD symbols and library packs" onClick={() => store.set({ dialog: { kind: 'design-library' } })}>
+          <BookOpen size={16} />
+          <span>Library</span>
+        </button>
         <button className="tile" title="Import a CAD drawing (.dxf)" onClick={() => store.set({ dialog: { kind: 'dxf-import' } })}>
           <FileCode size={16} />
           <span>DXF</span>
         </button>
         <button
           className="tile"
-          title="Survey elevations from a CSV or TSV file (x, y, elevation)"
+          title="Survey elevations from a CSV, TSV or Excel file (x, y, elevation)"
           onClick={async () => {
-            const f = await pickFile('.csv,.tsv,.txt,text/csv,text/tab-separated-values');
+            const f = await pickFile('.csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             if (!f) return;
-            const res = parseSurveyPoints(await f.text(), store.get().project.units);
+            let text: string;
+            try {
+              text = /\.xlsx$/i.test(f.name) ? xlsxSurveyText(new Uint8Array(await f.arrayBuffer())) : await f.text();
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), 'error');
+              return;
+            }
+            const res = parseSurveyPoints(text, store.get().project.units);
             if (!res.points.length) {
               store.toast('No valid (x, y, elevation) rows found in survey file.', 'error');
               return;
@@ -658,9 +671,11 @@ function DetailsTab() {
         </Row>
       </Section>
       <ProjectCrmSection />
-      <Section id="details-field-summaries" title="Reviewed field summaries">
-        <FieldSummariesList />
-      </Section>
+      {edition.FieldSummariesList && (
+        <Section id="details-field-summaries" title="Reviewed field summaries">
+          <edition.FieldSummariesList />
+        </Section>
+      )}
 
 
       <Section id="details-objects" title={`Design Objects (${objects.length})`} defaultOpen={false}>

@@ -18,6 +18,14 @@ const firebaseConfig = {
   appId: '1:286435275079:web:17cce52450fca46c1d9c62',
 };
 
+/**
+ * Google sign-in in Groundwork Windows (src/cloud/desktopSignIn.ts) uses an OAuth client of type "Desktop app" in
+ * this Firebase project's Google Cloud console (APIs & Services > Credentials). Google treats a desktop client's
+ * secret as public, since it ships inside every installed copy, so both values go here. Empty = not set up yet.
+ */
+export const DESKTOP_OAUTH_CLIENT_ID = '286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com';
+export const DESKTOP_OAUTH_CLIENT_SECRET = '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';
+
 /** Always allowed and always an admin (also hard-coded in firestore.rules, so the list can't lock it out). */
 export const OWNER_EMAIL = 'armstrongpropertycareco@gmail.com';
 

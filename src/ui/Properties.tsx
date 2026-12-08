@@ -3,13 +3,14 @@ import React from 'react';
 import { Trash2, Copy, Lock, Unlock, EyeOff, RotateCw, FlipHorizontal, Sparkles, Route } from 'lucide-react';
 import type { Draft } from 'immer';
 import { store, useStore, updateObj, getObj } from '../app/store';
-import type { AnyObject, FenceStyle, ObjOf, ObjectType } from '../model/types';
+import type { RoadSpec, AnyObject, FenceStyle, ObjOf, ObjectType } from '../model/types';
 import { Section, Row, Toggle, Select, Slider, LengthInput, NumberInput, TextInput, Segmented, MaterialField, ColorInput, InfoGrid, IconButton, Button } from './kit';
 import { TYPE_LABELS } from '../model/defaults';
 import { deleteSelection, duplicateSelection, rotateSelection, mirrorSelection, setHidden, setLocked, alignSelection } from '../app/commands';
 import { pathArea, pathLength, segAt, segLength, segCount } from '../geom/path';
 import { isClosedShape } from '../model/transform';
 import { fmtArea, fmtLen, fmtVolume, fmtLinear, FT, IN } from '../lib/units';
+import { withRoad } from '../model/road';
 import { getPlantDef, CONTAINER_SIZES } from '../plants/catalog';
 import { PLANT_SYMBOL_LABELS } from '../plants/symbols';
 import { getItemDef } from '../items/catalog';
@@ -686,8 +687,51 @@ function HardscapeProps({ o, up }: { o: ObjOf<'hardscape'>; up: Up<ObjOf<'hardsc
     }
     return d.water;
   };
+  // Roads (the Road Centerline tool, or Groundwork Native): the same settings as there; the outline follows.
+  const road = o.road;
+  const setRoad = (patch: Partial<RoadSpec>) =>
+    up((d) => {
+      if (!road) return;
+      const next = withRoad(o, { ...road, ...patch });
+      d.road = next.road as any;
+      d.points = next.points as any;
+    });
   return (
     <>
+      {road && (
+        <Section title="Road">
+          <Row label="Lanes">
+            <NumberInput value={road.laneCount} min={1} max={8} step={1} onChange={(v) => setRoad({ laneCount: Math.round(Math.min(8, Math.max(1, v))) })} />
+          </Row>
+          <Row label="Lane width">
+            <LengthInput value={road.laneWidth} onChange={(v) => setRoad({ laneWidth: Math.min(8, Math.max(0.7, v)) })} />
+          </Row>
+          <Row label="Shoulder">
+            <LengthInput value={road.shoulder} onChange={(v) => setRoad({ shoulder: Math.min(5, Math.max(0, v)) })} />
+          </Row>
+          <Row label="Sidewalk">
+            <LengthInput value={road.sidewalk} onChange={(v) => setRoad({ sidewalk: Math.min(5, Math.max(0, v)) })} />
+          </Row>
+          <Row label="Raised curb">
+            <Toggle value={road.curb} onChange={(v) => setRoad({ curb: v })} />
+          </Row>
+          <Row label="Lane marking">
+            <Select
+              value={road.marking}
+              onChange={(v) => setRoad({ marking: v })}
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'dashed', label: 'Dashed' },
+                { value: 'solid', label: 'Solid' },
+                { value: 'double', label: 'Double' },
+              ]}
+            />
+          </Row>
+          <Row label="Crosswalk at end">
+            <Toggle value={road.crosswalk} onChange={(v) => setRoad({ crosswalk: v })} />
+          </Row>
+        </Section>
+      )}
       <Section title={isWater ? 'Water Feature' : 'Hardscape'}>
         <Row label="Kind">
           <Select

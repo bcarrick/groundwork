@@ -8,6 +8,7 @@ import { boolean, clipPolylines, offsetShape, type ExPoly, exRings } from '../..
 import { colorMat, materials, uvScale } from '../materials';
 import { tessellate, tessellateWithSeg, boundsOf, pathCentroid } from '../../geom/path';
 import { buildRailing } from './fence';
+import { roadOutline, roadMarkings } from '../../model/road';
 import { createWaterMaterial, createCausticsMaterial, createWaterfallMaterial } from '../effects';
 
 const DENSE = 0.6;
@@ -115,6 +116,23 @@ export function buildHardscape(o: HardscapeObj, site: SiteModel): THREE.Group {
         }
       }
     }
+  }
+
+  // Roads, as Groundwork Native builds them (SceneRoad.swift): a curb and sidewalk band around the paved area
+  // (raised 14 cm with a curb, 3 cm without) and the lane stripes just above the asphalt.
+  if (o.road) {
+    const r = o.road;
+    const surf = (x: number, y: number) => (follow ? top(x, y) : levelTop);
+    if (r.sidewalk > 0 || r.curb) {
+      const raise = r.curb ? 0.14 : 0.03;
+      const walkRef = { id: 'concrete-broom' };
+      const band = boolean(exRings(roadOutline(r, Math.max(r.curb ? 0.14 : 0, r.sidewalk))), exRings(base), 'difference');
+      const wTop = (x: number, y: number) => surf(x, y) + raise;
+      exTop(multi, band, wTop, walkRef, true);
+      exSides(multi, band, wTop, surf, walkRef);
+    }
+    const stripes = boolean(roadMarkings(r), exRings(base), 'intersection');
+    if (stripes.length) exTop(multi, stripes, (x: number, y: number) => surf(x, y) + 0.006, { id: 'concrete-smooth', tint: '#f1de85' }, true);
   }
 
   const group = multi.toGroup('hardscape');

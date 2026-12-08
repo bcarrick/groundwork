@@ -641,6 +641,115 @@ export async function searchAddresses(query: string): Promise<AddressMatch[]> {
   }));
 }
 
+const isPaidImage = (im: CapturedImage) => /google/i.test(im.source);
+
+function captureSurveyYear(survey: string): number | undefined {
+  const years = (survey.match(/(?:19|20)\d{2}/g) ?? []).map(Number).filter((y) => y >= 1995 && y <= 2100);
+  return years.length ? Math.max(...years) : undefined;
+}
+
+function isCoarseTerrainSource(source?: string): boolean {
+  return !!source && /coarse|terrarium/i.test(source);
+}
+
+/**
+ * Adaptive Groundwork AI prompt built from what was actually captured, with a strict trust order
+ * (field photos > Street View / paid imagery > public aerials, OSM, lidar, parcel) and exact file names.
+ */
+export function buildCapturePrompt(report: PropertyReport): string {
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const day = (iso?: string) => (iso ? iso.slice(0, 10) : '');
+  const imageLabel = (im: CapturedImage) => {
+    const d = day(im.date);
+    return d ? `${im.file} (${d})` : im.file;
+  };
+
+  const street = report.images.filter((im) => im.kind === 'street');
+  const paidAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && isPaidImage(im));
+  const publicAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && !isPaidImage(im));
+  const sheets = report.images.filter((im) => im.kind === 'contact-sheet');
+
+  const hasStreet = street.length > 0;
+  const hasFootprint = (report.footprint?.length ?? 0) > 2;
+  const hasParcelLine = (report.parcelOutline?.length ?? 0) > 2;
+  const lidar = report.lidar;
+  const year = lidar ? captureSurveyYear(lidar.survey) : undefined;
+  const coarse = isCoarseTerrainSource(report.terrainSource);
+  const check = report.addressCheck;
+
+  const lines: string[] = [];
+  if (check?.verdict === 'mismatch') {
+    lines.push(
+      `WARNING: the address check found a mismatch: ${check.summary || 'the records and photos disagree on the house number'} Confirm this is the right property before designing; until then don't trust the parcel, outline or street views as this lot's.`,
+    );
+  }
+
+  const when = day(report.createdAt);
+  lines.push(`Capture of ${report.resolvedAddress || report.address}${when ? `, ${when}` : ''}.`);
+  lines.push(
+    'Task: use Groundwork (via its MCP server tools) to build and render a 3D landscaping design for this property from the inputs below and the attached context.md and photos.',
+  );
+
+  const have: string[] = [];
+  if (hasStreet) have.push(plural(street.length, 'Street View photo'));
+  if (paidAerial.length) have.push(plural(paidAerial.length, 'Google satellite image'));
+  if (publicAerial.length) have.push(plural(publicAerial.length, 'public aerial/map image'));
+  if (hasFootprint) have.push('building outline');
+  if (hasParcelLine) have.push(`parcel outline${report.parcel?.source ? ` (${report.parcel.source})` : ''}`);
+  if (lidar) have.push(`lidar (${lidar.survey}${year ? `, ${year}` : ''}; ${plural(lidar.trees.length, 'tree')})`);
+  if (report.terrainSource) have.push(`terrain: ${report.terrainSource}`);
+  if (check?.verdict === 'confirmed') have.push('address confirmed');
+  lines.push(`Available: ${have.length ? have.join('; ') : 'nothing beyond the address'}.`);
+
+  const missing: string[] = ['field-visit photos'];
+  if (!hasStreet) missing.push('street views');
+  if (!publicAerial.length && !paidAerial.length) missing.push('aerial imagery');
+  if (!hasFootprint) missing.push('building outline');
+  if (!hasParcelLine) missing.push('parcel outline');
+  if (!lidar) missing.push('lidar');
+  if (!report.terrainSource) missing.push('terrain source');
+  lines.push(`Missing: ${missing.join(', ')}.`);
+
+  const flagged: string[] = [];
+  if (report.osmLookupError) flagged.push(`OpenStreetMap lookup failed (${report.osmLookupError})`);
+  if (coarse) flagged.push('terrain is the coarse fallback, not 1 m lidar bare earth');
+  if (check?.verdict === 'unverified') flagged.push(`address unverified${check.summary ? ` (${check.summary})` : ''}`);
+  if (flagged.length) lines.push(`Failed or flagged: ${flagged.join('; ')}.`);
+
+  lines.push('Trust order:');
+  lines.push('1) HIGHEST, field-visit photos taken on site: none in this capture (if the user attaches on-site photos, trust them over everything else).');
+  lines.push(
+    hasStreet || paidAerial.length
+      ? "2) HIGH, Street View and other paid imagery (costly to reacquire): use for the facade, entries, the street-facing yard and anything field photos don't cover."
+      : '2) HIGH, Street View and other paid imagery: none captured.',
+  );
+  lines.push(
+    `3) LOW, cheap public backup (aerial tiles, OpenStreetMap, USGS 3DEP lidar and terrain, county parcel): use for geometry, positions, sizes, grades and lot lines. ${lidar ? (year ? `Lidar was flown in ${year}; plants may have grown or gone since.` : 'Lidar survey date unknown; plants may have changed since.') : ''} OpenStreetMap misses small things (beds, edging, shrubs, small trees, fences).`.replace(/\s+/g, ' '),
+  );
+
+  if (hasStreet) lines.push('No field photos: rely on the street views for landscaping detail and keep plant and bed changes conservative.');
+  else lines.push("No field photos or street views: rely on the aerial plus lidar and don't assume facade or planting details; keep plant and bed changes conservative.");
+  if (!lidar) lines.push('No lidar: treat building heights and tree sizes as estimates.');
+  if (!hasParcelLine) lines.push('No parcel outline: keep new work well inside the visible yard, clear of where the lot lines could be.');
+  if (coarse) lines.push('Coarse terrain: treat grades and slopes as approximate.');
+  if (report.osmLookupError) lines.push('OpenStreetMap failed: a missing outline or feature means unknown, not absent.');
+
+  if (hasStreet) lines.push(`Street View files: ${street.map(imageLabel).join('; ')}.`);
+  const aerialFiles = [...paidAerial, ...publicAerial].map(imageLabel);
+  if (aerialFiles.length || sheets.length) {
+    lines.push(
+      `Aerial/map files: ${aerialFiles.join('; ') || 'none'}${sheets.length ? `. Contact sheets (overviews only): ${sheets.map((s) => s.file).join('; ')}` : ''}.`,
+    );
+  }
+  lines.push(
+    aerialFiles.length || hasStreet || sheets.length
+      ? 'Refer to images only by the file names above; do not invent others.'
+      : 'No image files were captured; do not refer to any image by name.',
+  );
+
+  return lines.join('\n');
+}
+
 export function renderContextMarkdown(report: PropertyReport): string {
   const f = (v: number, digits = 1) => v.toFixed(digits);
   const md: string[] = [];
@@ -1064,11 +1173,11 @@ export function renderContextMarkdown(report: PropertyReport): string {
 
   md.push('## Prompt to build the model');
   md.push('');
-  md.push('Paste this to Claude or ChatGPT along with this file and the key images:');
+  md.push('Paste this to a frontier model along with this file and the key images:');
   md.push('');
-  md.push(
-    '> Using the attached property context and photos, write a Blender 4.x Python script that builds a 3D model of this house and its lot. Use meters and the coordinate system described in the context (x east, y north, z up, origin at the building center). Extrude the footprint outline as the walls, estimate the wall height from the floor count and photos, and build the roof shape you see in the aerial and street views (note the ridge direction and pitch). Add windows, doors, garage, porch, chimney and other details visible in the street-level photos, with simple materials that match the colors. Add the ground plane with the terrain slope, the driveway and walks, and major trees, using the top-down aerial (it has a scale bar) for positions. Organize objects into collections (House, Roof, Openings, Site, Plants) and keep the script easy to adjust, with the key dimensions as variables at the top.',
-  );
+  for (const line of buildCapturePrompt(report).split('\n')) {
+    md.push(`> ${line}`);
+  }
   md.push('');
 
   if (report.notes.length) {
