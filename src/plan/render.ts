@@ -5,6 +5,7 @@ import { kitchenFootprint, prepared } from '../model/site';
 import { arcInfo, pathArea, pathCentroid, pathLength, segAt, segCount, segLength, segMid, tessellate, closestOnSegment, dist, polyArea } from '../geom/path';
 import { thickenPolyline, offsetShape } from '../geom/clip';
 import { roadOutline, roadMarkings } from '../model/road';
+import { planSymbols, type PlanSymbol } from '../model/library';
 import { contours, type TerrainField } from '../terrain/terrain';
 import { materials } from '../three/materials';
 import { getPlantDef } from '../plants/catalog';
@@ -755,6 +756,22 @@ function drawMarkup(ctx: CanvasRenderingContext2D, v: PlanView, o: MarkupObj, st
     case 'symbol': {
       const [sx, sy] = W2S(v, o.points[0].x, o.points[0].y);
       ctx.setLineDash([]);
+      const lib = o.symbolID ? currentSymbols.find((s) => s.id === o.symbolID) : undefined;
+      if (lib) {
+        // A design library symbol, drawn from its paths at `size` wide (Groundwork Native draws it the same).
+        const w = o.size ?? 0.9;
+        ctx.beginPath();
+        for (const path of lib.paths) {
+          path.forEach((q, i) => {
+            const [x, y] = W2S(v, o.points[0].x + w * q.x, o.points[0].y + w * q.y);
+            if (i) ctx.lineTo(x, y);
+            else ctx.moveTo(x, y);
+          });
+        }
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        break;
+      }
       drawSymbol(ctx, o.symbol ?? 'outlet', sx, sy, Math.max(8 * ts, (o.fontSize ?? 0.3) * v.zoom), color);
       break;
     }
@@ -978,7 +995,11 @@ export function drawSymbol(ctx: CanvasRenderingContext2D, id: string, x: number,
 }
 
 /** Draw the plan. */
+/** The project's CAD symbols (built in and from its libraries), for drawing symbol markup this frame. */
+let currentSymbols: PlanSymbol[] = [];
+
 export function drawPlan(ctx: CanvasRenderingContext2D, v: PlanView, project: Project, site: SiteModel, rawStyle: PlanStyle, redraw?: () => void) {
+  currentSymbols = planSymbols(project);
   const appearance = project.planAppearance?.style ?? 'standard';
   const style: PlanStyle =
     appearance === 'cad'
