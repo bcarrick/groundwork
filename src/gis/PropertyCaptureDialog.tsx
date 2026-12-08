@@ -4,10 +4,20 @@
 // built in memory and downloaded as a ZIP; the captured design can be opened straight into the editor.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Copy, Check } from 'lucide-react';
-import { store, addObjects } from '../app/store';
+import { Camera, Download, FileText, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Minus, Maximize2, Copy, Check, Radio } from 'lucide-react';
+import { store, addObjects, useStore } from '../app/store';
+import { listProjects, openAndKeep, type ProjectMeta } from '../app/persistence';
 import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
-import { captureFolderFileCount, defaultCaptureFolder, discardCaptureFolder, downloadCaptureFolder } from '../app/desktop';
+import {
+  captureFolderFileCount,
+  defaultCaptureFolder,
+  discardCaptureFolder,
+  downloadCaptureFolder,
+  isTauri,
+  openInExplorerNative,
+  openPathDefaultNative,
+  pickFolderNative,
+} from '../app/desktop';
 import {
   buildCapturePrompt,
   runPropertyCapture,
@@ -20,6 +30,8 @@ import {
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
 import { CaptureTargetPicker } from './CaptureTargetPicker';
+import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
+  type AddressLocation, type AddressSuggestion } from './addressLookup';
 
 const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
 const BUILD_GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '').trim();
@@ -30,7 +42,37 @@ interface Thumb {
   label: string;
 }
 
-export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Keeps Property Capture mounted outside the single dialog slot: any 'property-capture' dialog request opens (or
+ * brings back) this window, and opening other dialogs while it's minimized doesn't cancel a capture in progress.
+ */
+const FOLDER_KEY = 'groundwork.captureFolder.v1';
+
+export function PropertyCaptureHost() {
+  const dialog = useStore((s) => s.dialog);
+  const capture = useStore((s) => s.capture);
+  useEffect(() => {
+    if (dialog?.kind === 'property-capture') store.set({ dialog: null, capture: { minimized: false } });
+  }, [dialog]);
+  if (!capture) return null;
+  return (
+    <PropertyCaptureDialog
+      minimized={capture.minimized}
+      onMinimize={(minimized) => store.set({ capture: { minimized } })}
+      onClose={() => store.set({ capture: null })}
+    />
+  );
+}
+
+export function PropertyCaptureDialog({
+  onClose,
+  minimized = false,
+  onMinimize,
+}: {
+  onClose: () => void;
+  minimized?: boolean;
+  onMinimize?: (minimized: boolean) => void;
+}) {
   const projectAddress = store.get().project.info.address;
   const [address, setAddress] = useState(projectAddress || '');
   const [matches, setMatches] = useState<AddressMatch[]>([]);
@@ -38,6 +80,10 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [targetPick, setTargetPick] = useState<{ lat: number; lon: number } | undefined>(undefined);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [savedProjects, setSavedProjects] = useState<ProjectMeta[]>([]);
+  const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
+  const [addressMode, setAddressMode] = useState<'paused' | 'typing' | 'searched'>('paused');
+  const addressRequest = useRef(0);
 
   const [googleKey, setGoogleKey] = useState(() => {
     if (BUILD_GOOGLE_KEY) return BUILD_GOOGLE_KEY;
@@ -49,7 +95,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   });
   const [options, setOptions] = useState<CaptureOptions>(() => ({
     siteInfo: true,
-    lidar: false, // LiDAR point clouds need the desktop app (Python); not offered on the web
+    lidar: false, // LiDAR point clouds need the desktop app (Python); only offered there
     aerial: true,
     usgsAerial: true,
     osmMap: true,
@@ -70,6 +116,15 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  // Groundwork Windows saves captures into a folder on disk; the web keeps them in memory for a ZIP download.
+  const [baseFolder, setBaseFolder] = useState(() => {
+    try {
+      return localStorage.getItem(FOLDER_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lidarStatus, setLidarStatus] = useState<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
   const folderRef = useRef<string | null>(null);
 
@@ -94,22 +149,105 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
   };
 
   const selectedMatch = matches.find((m) => m.id === selectedId) ?? null;
+  const savedAddressKeys = new Set<string>();
+  const savedMatches = addressMode === 'paused' ? [] : savedProjects.flatMap((project) => {
+    const label = project.address?.trim();
+    if (!label || !matchesAddress(label, address) || savedAddressKeys.has(addressKey(label))) return [];
+    savedAddressKeys.add(addressKey(label));
+    return [{ project, label }];
+  }).slice(0, 5);
+  const exactSavedAddress = savedMatches.some(({ label }) => addressKey(label) === addressKey(address));
+  const publicSuggestions = suggestions.filter(({ label }) => !savedAddressKeys.has(addressKey(label)));
 
-  const doSearch = async () => {
-    const q = address.trim();
-    if (!q || searching) return;
-    setSearching(true);
+  useEffect(() => {
+    let current = true;
+    void listProjects().then((projects) => {
+      if (current) setSavedProjects(projects);
+    }).catch(() => {});
+    return () => { current = false; addressRequest.current++; };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'setup' || addressMode !== 'typing' || exactSavedAddress || !canSuggestAddresses(address)) return;
+    const controller = new AbortController();
+    const version = addressRequest.current;
+    const timer = window.setTimeout(() => {
+      void suggestNysAddresses(address.trim(), controller.signal).then((results) => {
+        if (addressRequest.current === version && !controller.signal.aborted) setSuggestions(results);
+      }).catch(() => {});
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [address, addressMode, exactSavedAddress, phase]);
+
+  const changeAddress = (text: string) => {
+    addressRequest.current++;
+    setAddress(text);
+    setAddressMode('typing');
+    setSuggestions([]);
+    setMatches([]);
+    setSelectedId(null);
+    setTargetPick(undefined);
+    setSearching(false);
     setSearchError('');
+  };
+
+  const doSearch = async (text = address, key?: string) => {
+    const q = text.trim();
+    if (!q) return;
+    const version = ++addressRequest.current;
+    setSearching(true);
+    setAddressMode(key ? 'paused' : 'searched');
+    setSuggestions([]);
+    setMatches([]);
+    setSelectedId(null);
+    setTargetPick(undefined);
+    setSearchError('');
+    const result = ({ label, point: [lon, lat] }: AddressLocation, source: string): AddressMatch =>
+      ({ id: source + ':' + lon + ',' + lat, label, lat, lon, source });
     try {
-      const found = await searchAddresses(q);
+      const coordinates = key ? undefined : addressCoordinates(q);
+      let found: AddressMatch[];
+      if (coordinates) {
+        found = [result(coordinates, 'Coordinates')];
+      } else if (key) {
+        found = (await findNysAddresses(q, key)).map((match) => result(match, 'NYS Geospatial Services'));
+      } else {
+        let submittedSearchError: unknown;
+        try {
+          found = await searchAddresses(q);
+        } catch (e) {
+          submittedSearchError = e;
+          found = [];
+        }
+        if (addressRequest.current !== version) return;
+        if (!found.length && canSuggestAddresses(q)) {
+          const local = await findNysAddresses(q).catch(() => []);
+          if (addressRequest.current !== version) return;
+          found = local.map((match) => result(match, 'NYS Geospatial Services'));
+          if (!found.length) {
+            const alternatives = await suggestNysAddresses(q).catch(() => []);
+            if (addressRequest.current !== version) return;
+            if (alternatives.length) {
+              setSuggestions(alternatives);
+              return;
+            }
+          }
+        }
+        if (!found.length && submittedSearchError) throw submittedSearchError;
+      }
+      if (addressRequest.current !== version) return;
       setMatches(found);
       setSelectedId(found[0]?.id ?? null);
-      setTargetPick(undefined);
-      if (!found.length) setSearchError('No matches. Try adding city, state, or ZIP code.');
+      if (found.length) setAddressMode('paused');
+      else setSearchError('No matching address. Check the street number and add a city or ZIP code.');
     } catch (e) {
-      setSearchError(e instanceof Error ? e.message : String(e));
+      if (addressRequest.current === version) setSearchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (addressRequest.current === version) setSearching(false);
     }
-    setSearching(false);
   };
 
   const startCapture = async () => {
@@ -136,9 +274,10 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
     setLastReport(null);
     setDesign(null);
     setErrorMsg('');
+    setLidarStatus(undefined);
 
     try {
-      const targetBase = await defaultCaptureFolder();
+      const targetBase = baseFolder || (await defaultCaptureFolder());
       const res = await runPropertyCapture({
         match: selectedMatch,
         address: address.trim() || selectedMatch.label,
@@ -154,6 +293,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
           setDone(ev.done);
           setTotal(Math.max(1, ev.total));
           setStatusMsg(ev.message);
+          setLidarStatus(ev.background);
           if (ev.previewDataUrl) {
             setThumbs((prev) => [{ id: `${ev.file ?? prev.length}-${Date.now()}`, src: ev.previewDataUrl!, label: ev.file ?? '' }, ...prev].slice(0, 48));
           }
@@ -163,22 +303,43 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
       setLastReport(res.report);
       setDesign(res.design ?? null);
       setPhase('finished');
+      if (store.get().capture?.minimized) {
+        store.toast(`Property capture finished: ${address.trim() || selectedMatch.label}`, 'success', { label: 'Show', run: () => onMinimize?.(false) });
+      }
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') {
         setPhase('cancelled');
       } else {
         setErrorMsg(e instanceof Error ? e.message : String(e));
         setPhase('failed');
+        if (store.get().capture?.minimized) {
+          store.toast('Property capture failed', 'error', { label: 'Show', run: () => onMinimize?.(false) });
+        }
       }
     } finally {
       abortRef.current = null;
     }
   };
 
+  useEffect(() => {
+    if (isTauri() && !baseFolder) void defaultCaptureFolder().then((f) => setBaseFolder(f));
+  }, [baseFolder]);
+
+  const chooseFolder = async () => {
+    const picked = await pickFolderNative(baseFolder || undefined);
+    if (!picked) return;
+    setBaseFolder(picked);
+    try {
+      localStorage.setItem(FOLDER_KEY, picked);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const openDesign = () => {
     if (!design) return;
-    store.loadProject(structuredClone(design));
-    store.toast(`Opened ${lastReport?.designFile ?? 'the captured design'}`, 'success');
+    void openAndKeep(structuredClone(design));
+    store.toast(`Opened ${lastReport?.designFile ?? 'the captured design'} — it's in your projects`, 'success');
     onClose();
   };
 
@@ -209,6 +370,40 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
 
   const progressPct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
   const check = lastReport?.addressCheck;
+  const canMinimize = !!onMinimize && phase !== 'setup';
+
+  if (minimized && canMinimize) {
+    const title =
+      phase === 'running' ? `Capturing property… ${progressPct}%` : phase === 'finished' ? 'Property capture ready' : phase === 'failed' ? 'Property capture failed' : 'Property capture cancelled';
+    return (
+      <div className={'capture-pill ' + phase} role="status" aria-live="polite">
+        <button className="capture-pill-main" onClick={() => onMinimize(false)} title="Show Property Capture">
+          {phase === 'finished' ? <CheckCircle2 size={15} color="#2f9e44" /> : phase === 'failed' ? <AlertTriangle size={15} color="#e03131" /> : <Camera size={15} />}
+          <span className="capture-pill-text">
+            <span className="capture-pill-title">{title}</span>
+            <span className="capture-pill-sub">{phase === 'running' ? statusMsg : address.trim() || selectedMatch?.label}</span>
+            {phase === 'running' && (
+              <span className="capture-pill-bar">
+                <span style={{ width: `${progressPct}%` }} />
+              </span>
+            )}
+          </span>
+        </button>
+        <button className="icon-btn" onClick={() => onMinimize(false)} aria-label="Show Property Capture" title="Show">
+          <Maximize2 size={14} />
+        </button>
+        {phase === 'running' ? (
+          <button className="icon-btn" onClick={() => abortRef.current?.abort()} aria-label="Cancel capture" title="Cancel capture">
+            <X size={14} />
+          </button>
+        ) : (
+          <button className="icon-btn" onClick={onClose} aria-label="Close Property Capture" title="Close">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && phase !== 'running' && onClose()}>
@@ -216,6 +411,11 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
         <div className="modal-head">
           <Camera size={16} />
           <span className="grow">Capture Property from Address</span>
+          {canMinimize && (
+            <button className="icon-btn" onClick={() => onMinimize(true)} aria-label="Minimize" title="Minimize: keep capturing in the corner while you work">
+              <Minus size={16} />
+            </button>
+          )}
           <button className="icon-btn" onClick={() => (phase === 'running' ? abortRef.current?.abort() : onClose())} aria-label="Close">
             <X size={16} />
           </button>
@@ -236,10 +436,16 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 }}
               >
                 <div style={{ flex: 1 }}>
-                  <TextInput
+                  <input
+                    className="input"
+                    aria-label="Property address or coordinates"
                     value={address}
-                    onChange={setAddress}
+                    onFocus={() => {
+                      if (!selectedMatch && !searching && addressMode === 'paused') setAddressMode('typing');
+                    }}
+                    onChange={(event) => changeAddress(event.target.value)}
                     placeholder="Street address, city, state or ZIP"
+                    autoComplete="off"
                   />
                 </div>
                 <Button type="submit" variant="primary" icon={<Search size={14} />} disabled={searching || !address.trim()}>
@@ -247,13 +453,34 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 </Button>
               </form>
 
+              {(savedMatches.length > 0 || publicSuggestions.length > 0) && (
+                <div role="group" aria-label="Address suggestions" style={{ display: 'grid', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+                  {savedMatches.map(({ project, label }) => (
+                    <Button key={project.id} type="button" icon={<FolderOpen size={14} />} disabled={searching}
+                      style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left' }}
+                      onClick={() => { setAddress(label); void doSearch(label); }}>
+                      <span>{label}<small style={{ display: 'block' }}>Saved project · {project.name}</small></span>
+                    </Button>
+                  ))}
+                  {publicSuggestions.map(({ label, key }) => (
+                    <Button key={key} type="button" icon={<MapPin size={14} />} disabled={searching}
+                      style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left' }}
+                      onClick={() => { setAddress(label); void doSearch(label, key); }}>
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
               {searchError && <div style={{ color: '#c92a2a', fontSize: 12 }}>{searchError}</div>}
 
               {matches.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
                   {matches.map((m) => (
-                    <div
+                    <button
                       key={m.id}
+                      type="button"
+                      aria-pressed={m.id === selectedId}
                       onClick={() => {
                         if (m.id !== selectedId) setTargetPick(undefined);
                         setSelectedId(m.id);
@@ -264,6 +491,9 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                         gap: 8,
                         padding: '6px 8px',
                         borderRadius: 4,
+                        border: 0,
+                        color: 'inherit',
+                        textAlign: 'left',
                         fontSize: 12,
                         cursor: 'pointer',
                         background: m.id === selectedId ? 'rgba(47,107,59,0.18)' : 'transparent',
@@ -272,7 +502,7 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                       <MapPin size={13} />
                       <span style={{ flex: 1 }}>{m.label}</span>
                       <span style={{ opacity: 0.6, fontSize: 11 }}>{m.lat.toFixed(4)}, {m.lon.toFixed(4)}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -306,6 +536,15 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                   label="USA Structures & OSM outline, county parcel & 3DEP 1 m slope"
                 />
               </Row>
+              {isTauri() && (
+                <Row label="USGS LiDAR (US)">
+                  <Toggle
+                    value={Boolean(options.lidar)}
+                    onChange={(v) => setOptions({ ...options, lidar: v })}
+                    label="Roof heights/planes, trees, .ply point cloud & 1 m .obj mesh (sets up Python once)"
+                  />
+                </Row>
+              )}
               <Row label="Esri aerials">
                 <Toggle value={options.aerial} onChange={(v) => setOptions({ ...options, aerial: v })} label="Top-down, annotated (outlines/lot/scale), close-up" />
               </Row>
@@ -335,10 +574,22 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                   <Row label="Google API Key">
                     <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static / Maps Static API)" />
                   </Row>
-                  <div className="tip" style={{ marginTop: -4 }}>
-                    The key is stored only in this browser. If you restrict it by website, allow this site's address.
-                  </div>
+                  {!isTauri() && (
+                    <div className="tip" style={{ marginTop: -4 }}>
+                      The key is stored only in this browser. If you restrict it by website, allow this site's address.
+                    </div>
+                  )}
                 </>
+              )}
+              {isTauri() && (
+                <Row label="Save folder">
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', width: '100%' }}>
+                    <input className="input" style={{ flex: 1 }} value={baseFolder} readOnly />
+                    <Button small icon={<FolderOpen size={13} />} onClick={chooseFolder}>
+                      Choose…
+                    </Button>
+                  </div>
+                </Row>
               )}
             </>
           ) : (
@@ -359,6 +610,13 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
               <div className="progress">
                 <div style={{ width: `${phase === 'finished' ? 100 : progressPct}%` }} />
               </div>
+
+              {lidarStatus && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.85 }}>
+                  <Radio size={13} />
+                  <span>LiDAR: {lidarStatus}</span>
+                </div>
+              )}
 
 
               {phase === 'finished' && check && (
@@ -406,6 +664,11 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 </div>
               )}
 
+              {outputFolder && isTauri() && (
+                <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
+                  Folder: <code>{outputFolder}</code>
+                </div>
+              )}
               {outputFolder && phase !== 'running' && captureFolderFileCount(outputFolder) > 0 && (
                 <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
                   {captureFolderFileCount(outputFolder)} files ready to download as <code>{outputFolder}.zip</code>
@@ -457,6 +720,16 @@ export function PropertyCaptureDialog({ onClose }: { onClose: () => void }) {
                 >
                   {copiedPrompt ? 'Copied' : 'Copy Prompt'}
                 </Button>
+              )}
+              {outputFolder && isTauri() && (
+                <>
+                  <Button icon={<FolderOpen size={14} />} onClick={() => void openInExplorerNative(`${outputFolder}\\context.md`)}>
+                    Open Folder
+                  </Button>
+                  <Button icon={<FileText size={14} />} onClick={() => void openPathDefaultNative(`${outputFolder}\\context.md`)}>
+                    Open context.md
+                  </Button>
+                </>
               )}
               {outputFolder && captureFolderFileCount(outputFolder) > 0 && (
                 <Button icon={<Download size={14} />} disabled={zipping} onClick={downloadZip}>

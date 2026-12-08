@@ -112,15 +112,21 @@ export interface AppState {
   config: Config;
   dirty: boolean;
   lastSaved: number | null;
+  /** Library autosave status, shown next to the project name. */
+  saveState: 'idle' | 'saving' | 'error';
+  /** Phones and tablets: the design can be looked at and its text details edited, but not drawn or moved. */
+  viewOnly: boolean;
   library: { tab: 'draw' | 'plants' | 'items' | 'materials' | 'templates' | 'presets'; search: string; category: string };
   panel: { left: boolean; right: boolean };
   dialog: null | { kind: string; data?: any };
+  /** Property Capture runs in its own window (not the single dialog slot) so it can be minimized and keep going. */
+  capture: null | { minimized: boolean };
   presentation: boolean;
   walk: null | 'walk' | 'fly';
   constructionView: 'markup' | 'pages';
   activeLayer: string;
   activePage: string | null;
-  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success' }[];
+  toasts: { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: { label: string; run: () => void } }[];
   canUndo: boolean;
   canRedo: boolean;
   /** increments to request re-render of overlays (tool previews) */
@@ -200,9 +206,12 @@ class Store {
       config,
       dirty: false,
       lastSaved: null,
+      saveState: 'idle',
+      viewOnly: false,
       library: { tab: 'draw', search: '', category: '' },
       panel: { left: true, right: true },
       dialog: null,
+      capture: null,
       presentation: false,
       walk: null,
       constructionView: 'markup',
@@ -338,10 +347,16 @@ class Store {
     this.emit();
   }
 
-  toast(text: string, kind: 'info' | 'error' | 'success' = 'info') {
+  /** Show a short message. An optional action adds a button (e.g. Undo) and keeps the toast up longer. */
+  toast(text: string, kind: 'info' | 'error' | 'success' = 'info', action?: { label: string; run: () => void }) {
     const id = this.toastId++;
-    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-    setTimeout(() => this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3500);
+    this.set((s) => ({ toasts: [...s.toasts, { id, text, kind, action }] }));
+    setTimeout(() => this.dismissToast(id), action ? 10000 : kind === 'error' ? 6000 : 3500);
+    return id;
+  }
+
+  dismissToast(id: number) {
+    this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   }
 
   bumpOverlay() {

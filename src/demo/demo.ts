@@ -24,9 +24,12 @@ import { circlePath, rectPath } from '../geom/path';
 import { FT, IN } from '../lib/units';
 import { uid } from '../lib/random';
 
+/** The sample's placeholder client; never added to the real client directory. */
+export const SAMPLE_CLIENT = 'Sample Client';
+
 export function buildDemoProject(): Project {
   const p = newProject('Sample Backyard', 80, 120);
-  p.info = { client: 'Sample Client', clientPhone: '', clientEmail: '', address: '123 Garden Lane', designer: 'Groundwork', company: 'Groundwork Landscapes', notes: 'Sample project' };
+  p.info = { client: SAMPLE_CLIENT, clientPhone: '', clientEmail: '', address: '123 Garden Lane', designer: 'Groundwork', company: 'Groundwork Landscapes', notes: 'Sample project' };
   p.terrain.slope = { enabled: true, angle: 90, points: [{ d: -18.3, h: -0.7 }, { d: 18.3, h: 0.35 }] };
   p.site.zone = 7;
   p.env.time = 16.5;

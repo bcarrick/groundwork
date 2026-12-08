@@ -1,42 +1,100 @@
 // Local persistence (IndexedDB): projects, autosave revisions, and project media.
+// Each signed-in account gets its own set of databases (useUserStorage); projects and clients are also
+// synced to that account in the cloud (src/cloud/sync.ts), with these databases as the fast offline copy.
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { Project } from '../model/types';
-import type { OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
+import type { ActivityEntry, ClientRecord, OptionTier, ProjectCrm, ProjectStatus } from '../crm/types';
 import { defaultProjectCrm, stageMeta } from '../crm/types';
 import { syncClientFromProject } from '../crm/clients';
 import { store } from './store';
-import { newProject } from '../model/defaults';
-import { SiteModel } from '../model/site';
-import { computeEstimate } from '../data/smartData';
 import { uid } from '../lib/random';
 import { isTauri, openProjectTextNative, saveBlobNative } from './desktop';
-import { fromSharedFile, projectFileText } from './interop';
+import { projectFileText } from './interop';
+import { metaFromProject, type ProjectMeta } from './projectMeta';
+import { migrate, parseProjectText } from './projectFile';
 
-const projectsDB = createStore('groundwork-projects', 'projects');
-const metaDB = createStore('groundwork-meta', 'meta');
-const mediaDB = createStore('groundwork-media', 'media');
-const autosaveDB = createStore('groundwork-autosave', 'autosave');
+export { migrate, parseProjectText };
+import { edition } from './edition';
+import { listClients, putClientLocal, removeClientLocal, useClientStorage, legacyClientsDB, clientsStore } from '../crm/clients';
 
-export interface ProjectMeta {
-  id: string;
-  name: string;
-  modified: number;
-  thumb?: string;
-  client?: string;
-  clientId?: string;
-  clientPhone?: string;
-  clientEmail?: string;
-  address?: string;
-  objects: number;
-  status?: ProjectStatus;
-  estimateTotal?: number;
-  followUpDate?: string;
-  followUpNote?: string;
-  optionTier?: OptionTier;
-  optionLabel?: string;
-  quoteNumber?: string;
-  pendingRevisions?: number;
+type Store = ReturnType<typeof createStore>;
+const legacy = {
+  projects: createStore('groundwork-projects', 'projects'),
+  meta: createStore('groundwork-meta', 'meta'),
+  media: createStore('groundwork-media', 'media'),
+  autosave: createStore('groundwork-autosave', 'autosave'),
+};
+let projectsDB: Store = legacy.projects;
+let metaDB: Store = legacy.meta;
+let mediaDB: Store = legacy.media;
+let autosaveDB: Store = legacy.autosave;
+
+/** Point all local storage at one account's own databases (separate per user on a shared computer). */
+export function useUserStorage(userId: string) {
+  const ns = (name: string) => `${name}-${userId}`;
+  projectsDB = createStore(ns('groundwork-projects'), 'projects');
+  metaDB = createStore(ns('groundwork-meta'), 'meta');
+  mediaDB = createStore(ns('groundwork-media'), 'media');
+  autosaveDB = createStore(ns('groundwork-autosave'), 'autosave');
+  useClientStorage(userId);
 }
+
+const LEGACY_MOVED = 'groundwork.legacyDataMovedTo';
+/**
+ * Move projects saved before sign-in existed (the shared, un-namespaced databases) into the first account
+ * that signs in on this browser. Runs once per browser; later accounts start empty.
+ */
+export async function adoptLegacyData(userId: string): Promise<number> {
+  if (localStorage.getItem(LEGACY_MOVED)) return 0;
+  let moved = 0;
+  const copyAll = async (from: Store, to: Store) => {
+    for (const k of await keys(from)) {
+      const v = await get(k, from);
+      if (v !== undefined && (await get(k, to)) === undefined) {
+        await set(k, v, to);
+        if (from === legacy.projects) moved++;
+      }
+    }
+  };
+  await copyAll(legacy.projects, projectsDB);
+  await copyAll(legacy.autosave, autosaveDB);
+  await copyAll(legacy.media, mediaDB);
+  await copyAll(legacyClientsDB, clientsStore());
+  const oldIndex = ((await get('index', legacy.meta)) as ProjectMeta[] | undefined) ?? [];
+  const newIndex = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  const merged = [...newIndex, ...oldIndex.filter((m) => !newIndex.some((n) => n.id === m.id))];
+  await set('index', merged, metaDB);
+  localStorage.setItem(LEGACY_MOVED, userId);
+  return moved;
+}
+
+/** The local side of cloud sync: reads and writes that don't trigger another upload. */
+/** This device's project and client storage, as the cloud sync (where there is one) reads and writes it. */
+export interface LocalStore {
+  listProjects(): Promise<ProjectMeta[]>;
+  getProject(id: string): Promise<Project | null>;
+  /** Write a downloaded project locally without scheduling another upload. */
+  putProject(p: Project, meta: ProjectMeta): Promise<void>;
+  removeProject(id: string): Promise<void>;
+  listClients(): Promise<ClientRecord[]>;
+  putClient(c: ClientRecord): Promise<void>;
+  removeClient(id: string): Promise<void>;
+}
+
+export const localStore: LocalStore = {
+  listProjects: () => listProjects(),
+  getProject: (id) => get(id, projectsDB) as Promise<Project | null>,
+  putProject: async (p, meta) => {
+    await set(p.id, p, projectsDB);
+    await writeIndex(meta, { upload: false });
+  },
+  removeProject: (id) => deleteProject(id, { cloud: false }),
+  listClients: () => listClients(),
+  putClient: (c) => putClientLocal(c),
+  removeClient: (id) => removeClientLocal(id),
+};
+
+export type { ProjectMeta } from './projectMeta';
 
 export interface MediaItem {
   id: string;
@@ -60,52 +118,19 @@ export async function listProjects(): Promise<ProjectMeta[]> {
   return list.sort((a, b) => b.modified - a.modified);
 }
 
-async function writeIndex(meta: ProjectMeta) {
+/** Every change to a saved project ends here, so this is also where its cloud upload is scheduled. */
+async function writeIndex(meta: ProjectMeta, opts: { upload?: boolean } = {}) {
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
   const i = list.findIndex((m) => m.id === meta.id);
   if (i >= 0) list[i] = { ...list[i], ...meta };
   else list.push(meta);
   await set('index', list, metaDB);
+  if (opts.upload !== false) edition.cloud?.scheduleProjectUpload(meta.id);
 }
 
 let thumbProvider: (() => Promise<string | undefined>) | null = null;
 export function setThumbnailProvider(fn: () => Promise<string | undefined>) {
   thumbProvider = fn;
-}
-
-function computeProjectEstimateTotal(p: Project): number {
-  try {
-    const site = new SiteModel(p);
-    const est = computeEstimate(p, site);
-    return Math.round(est.reduce((sum, l) => sum + l.total, 0) * 100) / 100;
-  } catch {
-    return 0;
-  }
-}
-
-function metaFromProject(copy: Project, thumb?: string): ProjectMeta {
-  const crm = copy.crm ?? defaultProjectCrm(copy.id);
-  const pendingRevisions = (crm.revisions ?? []).filter((r) => !r.done).length;
-  return {
-    id: copy.id,
-    name: copy.name,
-    modified: copy.modified,
-    client: copy.info.client || undefined,
-    clientId: crm.clientId,
-    clientPhone: copy.info.clientPhone || undefined,
-    clientEmail: copy.info.clientEmail || undefined,
-    address: copy.info.address || undefined,
-    objects: copy.objects.length,
-    status: crm.status ?? 'designing',
-    estimateTotal: computeProjectEstimateTotal(copy),
-    followUpDate: crm.followUpDate || undefined,
-    followUpNote: crm.followUpNote || undefined,
-    optionTier: crm.optionTier || '',
-    optionLabel: crm.optionLabel || undefined,
-    quoteNumber: crm.quoteNumber || undefined,
-    pendingRevisions,
-    ...(thumb ? { thumb } : {}),
-  };
 }
 
 export async function saveProject(p: Project = store.get().project, opts: { thumb?: boolean } = {}): Promise<void> {
@@ -129,6 +154,8 @@ export async function saveProject(p: Project = store.get().project, opts: { thum
     }
   }
   await writeIndex(metaFromProject(copy, thumb));
+  // Only mark the editor clean if nothing changed while this save was running.
+  const unchanged = store.get().project === p;
   // If saving the active editor project and clientId was newly assigned, persist it on the store silently
   const cur = store.get().project;
   if (cur.id === copy.id && copy.crm?.clientId && cur.crm?.clientId !== copy.crm.clientId) {
@@ -137,7 +164,7 @@ export async function saveProject(p: Project = store.get().project, opts: { thum
       d.crm.clientId = copy.crm!.clientId;
     }, { history: false });
   }
-  store.set({ dirty: false, lastSaved: Date.now() });
+  if (cur.id === copy.id) store.set(unchanged ? { dirty: false, lastSaved: Date.now() } : { lastSaved: Date.now() });
 }
 
 /** Update CRM metadata (status, follow-up date/note, client link, option tier) directly from Home/Pipeline without opening the editor. */
@@ -165,6 +192,28 @@ export async function updateProjectCrmFromHome(
   const meta = metaFromProject(updated);
   await writeIndex(meta);
   return meta;
+}
+
+/**
+ * Keep a project that isn't open in the editor (Field visit imports). Refuses to overwrite a saved project,
+ * and leaves the client directory alone (the import copies the client link instead of re-syncing details).
+ */
+export async function saveNewProject(p: Project): Promise<void> {
+  if (await get(p.id, projectsDB)) throw new Error(`A project with id ${p.id} already exists`);
+  await set(p.id, p, projectsDB);
+  await writeIndex(metaFromProject(p));
+}
+
+/** Add one activity to a saved project's CRM log unless an entry with that id is there; nothing else changes. */
+export async function addProjectActivityOnce(id: string, entry: ActivityEntry): Promise<void> {
+  const existing = (await get(id, projectsDB)) as Project | undefined;
+  if (!existing || existing.crm?.activities?.some((a) => a.id === entry.id)) return;
+  const crm: ProjectCrm = { ...defaultProjectCrm(existing.id), ...(existing.crm ?? {}) };
+  crm.activities = [entry, ...(crm.activities ?? [])];
+  const updated: Project = { ...existing, crm, modified: Date.now() };
+  await set(id, updated, projectsDB);
+  const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  await writeIndex(metaFromProject(updated, list.find((m) => m.id === id)?.thumb));
 }
 
 /** Duplicate an existing saved project as a new Good/Better/Best design option linked to the same client. */
@@ -198,12 +247,47 @@ export async function duplicateProjectAsOption(
   return copy;
 }
 
+/** Rename a saved project from the Home screen. */
+export async function renameProject(id: string, name: string): Promise<void> {
+  const p = await loadProject(id);
+  const clean = name.trim();
+  if (!p || !clean || clean === p.name) return;
+  const updated: Project = { ...p, name: clean, modified: Date.now() };
+  await set(id, updated, projectsDB);
+  await writeIndex({ ...metaFromProject(updated), modified: updated.modified });
+  if (store.get().project.id === id) store.update((d) => void (d.name = clean), { history: false });
+}
+
+/** Copy a saved project ("Name (copy)") and return the new one's id. Keeps the thumbnail. */
+export async function duplicateProject(id: string): Promise<string | null> {
+  const src = await loadProject(id);
+  if (!src) return null;
+  const now = Date.now();
+  const copy: Project = JSON.parse(JSON.stringify(src));
+  copy.id = uid('prj');
+  copy.name = `${src.name} (copy)`;
+  copy.created = now;
+  copy.modified = now;
+  copy.crm = { ...defaultProjectCrm(copy.id), ...(src.crm ?? {}), quoteNumber: defaultProjectCrm(copy.id).quoteNumber, activities: [] };
+  await set(copy.id, copy, projectsDB);
+  const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
+  await writeIndex(metaFromProject(copy, list.find((m) => m.id === id)?.thumb));
+  return copy.id;
+}
+
+/** Download a saved project as a .gwnative file without opening it. */
+export async function exportSavedProject(id: string): Promise<void> {
+  const p = await loadProject(id);
+  if (p) exportProjectFile(p);
+}
+
 export async function loadProject(id: string): Promise<Project | null> {
   const p = (await get(id, projectsDB)) as Project | undefined;
   return p ? migrate(p) : null;
 }
 
-export async function deleteProject(id: string) {
+export async function deleteProject(id: string, opts: { cloud?: boolean } = {}) {
+  if (opts.cloud !== false) void edition.cloud?.deleteCloudProject(id);
   await del(id, projectsDB);
   await del(id, autosaveDB);
   const list = ((await get('index', metaDB)) as ProjectMeta[] | undefined) ?? [];
@@ -218,29 +302,91 @@ export async function deleteProject(id: string) {
   }
 }
 
-/** Fill in fields added in later versions so old files keep opening. */
-export function migrate(p: Project): Project {
-  const d = newProject();
-  const out: Project = { ...d, ...p, info: { ...d.info, ...(p.info ?? {}) }, env: { ...d.env, ...(p.env ?? {}) }, terrain: { ...d.terrain, ...(p.terrain ?? {}) }, storyboard: { ...d.storyboard, ...(p.storyboard ?? {}) } };
-  out.layers = p.layers?.length ? p.layers : d.layers;
-  out.pages = p.pages?.length ? p.pages : d.pages;
-  out.cameras = p.cameras ?? [];
-  out.customMaterials = p.customMaterials ?? [];
-  out.prices = p.prices ?? {};
-  out.objects = (p.objects ?? []).filter((o) => o && o.id && o.type);
-  out.planAppearance = p.planAppearance ?? { style: 'standard' };
-  out.customEstimateItems = p.customEstimateItems ?? [];
-  if (p.photoDesign) out.photoDesign = p.photoDesign;
-  if (p.importedModels) out.importedModels = p.importedModels;
-  if (p.importedMaterials) out.importedMaterials = p.importedMaterials;
-  if (p.initialCameraID) out.initialCameraID = p.initialCameraID;
-  out.crm = { ...defaultProjectCrm(out.id), ...(p.crm ?? {}) };
-  return out;
+// ------------------------------------------------------------------ autosave
+// Every change is saved to the project library shortly after it's made (like a document in Google Docs),
+// so the Home screen always shows the latest version and nothing is lost if the tab closes. Saves run one
+// at a time; the 3D thumbnail is refreshed at most every THUMB_EVERY_MS. A rolling set of revision
+// snapshots (every few minutes) is kept as a second safety net.
+const SAVE_DELAY_MS = 1200;
+const THUMB_EVERY_MS = 30_000;
+let saveTimer: number | null = null;
+let saving: Promise<void> | null = null;
+let lastThumbAt = 0;
+let lastThumbProject = '';
+let watching = false;
+
+function runSave(withThumb: boolean): Promise<void> {
+  const s = store.get();
+  if (s.screen !== 'editor' || !s.dirty) return saving ?? Promise.resolve();
+  const thumb = withThumb || lastThumbProject !== s.project.id || Date.now() - lastThumbAt > THUMB_EVERY_MS;
+  const job = (saving ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => {
+      const cur = store.get();
+      if (cur.screen !== 'editor' || !cur.dirty) return;
+      store.set({ saveState: 'saving' });
+      try {
+        await saveProject(cur.project, { thumb });
+        if (thumb) {
+          lastThumbAt = Date.now();
+          lastThumbProject = cur.project.id;
+        }
+        store.set({ saveState: 'idle' });
+      } catch (e) {
+        store.set({ saveState: 'error' });
+        throw e;
+      }
+    });
+  saving = job.finally(() => {
+    if (saving === job) saving = null;
+  });
+  return saving;
 }
 
-// ------------------------------------------------------------------ autosave
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    // Don't save half-way through a drag; the end of the gesture triggers another change.
+    if (store.inTransaction()) return scheduleSave();
+    runSave(false).catch((e) => store.toast('Autosave failed: ' + (e as Error).message, 'error'));
+  }, SAVE_DELAY_MS);
+}
+
+/** Save pending changes right away (before leaving the editor, closing the tab, exporting...). */
+export async function flushSave(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  await runSave(true);
+}
+
+/** Open a project in the editor and keep it in the library straight away (new, imported, captured). */
+export async function openAndKeep(p: Project): Promise<void> {
+  store.loadProject(p);
+  store.set({ dirty: true });
+  await flushSave();
+}
+
 let autosaveTimer: number | null = null;
 export function startAutosave() {
+  if (!watching) {
+    watching = true;
+    let lastProject = store.get().project;
+    store.subscribe(() => {
+      const s = store.get();
+      if (s.project !== lastProject) {
+        lastProject = s.project;
+        if (s.screen === 'editor' && s.dirty) scheduleSave();
+      }
+    });
+    // Leaving the tab (switching apps, closing, reloading) saves immediately.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void flushSave().catch(() => undefined);
+    });
+    window.addEventListener('pagehide', () => void flushSave().catch(() => undefined));
+  }
   if (autosaveTimer) clearInterval(autosaveTimer);
   const minutes = Math.max(1, Math.min(60, store.get().config.autosaveMinutes || 5));
   autosaveTimer = window.setInterval(async () => {
@@ -332,13 +478,6 @@ export function pickFile(accept: string): Promise<File | null> {
   });
 }
 
-export function parseProjectText(text: string): Project {
-  const raw = JSON.parse(text);
-  if (raw?.format !== 'groundwork') throw new Error('Not a Groundwork project file');
-  const m = migrate(fromSharedFile(raw));
-  m.id = uid('prj');
-  return m;
-}
 
 export async function importProjectFile(): Promise<Project | null> {
   try {
