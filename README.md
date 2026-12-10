@@ -69,7 +69,7 @@ Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates 
 
 ## Releasing
 
-To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions runs the same script for version tags and attaches the resulting DMG to a GitHub Release.
+To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions runs the same script after every push to `main` and for version tags, then attaches the resulting DMG to a GitHub Release.
 
 ### Local release setup
 
@@ -103,7 +103,9 @@ Add these repository secrets under **Settings > Secrets and variables > Actions*
 
 The workflow imports the certificate and notary credentials into an ephemeral keychain on the macOS runner. The built-in GitHub token only receives `contents: write` permission for creating the release and uploading its asset.
 
-For a tagged release:
+Every push to `main` creates a uniquely named `build-<run>-<commit>` release, so merging a pull request or pushing a direct change produces a new downloadable DMG without manual tagging. The app version in `App/Info.plist` still controls the version in the app and DMG filename.
+
+For a user-facing versioned release:
 
 1. Set `CFBundleShortVersionString` in `App/Info.plist` to the release version and update `CFBundleVersion` as needed.
 2. Commit and push the change.
@@ -114,7 +116,7 @@ For a tagged release:
    git push origin v0.2
    ```
 
-The workflow stops if the tag and app version do not match. If tests, signing, notarization, and packaging succeed, it creates or updates a GitHub Release and uploads `Groundwork-Native-<version>.dmg` as a release asset.
+The workflow stops if an explicit `v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing, notarization, and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
 
 To download it, open this repository on GitHub, select **Releases** in the right-hand sidebar (or open the repository's **Releases** page), choose the tag, expand **Assets**, and download the `.dmg` file.
 
