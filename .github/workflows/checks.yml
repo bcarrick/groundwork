@@ -1,4 +1,4 @@
-name: Check
+name: Checks
 
 on:
   pull_request:
@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   check:
+    name: Typecheck, test and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

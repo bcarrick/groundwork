@@ -10,12 +10,12 @@ It opens and saves `.groundwork.json` (format `"groundwork"`, version `1`) proje
 
 You do **not** need Node.js, Rust, or Visual Studio installed on a Windows PC to install and run Groundwork.
 
-Every push to `main` that changes `apps/windows` or `packages/studio` (or a tag `windows-v*`) runs [`.github/workflows/build-windows.yml`](../../.github/workflows/build-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
+Every push to `main` that changes `apps/windows` or `packages/studio` (or a tag `windows-v*`) runs [`.github/workflows/release-windows.yml`](../../.github/workflows/release-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
 
 - **NSIS Setup (`Groundwork_0.1.0_x64-setup.exe`)** — recommended one-click installer (installs for the current user with no admin prompt, and silently installs WebView2 if missing)
 - **MSI (`Groundwork_0.1.0_x64_en-US.msi`)** — standard Windows Installer package
 
-Download the latest build from **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `windows-v*`; releases before the move are tagged `v*` in the archived groundwork-windows repo), double-click the `.exe`, and run Groundwork. *(Unsigned builds show a one-time Windows SmartScreen "More info → Run anyway" prompt.)*
+Download the latest build from **Actions → Release · Windows → Artifacts** (or **Releases** for tagged versions `windows-v*`; releases before the move are tagged `v*` in the archived groundwork-windows repo), double-click the `.exe`, and run Groundwork. *(Unsigned builds show a one-time Windows SmartScreen "More info → Run anyway" prompt.)*
 
 ## What's Included
 

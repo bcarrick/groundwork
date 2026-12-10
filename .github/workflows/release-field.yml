@@ -1,4 +1,4 @@
-name: Release Groundwork Field (iOS and Android)
+name: Release · Field (Android and iOS)
 
 on:
   push:
@@ -133,7 +133,7 @@ jobs:
           retention-days: 7
 
   android:
-    name: Build Android release
+    name: Build Android
     needs: validate
     runs-on: ubuntu-latest
     defaults:
@@ -248,7 +248,7 @@ jobs:
           retention-days: 7
 
   ios:
-    name: Build iOS release
+    name: Build iOS
     needs: validate
     if: needs.validate.outputs.ios_signed == 'true'
     runs-on: macos-15
@@ -437,7 +437,7 @@ jobs:
           retention-days: 7
 
   release:
-    name: Publish GitHub Release
+    name: Publish release
     needs:
       - android
       - ios
