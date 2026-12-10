@@ -60,7 +60,7 @@ jobs:
       - name: Run tests
         run: xcrun --sdk macosx swift test
 
-      - name: Import signing certificate and configure notarization
+      - name: Import signing certificate and configure notarization (if configured)
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_P12_PASSWORD }}
@@ -76,8 +76,14 @@ jobs:
                 -z "$APPLE_ID" ||
                 -z "$APPLE_TEAM_ID" ||
                 -z "$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
-            echo "::error::One or more required signing or notarization secrets are missing."
-            exit 1
+            # Without an Apple Developer Program membership, ship an ad hoc signed, unnotarized DMG. It runs on any
+            # Mac after the first launch is allowed (right-click > Open, or System Settings > Privacy & Security).
+            echo "::warning::Apple signing secrets are not set; building an ad hoc signed, unnotarized DMG."
+            {
+              echo "SIGN_IDENTITY=-"
+              echo "SKIP_NOTARIZE=1"
+            } >> "$GITHUB_ENV"
+            exit 0
           fi
 
           KEYCHAIN_PATH="$RUNNER_TEMP/groundwork-signing.keychain-db"

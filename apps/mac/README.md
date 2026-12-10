@@ -93,7 +93,9 @@ It finds the Developer ID certificate, builds with the hardened runtime, makes a
 
 ### GitHub Release setup
 
-Add these repository secrets under **Settings > Secrets and variables > Actions**:
+Without these secrets (they need a paid Apple Developer Program membership), the workflow still publishes a DMG, ad hoc signed and not notarized. It runs on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security.
+
+For a Developer ID signed, notarized DMG, add these repository secrets under **Settings > Secrets and variables > Actions**:
 
 | Secret | Value |
 |---|---|
