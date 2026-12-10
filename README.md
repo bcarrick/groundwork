@@ -122,6 +122,43 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 - **iOS (SwiftUI)** — Open `ios/App/App.xcodeproj` in Xcode, choose the `App` scheme and an iPhone simulator, then Run. For your own iPhone, connect and trust the device, enable Developer Mode under **Settings → Privacy & Security → Developer Mode**, and choose your Apple Account’s team under **Signing & Capabilities**. Xcode supports free personal-device testing. For TestFlight and store distribution, use a team enrolled in the Apple Developer Program. The development bundle ID is `app.groundwork.field`. Confirm the publisher and final bundle ID before creating a store record.
 - **Android (Native Views)** — Run `npm run field:assets` once from the project root so `public/field/speech/en-us.model` is present, then open `android/` in Android Studio with Java 21 and Android SDK 36. Run on an emulator or on a USB-debugging device. For the command line, run `./gradlew :app:assembleDebug` from `android/`. To prepare a Play upload, create an upload keystore in Android Studio and generate a signed Android App Bundle. The Gradle alternative is to set `GW_ANDROID_STORE_FILE`, `GW_ANDROID_STORE_PASSWORD`, `GW_ANDROID_KEY_ALIAS`, and `GW_ANDROID_KEY_PASSWORD` outside the repo and run `./gradlew :app:bundleRelease`. Keep the upload key backed up and never commit it. Confirm the application ID `app.groundwork.field` before the first Play upload.
 
+## Releases
+
+Pushing a `vMAJOR.MINOR.PATCH` tag runs [the mobile release workflow](.github/workflows/release.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs both platforms, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork-mobile-app/releases) containing:
+
+- `Groundwork-Field-<version>.aab` for Google Play upload
+- `Groundwork-Field-<version>.apk`, signed and directly installable
+- `Groundwork-Field-<version>.ipa`, signed for the supplied provisioning profile
+
+Configure these encrypted repository or environment secrets in **Settings → Secrets and variables → Actions** before tagging:
+
+| Secret | Value |
+|---|---|
+| `GW_ANDROID_KEYSTORE_BASE64` | Base64-encoded Android upload keystore |
+| `GW_ANDROID_STORE_PASSWORD` | Keystore store password |
+| `GW_ANDROID_KEY_ALIAS` | Upload key alias |
+| `GW_ANDROID_KEY_PASSWORD` | Upload key password |
+| `GW_IOS_DISTRIBUTION_P12_BASE64` | Base64-encoded Apple Distribution `.p12` |
+| `GW_IOS_DISTRIBUTION_P12_PASSWORD` | Password for that `.p12` |
+| `GW_IOS_PROVISIONING_PROFILE_BASE64` | Base64-encoded App Store or ad-hoc profile for `app.groundwork.field` |
+
+The iOS certificate and profile must belong to team `G7Z6VGL633`, and the profile's bundle identifier must be `app.groundwork.field`. Encode a signing file without line wrapping, for example:
+
+```sh
+base64 < path/to/signing-file | tr -d '\n'
+```
+
+The workflow decodes signing files only into the runner's temporary directory and removes them without uploading them. Never commit a keystore, `.p12`, provisioning profile, password, or the decoded profile plist.
+
+To publish, first update and commit the native versions and build numbers as needed, then create and push an exact semantic version tag:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The signed AAB is for Google Play and is not directly installable. The signed APK can be downloaded from GitHub Releases and sideloaded after allowing installs from the relevant Android source. An IPA can only be installed by devices authorized by an ad-hoc profile; an App Store profile's IPA must go through TestFlight or the App Store instead. This workflow creates release files but does not upload them to Google Play or App Store Connect.
+
 ### Enable AI note summaries on iOS and Android
 
 In the native app, save a note or transcript, then choose **Notes → Summarize notes with AI → Send to Gemini**. The app sends the saved text in the selected scope. **Whole property** includes the notes filed at the property level. Choose a zone to summarize its notes. The result opens as a draft you can review and copy.
