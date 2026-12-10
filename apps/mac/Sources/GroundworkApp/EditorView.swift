@@ -1,0 +1,674 @@
+// The document window: library sidebar, plan and 3D views, inspector, status bar.
+
+import GroundworkCore
+import SwiftUI
+
+struct EditorView: View {
+    @Binding var document: ProjectDocument
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
+    @State private var model = EditorModel()
+    @State private var showInspector = true
+    @State private var showDesign = false
+    @State private var handle = EditorHandle()
+    @State private var showAIDesign = false
+    @State private var showChatGPT = false
+    @State private var showData = false
+    @State private var showProposal = false
+    @State private var showPhoto = false
+    @State private var showPhotoDesign = false
+    @State private var showPanorama = false
+    @State private var showPathTrace = false
+    @State private var showVideo = false
+    @State private var showConstruction = false
+    @State private var showAR = false
+    @State private var showExport3D = false
+    @State private var showSmartPlanting = false
+    @State private var showPathSpacing = false
+
+    var project: Project { document.project }
+
+    var body: some View {
+        NavigationSplitView {
+            Group {
+                if showDesign {
+                    DesignList(project: project, model: model, edit: edit)
+                } else {
+                    LibraryView(model: model, units: project.units, siteZone: project.site.zone,
+                                plantZoneFilter: project.plantZoneFilter, importedModels: project.importedModels ?? [:], used: Set(project.objects.compactMap { object in
+                        switch object { case .plant(let plant): plant.species; case .item(let item): item.item; default: nil }
+                    }))
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
+        } detail: {
+            VStack(spacing: 0) {
+                NewerInAccountBanner(projectID: project.id)
+                content
+                StatusBar(project: project, model: model, edit: edit, showPlan: { model.viewMode = .split })
+            }
+        }
+        .inspector(isPresented: $showInspector) {
+            InspectorView(project: project, model: model, edit: edit)
+                .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Workspace layout", selection: $model.viewMode) {
+                    ForEach(ViewMode.allCases) { mode in
+                        Text(mode.rawValue)
+                            .accessibilityLabel(mode.accessibilityTitle)
+                            .tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 174)
+                .help("Switch between the site plan, split view, and 3D preview")
+            }
+            ToolbarItem(placement: .navigation) {
+                Button { openWindow(id: CRMHubView.windowID) } label: {
+                    Label("Pipeline & CRM", systemImage: "rectangle.3.group")
+                }
+                .help("Open Projects Pipeline, Kanban, Client Directory & Follow-Ups (⇧⌘P)")
+                Button { showDesign.toggle() } label: {
+                    Label(showDesign ? "Show Library" : "Design Objects", systemImage: showDesign ? "books.vertical" : "list.bullet.rectangle")
+                }
+                .help(showDesign ? "Show the drawing tools and catalog" : "Show, hide, lock and select design objects")
+                AssistantsButton { showChatGPT = true }
+            }
+            ToolbarItem {
+                PresentMenu(project: project, model: model, edit: edit, showPhoto: $showPhoto, showPhotoDesign: $showPhotoDesign, showPanorama: $showPanorama, showPathTrace: $showPathTrace, showVideo: $showVideo, showAR: $showAR, showProposal: $showProposal)
+            }
+            ToolbarItem {
+                Button { showAIDesign = true } label: { Label("Design with AI", systemImage: "sparkles") }
+                    .help("Design with AI: draft Good / Better / Best proposal options from the client’s wishes, or describe a change")
+            }
+            ToolbarItem {
+                Button { showProposal = true } label: { Label("Proposal", systemImage: "doc.text.image") }
+                    .help("Generate a Branded Client Proposal PDF (⇧⌘B)")
+            }
+            ToolbarItem {
+                Button { showConstruction = true } label: { Label("Construction", systemImage: "doc.richtext") }
+                    .help("Construction documents: plan sheets, legends, sections, PDF and DXF")
+            }
+            ToolbarItem {
+                Button { showData = true } label: { Label("Smart Data", systemImage: "tablecells") }
+                    .help("Quantities, plant schedule and cost estimate")
+            }
+            ToolbarItem {
+                Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
+                    .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
+                    .help(showInspector ? "Hide Inspector" : "Show Inspector")
+            }
+        }
+        .tint(GroundworkStyle.accent)
+        .accentColor(GroundworkStyle.accent)
+        .navigationTitle(project.name)
+        .sheet(isPresented: $showChatGPT) { ChatGPTConnectionSheet(editor: handle, projectName: project.name) }
+        .sheet(isPresented: $showAIDesign) { AIDesignSheet(editor: handle) }
+        .sheet(isPresented: $showData) { SmartDataView(project: project, model: model, edit: edit) }
+        .sheet(isPresented: $showProposal) { ProposalSheet(project: project, edit: edit) }
+        .sheet(isPresented: $showPhoto) { PhotoSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showPhotoDesign) { PhotoDesignSheet(project: project, edit: edit) }
+        .sheet(isPresented: $showPanorama) { PanoramaSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showPathTrace) { PathTraceSheet(project: project, camera: model.camera) }
+        .sheet(isPresented: $showVideo) { VideoSheet(project: project, camera: model.camera, edit: edit) }
+        .sheet(isPresented: $showAR) { ARSheet(project: project) }
+        .sheet(isPresented: $showExport3D) { Export3DSheet(project: project) }
+        .sheet(isPresented: $showConstruction) { ConstructionView(project: project, camera: model.camera, edit: edit) }
+        .sheet(isPresented: $showSmartPlanting) { SmartPlantingSheet(project: project, initialBedID: model.selection, edit: edit) }
+        .sheet(isPresented: $showPathSpacing) { PathSpacingSheet(project: project, initialObjectID: model.selection, edit: edit) }
+        .focusedSceneValue(\.editorModel, model)
+        .focusedSceneValue(\.editorActions, EditorActions(deleteSelection: deleteSelection, fitSite: fitSite, export3D: { showExport3D = true }, openProposal: { showProposal = true }))
+        .onDeleteCommand(perform: deleteSelection)
+        .onExitCommand {
+            model.tool = .select
+            model.overlapStack = []
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .groundworkDidSaveDocument)) { note in
+            if let savedId = note.object as? String, savedId == project.id {
+                model.hasUnsavedChanges = false
+                handle.window?.isDocumentEdited = false
+                model.flashStatus("Saved")
+                CRMStore.shared.refreshProjects()
+            }
+        }
+        .task {
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_CONSTRUCTION"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showConstruction = true
+            }
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_AR_SHEET"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showAR = true
+            }
+            if DebugSnapshots.directory != nil, ProcessInfo.processInfo.environment["GROUNDWORK_DEBUG_EXPORT_SHEET"] == "1" {
+                try? await Task.sleep(for: .seconds(1))
+                showExport3D = true
+            }
+        }
+        .task { await DebugSnapshots.write(project) }
+        .background(WindowReader { window in
+            handle.window = window
+            window.isDocumentEdited = model.hasUnsavedChanges
+            WindowCloseGuard.install(on: window, handle: handle)
+            EditorRegistry.shared.register(handle)
+        })
+        .onAppear(perform: connectHandle)
+        .onChange(of: undoManager) { connectHandle() }
+    }
+
+    /// Exposes this project to the assistant bridge when authorized.
+    private func connectHandle() {
+        let doc = $document
+        let um = undoManager
+        let box = model.undoBox
+        let m = model
+        let h = handle
+        handle.project = { doc.wrappedValue.project }
+        handle.hasUnsavedChanges = { m.hasUnsavedChanges }
+        handle.clearUnsavedChanges = {
+            m.hasUnsavedChanges = false
+            h.window?.isDocumentEdited = false
+        }
+        handle.apply = { name, change in
+            let before = doc.wrappedValue.project
+            var after = before
+            change(&after)
+            guard after != before else { return }
+            Self.set(doc, after, undo: before, name: name, undoManager: um, box: box, model: m, window: h.window)
+        }
+        handle.select = { m.selection = $0 }
+        handle.undoManager = um
+        EditorRegistry.shared.register(handle)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.viewMode {
+        case .plan: plan
+        case .scene: scene
+        case .split:
+            HSplitView {
+                plan.frame(minWidth: 250)
+                scene.frame(minWidth: 285)
+            }
+        }
+    }
+
+    private var plan: some View {
+        VStack(spacing: 0) {
+            WorkspaceHeader(title: "Site plan", symbol: "map") {
+                HStack(spacing: 3) {
+                    WorkspaceIconButton(title: "Smart Auto-Populate Planting Bed…", symbol: "sparkles") { showSmartPlanting = true }
+                    WorkspaceIconButton(title: "Space Lights / Plants Along Path…", symbol: "point.topleft.down.to.point.bottomright.curvepath") { showPathSpacing = true }
+                    siteAnalysisMenu
+                    Divider().frame(height: 16).padding(.horizontal, 4)
+                    planLayersMenu
+                    Menu {
+                        Picker("Plan Appearance", selection: Binding(get: { project.planAppearance ?? .color }, set: { style in
+                            edit("Change Plan Appearance") { $0.planAppearance = style == .color ? nil : style }
+                        })) {
+                            ForEach(PlanAppearance.allCases) { style in Text(style.label).tag(style) }
+                        }
+                    } label: { Image(systemName: "paintpalette") }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Plan Appearance")
+                    .help("Choose the plan’s drawing style")
+                    WorkspaceIconButton(title: "Zoom Out", symbol: "minus") { model.planZoomSteps -= 1 }
+                    WorkspaceIconButton(title: "Zoom In", symbol: "plus") { model.planZoomSteps += 1 }
+                    Divider().frame(height: 16).padding(.horizontal, 4)
+                    WorkspaceIconButton(title: "Fit Site in Plan", symbol: "viewfinder") { model.fitRequest += 1 }
+                }
+            }
+            PlanView(project: project, model: model, edit: edit)
+                .overlay(alignment: .bottomTrailing) { northArrow }
+                .overlay(alignment: .bottomLeading) { PlanAnalysisLegendOverlay(model: model) }
+                .overlay(alignment: .topLeading) { overlapLayerPill }
+                .overlay(alignment: .top) { TipCoach(model: model) }
+        }
+    }
+
+    private var siteAnalysisMenu: some View {
+        let activeCount = (model.showSunHoursOverlay ? 1 : 0) + (model.showDrainageOverlay ? 1 : 0) + (model.showSetbacksOverlay ? 1 : 0)
+        return Menu {
+            Button {
+                model.showSunHoursOverlay.toggle()
+                model.flashStatus(model.showSunHoursOverlay ? "Sun-Hours Shade Map On" : "Sun-Hours Shade Map Off")
+            } label: {
+                Label("Sun-Hours Shade Map", systemImage: model.showSunHoursOverlay ? "checkmark" : "sun.max")
+            }
+            Menu("Sun Map Season (\(model.sunOverlaySeason.rawValue))") {
+                ForEach(SunSeason.allCases) { s in
+                    Button {
+                        model.sunOverlaySeason = s
+                        model.showSunHoursOverlay = true
+                        model.flashStatus("Sun Map: \(s.rawValue)")
+                    } label: {
+                        Label(s.rawValue, systemImage: model.sunOverlaySeason == s ? "checkmark" : "")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                model.showDrainageOverlay.toggle()
+                model.flashStatus(model.showDrainageOverlay ? "Drainage Flow Arrows On" : "Drainage Flow Arrows Off")
+            } label: {
+                Label("Drainage Flow Arrows & Ponding", systemImage: model.showDrainageOverlay ? "checkmark" : "water.waves.and.arrow.down")
+            }
+            Button {
+                model.showSetbacksOverlay.toggle()
+                model.flashStatus(model.showSetbacksOverlay ? "Setback Envelope On" : "Setback Envelope Off")
+            } label: {
+                Label("Setback Envelope & Violations", systemImage: model.showSetbacksOverlay ? "checkmark" : "rectangle.dashed")
+            }
+            if activeCount > 0 {
+                Divider()
+                Button("Hide All Analysis Overlays") {
+                    model.showSunHoursOverlay = false
+                    model.showDrainageOverlay = false
+                    model.showSetbacksOverlay = false
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "waveform.path.ecg.rectangle")
+                if activeCount > 0 {
+                    Text("\(activeCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(activeCount > 0 ? GroundworkStyle.accent : .secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Site Engineering Analysis")
+        .help("Toggle Sun-Hours Shade Map, Drainage Flow Arrows, and Setback Envelope overlays")
+    }
+
+    private var planLayersMenu: some View {
+        let hiddenCount = model.hiddenPlanLayers.count
+        return Menu {
+            ForEach(PlanLayerCategory.allCases) { cat in
+                let visible = !model.hiddenPlanLayers.contains(cat)
+                Button {
+                    if visible { model.hiddenPlanLayers.insert(cat) } else { model.hiddenPlanLayers.remove(cat) }
+                } label: {
+                    Label(cat.label, systemImage: visible ? "checkmark" : "")
+                }
+            }
+            Divider()
+            if let sel = model.selection, let obj = project.object(id: sel),
+               let cat = PlanLayerCategory.allCases.first(where: { $0.matches(obj) }) {
+                Button("Solo \(cat.label)") {
+                    model.hiddenPlanLayers = Set(PlanLayerCategory.allCases.filter { $0 != cat })
+                    model.flashStatus("Showing only \(cat.label)")
+                }
+            }
+            Button("Show All Layers") {
+                model.hiddenPlanLayers.removeAll()
+                model.flashStatus("All 2D layers visible")
+            }
+            .disabled(hiddenCount == 0)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "square.3.layers.3d")
+                if hiddenCount > 0 {
+                    Text("\(PlanLayerCategory.allCases.count - hiddenCount)/\(PlanLayerCategory.allCases.count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(hiddenCount > 0 ? GroundworkStyle.accent : .secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("2D Layers")
+        .help("Show, hide, or solo object layers in the 2D site plan")
+    }
+
+    @ViewBuilder
+    private var overlapLayerPill: some View {
+        let stacked: [DesignObject] = model.overlapStack.compactMap { project.object(id: $0) }
+        if stacked.count > 1 && model.tool == .select {
+            HStack(spacing: 5) {
+                Label("Layers", systemImage: "square.2.layers.3d.top.filled")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(stacked, id: \.id) { obj in
+                            let selected = model.selection == obj.id
+                            let rawName = obj.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            let label = rawName.isEmpty ? obj.typeLabel : rawName
+                            Button {
+                                model.selection = obj.id
+                            } label: {
+                                Text(label)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(selected ? GroundworkStyle.accent : Color.primary.opacity(0.08), in: Capsule())
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hovering in
+                                model.hoveredObjectId = hovering ? obj.id : nil
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 360)
+                Button {
+                    model.cycleOverlapSelection()
+                } label: {
+                    Text("Tab")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
+                .help("Press Tab or Option-click to cycle overlapping layers")
+                Button {
+                    model.overlapStack = []
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss layer switcher")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.primary.opacity(0.14)) }
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+            .padding(10)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    private var scene: some View {
+        VStack(spacing: 0) {
+            WorkspaceHeader(title: "3D preview", symbol: "cube") {
+                lookPresetMenu
+                cameraAngleMenu
+                CameraModePicker(camera: model.camera)
+                WorkspaceIconButton(title: "Frame 3D View", symbol: "viewfinder", action: frameScene)
+            }
+            SceneView(project: project, camera: model.camera, onSelect: { id in
+                guard model.tool == .select else { return }
+                model.selection = id
+            }, onSurfaceClick: model.tool == .measure3D ? { point in
+                guard let start = model.measureStart else {
+                    model.measureStart = point
+                    model.flashStatus("Now click the second point.")
+                    return
+                }
+                model.measureStart = nil
+                let m = Measurements.make(start, point)
+                edit("Add Measurement") { $0.objects.append(m) }
+            } : nil)
+        }
+    }
+
+    private var lookPresetMenu: some View {
+        Menu {
+            Button("Crisp Morning", systemImage: "sunrise") {
+                applyLookPreset(name: "Crisp Morning", time: 9.5, sky: "scattered", exposure: 1.04, lightsAuto: true, lightsOn: false)
+            }
+            Button("Bright Afternoon", systemImage: "sun.max") {
+                applyLookPreset(name: "Bright Afternoon", time: 14.5, sky: "clear", exposure: 1.0, lightsAuto: true, lightsOn: false)
+            }
+            Button("Golden Hour", systemImage: "sun.horizon") {
+                applyLookPreset(name: "Golden Hour", time: 18.75, sky: "scattered", exposure: 1.08, lightsAuto: true, lightsOn: true)
+            }
+            Button("Twilight Showcase", systemImage: "moon.stars") {
+                applyLookPreset(name: "Twilight Showcase", time: 20.5, sky: "clear", exposure: 1.12, lightsAuto: false, lightsOn: true)
+            }
+            Button("Soft Overcast", systemImage: "cloud") {
+                applyLookPreset(name: "Soft Overcast", time: 13.0, sky: "overcast", exposure: 1.06, lightsAuto: true, lightsOn: false)
+            }
+        } label: {
+            Image(systemName: "sun.horizon")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("3D Look Preset")
+        .help("1-click 3D lighting & sky presets (Morning, Afternoon, Golden Hour, Twilight)")
+    }
+
+    private var cameraAngleMenu: some View {
+        Menu {
+            Button("Site Overview", systemImage: "viewfinder") { frameScene() }
+            Button("Architectural 3/4 Hero", systemImage: "camera") { setArchitecturalHeroCamera() }
+            Button("Eye-Level Backyard View", systemImage: "figure.stand") { setEyeLevelCamera() }
+        } label: {
+            Image(systemName: "camera.aperture")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Quick Camera Angles")
+        .help("Jump to architectural hero, eye-level backyard, or full overview camera")
+    }
+
+    private func applyLookPreset(name: String, time: Double, sky: String, exposure: Double, lightsAuto: Bool, lightsOn: Bool) {
+        edit("Apply \(name)") { p in
+            p.env.time = time
+            p.env.sky = sky
+            p.env.exposure = exposure
+            p.env.lightsAuto = lightsAuto
+            p.env.lightsOn = lightsOn
+            p.env.fireOn = true
+        }
+        model.flashStatus(name)
+    }
+
+    private func setArchitecturalHeroCamera() {
+        let s = project.site
+        let cx = Float(s.x + s.width / 2)
+        let cz = Float(-(s.y + s.depth / 2))
+        let span = Float(max(s.width, s.depth))
+        model.camera.jumpTo(target: SIMD3(cx, 1.4, cz), distance: max(14, span * 0.58), yaw: -0.62, pitch: 0.24)
+        model.flashStatus("Architectural Hero View")
+    }
+
+    private func setEyeLevelCamera() {
+        let s = project.site
+        let cx = Float(s.x + s.width / 2)
+        let cz = Float(-(s.y + s.depth / 2))
+        let span = Float(max(s.width, s.depth))
+        model.camera.jumpTo(target: SIMD3(cx, 1.6, cz), distance: max(9, span * 0.36), yaw: -0.35, pitch: 0.08)
+        model.flashStatus("Eye-Level Yard View")
+    }
+
+    private var northArrow: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "location.north.fill")
+                .rotationEffect(.degrees(project.site.north))
+                .accessibilityHidden(true)
+            Text("N")
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(Color(nsColor: NSColor(hex: "#35443B")))
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(Color(nsColor: NSColor(hex: "#F9FAF5")).opacity(0.94), in: .capsule)
+        .overlay { Capsule().strokeBorder(.black.opacity(0.10)) }
+        .padding(12)
+        .accessibilityLabel("True north")
+        .allowsHitTesting(false)
+    }
+
+    private func frameScene() {
+        model.camera.frame(project, force: true, animated: !reduceMotion)
+    }
+
+    private func fitSite() {
+        if model.viewMode != .scene { model.fitRequest += 1 }
+        if model.viewMode != .plan { frameScene() }
+    }
+
+    // MARK: - Editing with undo
+
+    /// Applies a change to the project as one undoable step.
+    func edit(_ actionName: String, _ change: (inout Project) -> Void) {
+        let before = document.project
+        var after = before
+        change(&after)
+        guard after != before else { return }
+        Self.set($document, after, undo: before, name: actionName, undoManager: undoManager, box: model.undoBox, model: model, window: handle.window)
+    }
+
+    private static func set(_ doc: Binding<ProjectDocument>, _ value: Project, undo old: Project, name: String, undoManager: UndoManager?, box: UndoBox, model: EditorModel, window: NSWindow?) {
+        doc.wrappedValue.project = value
+        model.hasUnsavedChanges = true
+        window?.isDocumentEdited = true
+        undoManager?.registerUndo(withTarget: box) { box in
+            set(doc, old, undo: value, name: name, undoManager: undoManager, box: box, model: model, window: window)
+            model.flashStatus("Undid \(name)")
+        }
+        undoManager?.setActionName(name)
+    }
+
+    func deleteSelection() {
+        guard let id = model.selection, let object = project.object(id: id), !project.isLocked(object) else { return }
+        edit("Delete") { $0.objects.removeAll { $0.id == id } }
+        model.selection = nil
+    }
+}
+
+struct StatusBar: View {
+    let project: Project
+    let model: EditorModel
+    let edit: (String, (inout Project) -> Void) -> Void
+    let showPlan: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hint: String {
+        if model.viewMode == .scene {
+            if model.tool != .select { return "Use the site plan to place or draw." }
+            if model.camera.mode == .orbit { return "Drag to orbit. Pinch or scroll to zoom." }
+            return model.camera.mode.hint
+        }
+        if model.tool == .select {
+            return project.objects.isEmpty
+                ? "Choose a shape in the library to start drawing."
+                : "Click to select. Option-click or Tab cycles overlapping layers."
+        }
+        if drawsShapes { return (model.tool == .carve ? "Select the shape first. " : "") + model.shapeMode.hint }
+        return model.tool.hint
+    }
+
+    private var drawsShapes: Bool {
+        switch model.tool {
+        case .rectangle, .carve: true
+        default: false
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Label(model.viewMode == .scene && model.tool == .select ? model.camera.mode.rawValue : model.tool.label,
+                  systemImage: model.viewMode == .scene && model.tool == .select ? "camera" : model.tool.symbol)
+                .fontWeight(.semibold)
+                .foregroundStyle(GroundworkStyle.accent)
+                .lineLimit(1)
+                .help(model.viewMode == .scene ? hint : model.tool.hint)
+            if drawsShapes && model.viewMode != .scene {
+                // The web app's shape drawing modes.
+                Picker("Shape drawing mode", selection: Binding(get: { model.shapeMode }, set: { model.shapeMode = $0 })) {
+                    ForEach(ShapeDrawMode.allCases) { m in
+                        Image(systemName: m.symbol).help(m.rawValue).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Shape drawing mode: rectangle or polygon, circle, curve, or freehand")
+            }
+            Text(hint)
+                .lineLimit(1)
+                .help(hint)
+            if let status = model.statusMessage {
+                Text(status)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GroundworkStyle.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(GroundworkStyle.accent.opacity(0.14), in: Capsule())
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 4)
+            SiteGaugesCluster(project: project, model: model, edit: edit)
+            Divider().frame(height: 12)
+            if model.viewMode == .scene && model.tool != .select {
+                Button("Show Plan", action: showPlan)
+                    .controlSize(.small)
+            }
+            Text(project.objects.count == 1 ? "1 object" : "\(project.objects.count) objects")
+                .monospacedDigit()
+                .fixedSize()
+            Divider().frame(height: 12)
+            Label(project.units == .imperial ? "Feet & inches" : "Meters", systemImage: "ruler")
+                .fixedSize()
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .top) { Divider() }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.tool)
+    }
+}
+
+// MARK: - Menu commands
+
+struct EditorActions {
+    var deleteSelection: () -> Void
+    var fitSite: () -> Void
+    var export3D: () -> Void = {}
+    var openProposal: () -> Void = {}
+}
+
+extension FocusedValues {
+    @Entry var editorModel: EditorModel?
+    @Entry var editorActions: EditorActions?
+}
+
+struct EditorCommands: Commands {
+    @FocusedValue(\.editorModel) private var model
+    @FocusedValue(\.editorActions) private var actions
+
+    var body: some Commands {
+        CommandGroup(after: .importExport) {
+            Button("Branded Client Proposal PDF…") { actions?.openProposal() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+            Button("Export 3D Model…") { actions?.export3D() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+        }
+        CommandMenu("View Mode") {
+            ForEach(Array(ViewMode.allCases.enumerated()), id: \.offset) { i, mode in
+                Button(mode.rawValue) { model?.viewMode = mode }
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    .disabled(model == nil)
+            }
+            Divider()
+            Button("Fit Site") { actions?.fitSite() }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(actions == nil)
+        }
+    }
+}
