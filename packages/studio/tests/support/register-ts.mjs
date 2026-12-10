@@ -8,10 +8,12 @@ import { transformSync } from 'rolldown/experimental';
 
 // The shared code imports the running app's edition and platform layer by these names (each app's vite.config.ts
 // sets them). Node runs the shared code as the web app does. GROUNDWORK_APP=windows or field picks another shell.
-const appDir = new URL(`../../../../apps/${process.env.GROUNDWORK_APP ?? 'web'}/`, import.meta.url);
+const app = process.env.GROUNDWORK_APP ?? 'web';
+const appDir = (name) => new URL(`../../../../apps/${name}/`, import.meta.url);
 const aliases = {
-  '@groundwork/edition': new URL('edition', appDir).href,
-  '@groundwork/platform': new URL('platform', appDir).href,
+  '@groundwork/edition': new URL('edition', appDir(app)).href,
+  // Field's Studio uses the web app's browser platform layer.
+  '@groundwork/platform': new URL('platform', appDir(app === 'field' ? 'web' : app)).href,
 };
 const studioSrc = new URL('../../src/', import.meta.url).href;
 

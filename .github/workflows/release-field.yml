@@ -1,9 +1,9 @@
-name: Release mobile apps
+name: Release Groundwork Field (iOS and Android)
 
 on:
   push:
     tags:
-      - 'v*'
+      - 'field-v*'
 
 permissions:
   contents: read
@@ -16,6 +16,9 @@ jobs:
   validate:
     name: Validate release
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/field
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -29,6 +32,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        working-directory: .
         run: npm ci
 
       - name: Validate tag and native versions
@@ -38,11 +42,11 @@ jobs:
           const fs = require('node:fs');
 
           const tag = process.env.GITHUB_REF_NAME;
-          if (!tag?.match(/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)) {
-            throw new Error(`Release tag must be vMAJOR.MINOR.PATCH; received "${tag}".`);
+          if (!tag?.match(/^field-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)) {
+            throw new Error(`Release tag must be field-vMAJOR.MINOR.PATCH; received "${tag}".`);
           }
 
-          const version = tag.slice(1);
+          const version = tag.slice('field-v'.length);
           const gradle = fs.readFileSync('android/app/build.gradle', 'utf8');
           const pbxproj = fs.readFileSync('ios/App/App.xcodeproj/project.pbxproj', 'utf8');
           const androidVersion = gradle.match(/\bversionName\s+["']([^"']+)["']/)?.[1];
@@ -93,8 +97,8 @@ jobs:
         with:
           name: native-inputs
           path: |
-            dist-native/
-            public/field/speech/
+            apps/field/dist-native/
+            apps/field/public/field/speech/
           if-no-files-found: error
           retention-days: 7
 
@@ -102,6 +106,9 @@ jobs:
     name: Build Android release
     needs: validate
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/field
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -120,6 +127,7 @@ jobs:
           cache: gradle
 
       - name: Install dependencies
+        working-directory: .
         run: npm ci
 
       - name: Install Android SDK 36
@@ -132,7 +140,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: native-inputs
-          path: .
+          path: apps/field
 
       - name: Sync Capacitor Android project
         run: npx cap sync android
@@ -164,7 +172,7 @@ jobs:
           GW_ANDROID_STORE_PASSWORD: ${{ secrets.GW_ANDROID_STORE_PASSWORD }}
           GW_ANDROID_KEY_ALIAS: ${{ secrets.GW_ANDROID_KEY_ALIAS }}
           GW_ANDROID_KEY_PASSWORD: ${{ secrets.GW_ANDROID_KEY_PASSWORD }}
-        working-directory: android
+        working-directory: apps/field/android
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:bundleRelease :app:assembleRelease
@@ -200,6 +208,9 @@ jobs:
     name: Build iOS release
     needs: validate
     runs-on: macos-15
+    defaults:
+      run:
+        working-directory: apps/field
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -211,13 +222,14 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        working-directory: .
         run: npm ci
 
       - name: Download native web inputs
         uses: actions/download-artifact@v4
         with:
           name: native-inputs
-          path: .
+          path: apps/field
 
       - name: Sync Capacitor projects
         run: |

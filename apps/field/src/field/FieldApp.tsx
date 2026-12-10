@@ -5,7 +5,7 @@ import { VisitWorkspace } from './VisitWorkspace';
 import { currentLocation, recentFix, watchLocation } from './device';
 import { downloadPack, parcelsAt } from './gis';
 import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
-  type AddressLocation, type AddressSuggestion } from '../gis/addressLookup';
+  type AddressLocation, type AddressSuggestion } from '@groundwork/studio/gis/addressLookup';
 import { archiveLimit, decodeVisit, exportVisit, mergeVisit, newProjectFromVisit, type ImportedVisit } from './files';
 import { inParcel, newVisit, type Fix, type JobPack, type Parcel, type Position, type Visit } from './model';
 import { practiceVisit } from './practice';
@@ -13,7 +13,7 @@ import { prepareSpeech, speechReady } from './speech';
 import { changeVisit, getPack, loadVisits, savePack, saveVisit } from './storage';
 import { getTeamKey, getTeamServer, readInbox, receive, setTeamConfiguration, syncVisits, validateServer, type InboxEntry } from './sync';
 import { isNativeField, openExternal, shareZip } from './native';
-import { captureFolderName } from '../gis/captureDesign';
+import { captureFolderName } from '@groundwork/studio/gis/captureDesign';
 
 type Page = 'visits' | 'setup' | 'workspace' | 'inbox' | 'settings' | 'privacy';
 interface Candidate { label: string; point: Position; parcel?: Parcel; gps?: number }
@@ -135,7 +135,7 @@ export function FieldApp() {
 
   useEffect(() => {
     if (isNativeField || (page !== 'setup' && page !== 'inbox')) return;
-    void import('../app/persistence').then((m) => m.listProjects()).then(setProjects).catch(() => {});
+    void import('@groundwork/studio/app/persistence').then((m) => m.listProjects()).then(setProjects).catch(() => {});
   }, [page]);
   useEffect(() => {
     const generation = ++packGeneration.current;
@@ -447,7 +447,7 @@ export function FieldApp() {
     if (!review) return;
     setBusy('Creating the Groundwork design…');
     try {
-      const p = await import('../app/persistence');
+      const p = await import('@groundwork/studio/app/persistence');
       const existing = linkedProject ? await p.loadProject(linkedProject) : null;
       if (linkedProject && !existing) throw new Error('Choose a project available in this browser.');
       const design = existing ? mergeVisit(existing, review) : newProjectFromVisit(review);

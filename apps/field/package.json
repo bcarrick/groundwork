@@ -1,5 +1,5 @@
 {
-  "name": "groundwork",
+  "name": "@groundwork/field",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -25,30 +25,11 @@
     "@capacitor/geolocation": "8.2.6",
     "@capacitor/ios": "8.6.3",
     "@capacitor/share": "8.0.3",
-    "clipper-lib": "^6.4.2",
-    "delaunator": "^5.1.0",
-    "dxf-parser": "^1.1.2",
-    "fflate": "^0.8.3",
-    "idb-keyval": "^6.3.0",
-    "immer": "^11.2.13",
-    "jspdf": "^4.2.1",
-    "lucide-react": "^1.83.0",
-    "mediabunny": "^1.66.5",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "straight-skeleton": "^3.0.0",
-    "suncalc": "^2.1.4",
-    "three": "^0.187.0"
+    "@groundwork/studio": "*"
   },
   "devDependencies": {
     "@capacitor/cli": "8.6.3",
-    "@types/delaunator": "^5.0.3",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@types/suncalc": "^1.9.2",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-singlefile": "^2.3.4"
   }

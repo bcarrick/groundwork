@@ -38,5 +38,15 @@ jobs:
       - name: Build the Windows app's frontend
         run: npm run build -w @groundwork/windows
 
+      - name: Build Field and its Studio
+        run: npm run build -w @groundwork/field
+
+      - name: Field checks
+        working-directory: apps/field
+        run: |
+          npm run check:ai-model
+          npm run test:package
+          node tests/field-inbox.mjs
+
       - name: Windows connector tool list matches mcp/
         run: npm run mcp:schemas -w @groundwork/windows -- --check

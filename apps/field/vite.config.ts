@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -37,8 +38,19 @@ function fieldOffline(): Plugin {
   };
 }
 
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
 // The single-file variant is the original client presentation export.
 export default defineConfig(({ mode }) => ({
+  // The shared Studio code imports this app's edition and platform layer by these names. Field's Studio runs in a
+  // browser or WebView, so it uses the web app's browser platform layer.
+  resolve: {
+    alias: {
+      '@groundwork/edition': here('./edition.tsx'),
+      '@groundwork/platform': here('../web/platform.ts'),
+      '@groundwork/studio': here('../../packages/studio/src'),
+    },
+  },
   plugins: mode === 'single' ? [react(), viteSingleFile()] : mode === 'native' ? [react()] : [react(), fieldOffline()],
   server: { port: 5178, strictPort: true },
   build: {

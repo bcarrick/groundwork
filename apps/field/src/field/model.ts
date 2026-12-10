@@ -1,8 +1,8 @@
 // WGS84 coordinates use [longitude, latitude]. Project and Blender coordinates use east/north meters.
-import type { BuildingRecord, ParcelRecord } from '../gis/publicRecords';
-import { pointInPolygon } from '../geom/path';
-import { toLocal } from '../gis/gis';
-import { FT } from '../lib/units';
+import type { BuildingRecord, ParcelRecord } from '@groundwork/studio/gis/publicRecords';
+import { pointInPolygon } from '@groundwork/studio/geom/path';
+import { toLocal } from '@groundwork/studio/gis/gis';
+import { FT } from '@groundwork/studio/lib/units';
 
 export type Position = [number, number];
 export type Bounds = [west: number, south: number, east: number, north: number];

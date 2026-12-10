@@ -1,14 +1,14 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { ensureCCWPath } from '../geom/path';
-import { captureFolderName, designFileName, projectFromReport, settleCaptureProject } from '../gis/captureDesign';
-import { computeFootprintStats, renderContextMarkdown, type CapturedImage, type PropertyReport } from '../gis/propertyCapture';
-import { newGuide, newHardscape, newLabel, newPlant, newPropertyLine } from '../model/defaults';
-import type { FieldChecklistItem } from '../crm/types';
-import { defaultProjectCrm } from '../crm/types';
-import { SiteModel } from '../model/site';
-import type { Project, SavedCamera } from '../model/types';
-import { projectFileText } from '../app/interop';
-import { encodeF32 } from '../terrain/terrain';
+import { ensureCCWPath } from '@groundwork/studio/geom/path';
+import { captureFolderName, designFileName, projectFromReport, settleCaptureProject } from '@groundwork/studio/gis/captureDesign';
+import { computeFootprintStats, renderContextMarkdown, type CapturedImage, type PropertyReport } from '@groundwork/studio/gis/propertyCapture';
+import { newGuide, newHardscape, newLabel, newPlant, newPropertyLine } from '@groundwork/studio/model/defaults';
+import type { FieldChecklistItem } from '@groundwork/studio/crm/types';
+import { defaultProjectCrm } from '@groundwork/studio/crm/types';
+import { SiteModel } from '@groundwork/studio/model/site';
+import type { Project, SavedCamera } from '@groundwork/studio/model/types';
+import { projectFileText } from '@groundwork/studio/app/interop';
+import { encodeF32 } from '@groundwork/studio/terrain/terrain';
 import { buildingsOnSite } from './gis';
 import { closedRing, dimensions, distance, kinds, openRing, projectPoint, terrainAt, validPosition, type FieldPhoto, type JobPack, type Position, type TerrainPatch, type Visit, type Zone } from './model';
 

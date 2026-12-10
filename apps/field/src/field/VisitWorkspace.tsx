@@ -5,7 +5,7 @@ import { FieldMap } from './FieldMap';
 import { currentLocation, recentFix, recordMemo } from './device';
 import { contains, dimensions, distance, inParcel, kinds, openRing, perimeterStops, selfIntersects, tags, zoneAt, type Fix, type JobPack, type Orientation, type Position, type Tag, type Visit, type Zone, type ZoneKind } from './model';
 import { speechReady, transcribe } from './speech';
-import { distToPolyline } from '../geom/path';
+import { distToPolyline } from '@groundwork/studio/geom/path';
 import { projectPoint } from './model';
 
 type Edit = (change: (visit: Visit) => Visit) => Promise<Visit>;

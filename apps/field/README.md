@@ -1,4 +1,6 @@
-# Groundwork
+# Groundwork Field
+
+This app lives in the groundwork monorepo as `apps/field`. It serves two things: the Groundwork Field app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects, and `server/`) and a copy of Studio with the `field` edition (`edition.tsx`: projects stay in the browser, with links to the Field app). Studio's code is the shared `packages/studio`, with the web app's browser platform layer (`apps/web/platform.ts`). Run `npm install` once at the top of the monorepo, then the commands below from this folder. Paths below that start with `src/` other than `src/field` are in `packages/studio`.
 
 Groundwork is a browser-based 3D landscape and outdoor living design app. You draw in 2D, design in 3D, present to clients, and produce construction plans from the same project file. Its feature set follows VizTerra (Structure Studios), but it is an original implementation. All materials, plants and 3D objects are generated in code, so there are no third-party assets.
 
@@ -124,7 +126,7 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 
 ## Releases
 
-Pushing a `vMAJOR.MINOR.PATCH` tag runs [the mobile release workflow](.github/workflows/release.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs both platforms, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork-mobile-app/releases) containing:
+Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs both platforms, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
 
 - `Groundwork-Field-<version>.aab` for Google Play upload
 - `Groundwork-Field-<version>.apk`, signed and directly installable
@@ -153,8 +155,8 @@ The workflow decodes signing files only into the runner's temporary directory an
 To publish, first update and commit the native versions and build numbers as needed, then create and push an exact semantic version tag:
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag field-v0.2.0
+git push origin field-v0.2.0
 ```
 
 The signed AAB is for Google Play and is not directly installable. The signed APK can be downloaded from GitHub Releases and sideloaded after allowing installs from the relevant Android source. An IPA can only be installed by devices authorized by an ad-hoc profile; an App Store profile's IPA must go through TestFlight or the App Store instead. This workflow creates release files but does not upload them to Google Play or App Store Connect.

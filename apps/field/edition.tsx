@@ -1,6 +1,6 @@
 // Groundwork Field's copy of Studio (see editionTypes.ts): projects stay in this browser, and Studio links to the
 // Field app and its visit inbox, which server/serve.mjs serves next to it at /field/.
-import type { Edition } from './editionTypes';
+import type { Edition } from '@groundwork/studio/app/editionTypes';
 
 export const edition: Edition = {
   id: 'field',

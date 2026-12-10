@@ -24,6 +24,7 @@ This repo is an npm workspaces monorepo. The Studio app is written once and each
 - `packages/studio`: the shared app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR).
 - `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `vite.config.ts` (which sets the two aliases), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
 - `apps/windows`: Groundwork Windows. `edition.tsx`, `platform.ts` (Tauri), `src-tauri/` and its installer workflow (`.github/workflows/build-windows.yml`, tags `windows-v*`). See [apps/windows/README.md](apps/windows/README.md).
+- `apps/field`: Groundwork Field (site visits on iOS and Android, `src/field`) and Field's copy of Studio (`edition.tsx`, the `field` edition, with the web platform layer). Its release workflow is `.github/workflows/release-field.yml` (tags `field-v*`). See [apps/field/README.md](apps/field/README.md).
 - `mcp/`: the design connector. `scripts/`: exports to Groundwork Native.
 
 Each shell type-checks the shared code against its own edition and platform layer: `npm run typecheck` at the root checks them all.
