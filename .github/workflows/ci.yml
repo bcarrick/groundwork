@@ -50,3 +50,13 @@ jobs:
 
       - name: Windows connector tool list matches mcp/
         run: npm run mcp:schemas -w @groundwork/windows -- --check
+
+      # Groundwork Native (Mac) loads these from the shared code; they must be regenerated when it changes.
+      - name: Mac catalogs, interop bundle and LiDAR script are in sync
+        run: |
+          npm run catalogs:native -- --check
+          npm run interop:native -- --check
+          npm run lidar:sync -w @groundwork/windows -- --check
+
+      - name: Mac connector tool list matches mcp/
+        run: node apps/mac/scripts/check-tool-schemas.mjs

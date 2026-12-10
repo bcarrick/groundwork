@@ -25,7 +25,8 @@ This repo is an npm workspaces monorepo. The Studio app is written once and each
 - `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `vite.config.ts` (which sets the two aliases), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
 - `apps/windows`: Groundwork Windows. `edition.tsx`, `platform.ts` (Tauri), `src-tauri/` and its installer workflow (`.github/workflows/build-windows.yml`, tags `windows-v*`). See [apps/windows/README.md](apps/windows/README.md).
 - `apps/field`: Groundwork Field (site visits on iOS and Android, `src/field`) and Field's copy of Studio (`edition.tsx`, the `field` edition, with the web platform layer). Its release workflow is `.github/workflows/release-field.yml` (tags `field-v*`). See [apps/field/README.md](apps/field/README.md).
-- `mcp/`: the design connector. `scripts/`: exports to Groundwork Native.
+- `apps/mac`: Groundwork Native, the Swift/SwiftUI/RealityKit Mac app (its own Swift package). It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. Workflows: `check-mac.yml` (tests on PRs that change it) and `release-mac.yml` (signed, notarized DMG on main pushes and `mac-v*` tags). See [apps/mac/README.md](apps/mac/README.md).
+- `mcp/`: the design connector. `scripts/`: exports to Groundwork Native (`apps/mac`).
 
 Each shell type-checks the shared code against its own edition and platform layer: `npm run typecheck` at the root checks them all.
 
@@ -122,7 +123,7 @@ Paths are in `packages/studio`.
 - `src/three`: 3D viewport, scene sync, builders per object type, environment, effects
 - `src/plan`: 2D plan renderer and interactive canvas
 - `src/app`: store (undo/redo), tools, snapping, commands, persistence, templates
-- `src/materials`, `src/plants`, `src/items`: procedural libraries. Groundwork Native (Mac) loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (with `../groundwork-native` next to this repo, or pass its path; `-- --check` only compares)
+- `src/materials`, `src/plants`, `src/items`: procedural libraries. Groundwork Native (Mac) loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (writes into `apps/mac`; `-- --check` only compares)
 - `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
 - `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
 - `src/agent`: assistant tools, the connector bridge and the Assistants menu

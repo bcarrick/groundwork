@@ -1,11 +1,14 @@
-name: Release
+name: Release Groundwork Native (Mac)
 
 on:
   push:
     branches:
       - main
+    paths:
+      - "apps/mac/**"
+      - ".github/workflows/release-mac.yml"
     tags:
-      - "v*"
+      - "mac-v*"
 
 permissions:
   contents: write
@@ -14,6 +17,9 @@ jobs:
   release:
     runs-on: macos-15
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mac
 
     steps:
       - name: Check out repository
@@ -29,7 +35,7 @@ jobs:
           APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" App/Info.plist)"
 
           if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
-            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            TAG_VERSION="${GITHUB_REF_NAME#mac-v}"
             if [[ "$TAG_VERSION" != "$APP_VERSION" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match CFBundleShortVersionString $APP_VERSION in App/Info.plist."
               exit 1
@@ -39,7 +45,7 @@ jobs:
             VERIFY_TAG="1"
           else
             SHORT_SHA="$(git rev-parse --short=12 "$GITHUB_SHA")"
-            RELEASE_TAG="build-$GITHUB_RUN_NUMBER-$SHORT_SHA"
+            RELEASE_TAG="mac-build-$GITHUB_RUN_NUMBER-$SHORT_SHA"
             RELEASE_TITLE="Groundwork Native $APP_VERSION (build $GITHUB_RUN_NUMBER)"
             VERIFY_TAG="0"
           fi

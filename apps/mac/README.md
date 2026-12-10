@@ -2,6 +2,8 @@
 
 A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It saves designs as `.gwnative` files (Groundwork Native designs: the same JSON as the web version's `.groundwork.json` files, with their own icon and Kind in Finder, and a double-click opens them here). It still opens `.groundwork.json` files, and Save As can still write one for the web version.
 
+It lives in the groundwork monorepo as `apps/mac`, next to the web, Windows and Field apps. It is its own Swift package (open `apps/mac/Package.swift`), and it loads catalogs, the interop bundle and the LiDAR script generated from the shared TypeScript code (`npm run catalogs:native` and `npm run interop:native` at the top of the monorepo; the Check workflow fails when they are out of date).
+
 Groundwork Native supports the full design workflow and connects to ChatGPT, Claude Desktop, and Claude Code. See [ROADMAP.md](ROADMAP.md) for architecture and project history and [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the Realtime Landscaping Architect comparison and feature locations.
 
 ## Build and run
@@ -69,7 +71,7 @@ Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates 
 
 ## Releasing
 
-To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions runs the same script after every push to `main` and for version tags, then attaches the resulting DMG to a GitHub Release.
+To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) runs the same script after every push to `main` that changes `apps/mac`, and for `mac-v*` tags, then attaches the resulting DMG to a GitHub Release.
 
 ### Local release setup
 
@@ -103,20 +105,20 @@ Add these repository secrets under **Settings > Secrets and variables > Actions*
 
 The workflow imports the certificate and notary credentials into an ephemeral keychain on the macOS runner. The built-in GitHub token only receives `contents: write` permission for creating the release and uploading its asset.
 
-Every push to `main` creates a uniquely named `build-<run>-<commit>` release, so merging a pull request or pushing a direct change produces a new downloadable DMG without manual tagging. The app version in `App/Info.plist` still controls the version in the app and DMG filename.
+Every push to `main` that changes `apps/mac` creates a uniquely named `mac-build-<run>-<commit>` release, so merging a pull request or pushing a direct change produces a new downloadable DMG without manual tagging. The app version in `App/Info.plist` still controls the version in the app and DMG filename.
 
 For a user-facing versioned release:
 
 1. Set `CFBundleShortVersionString` in `App/Info.plist` to the release version and update `CFBundleVersion` as needed.
 2. Commit and push the change.
-3. Create and push a tag whose `v`-stripped name exactly matches `CFBundleShortVersionString`, for example:
+3. Create and push a tag whose name, without its `mac-v` prefix, exactly matches `CFBundleShortVersionString`, for example:
 
    ```bash
-   git tag v0.2
-   git push origin v0.2
+   git tag mac-v0.2
+   git push origin mac-v0.2
    ```
 
-The workflow stops if an explicit `v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing, notarization, and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
+The workflow stops if an explicit `mac-v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing, notarization, and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
 
 To download it, open this repository on GitHub, select **Releases** in the right-hand sidebar (or open the repository's **Releases** page), choose the tag, expand **Assets**, and download the `.dmg` file.
 

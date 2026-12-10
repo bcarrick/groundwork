@@ -7,7 +7,7 @@
 //
 //   node scripts/check-tool-schemas.mjs [path/to/groundwork]
 //
-// The web repo defaults to ../groundwork next to this repo; its mcp/ folder needs `npm install`.
+// The web connector is the monorepo's own mcp/ folder (two folders up), which needs `npm install`.
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -50,7 +50,7 @@ const MAC = {
 };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const webRepo = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? join(root, '..', 'groundwork'));
+const webRepo = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? join(root, '..', '..'));
 const lister = join(webRepo, 'mcp', 'list-tools.mjs');
 if (!existsSync(lister)) {
   console.error(`Can't find the web connector's tool list at ${lister}. Pass the groundwork repo path.`);

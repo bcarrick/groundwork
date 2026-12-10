@@ -1,0 +1,25 @@
+name: Check Mac app
+
+# Builds and tests Groundwork Native (Swift) on pull requests that change it. Main pushes run the same tests in
+# release-mac.yml before signing.
+on:
+  pull_request:
+    paths:
+      - 'apps/mac/**'
+      - '.github/workflows/check-mac.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mac
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests
+        run: xcrun --sdk macosx swift test
