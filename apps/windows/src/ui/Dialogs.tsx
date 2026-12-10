@@ -1,0 +1,551 @@
+// Modal dialogs.
+import React, { useEffect, useState } from 'react';
+import { DesignLibraryDialog } from './DesignLibraryDialog';
+import { X } from 'lucide-react';
+import { store, useStore, addObjects } from '../app/store';
+import { startNewProject, saveNow, type UnsavedActionKind } from '../app/commands';
+import { Row, Button, LengthInput, Segmented, TextInput, Select, Toggle, Kbd } from './kit';
+import { FT, fmtLen, parseLength, getUnits } from '../lib/units';
+import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
+import { MediaViewer } from '../presentation/MediaViewer';
+import { ChatGPTDialog } from '../agent/AssistantsMenu';
+import { ProposalDialog } from '../crm/ProposalDialog';
+import { edition } from '../app/edition';
+import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
+import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
+import { listClients } from '../crm/clients';
+import { defaultProjectCrm, type ClientRecord } from '../crm/types';
+import { newPropertyLine } from '../model/defaults';
+import { importDXF } from '../construction/dxf';
+import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
+import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
+import { invalidateSnapCache } from '../app/hittest';
+
+export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
+  return (
+    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
+      <div className={'modal' + (p.wide ? ' wide' : '')}>
+        <div className="modal-head">
+          <span className="grow">{p.title}</span>
+          <button className="icon-btn" onClick={p.onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">{p.children}</div>
+        {p.foot && <div className="modal-foot">{p.foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Dialogs() {
+  const d = useStore((s) => s.dialog);
+  if (!d) return null;
+  const close = () => store.set({ dialog: null });
+  switch (d.kind) {
+    case 'new-project':
+      return <NewProject onClose={close} />;
+    case 'config':
+      return <Config onClose={close} />;
+    case 'help':
+      return <Help onClose={close} />;
+    case 'media':
+      return <MediaViewer onClose={close} />;
+    case 'gis':
+      return <Gis onClose={close} />;
+    case 'bearings':
+      return <Bearings onClose={close} />;
+    case 'background-scale':
+      return <BackgroundScale onClose={close} data={d.data} />;
+    case 'dxf-import':
+      return <DxfImport onClose={close} />;
+    case 'design-library':
+      return <DesignLibraryDialog onClose={close} />;
+    case 'property-capture':
+      return null; // opened by PropertyCaptureHost (src/gis/PropertyCaptureDialog.tsx)
+    case 'chatgpt':
+      return <ChatGPTDialog onClose={close} />;
+    case 'proposal':
+      return <ProposalDialog onClose={close} />;
+    case 'ai-design':
+      return edition.AiDesignDialog ? <edition.AiDesignDialog onClose={close} initialMode={d.data?.mode} /> : null;
+    case 'auto-populate':
+      return <AutoPopulateDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'space-along-path':
+      return <SpaceAlongPathDialog objectId={d.data?.objectId} onClose={close} />;
+    case 'access':
+      return edition.AccessDialog ? <edition.AccessDialog onClose={close} /> : null;
+    case 'unsaved-changes':
+      return <UnsavedChangesDialog onClose={close} data={d.data} />;
+  }
+  return null;
+}
+
+function NewProject({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('New Backyard');
+  const [units, setUnits] = useState<'imperial' | 'metric'>(store.get().config.units);
+  const [w, setW] = useState(80 * FT);
+  const [dpt, setD] = useState(120 * FT);
+  const [address, setAddress] = useState('');
+  const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [clientId, setClientId] = useState('');
+
+  useEffect(() => {
+    void listClients().then(setClients);
+  }, []);
+
+  const pickClient = (id: string) => {
+    setClientId(id);
+    const cli = clients.find((c) => c.id === id);
+    if (cli) {
+      if (name === 'New Backyard') setName(`${cli.name} Backyard`);
+      if (cli.address && !address) setAddress(cli.address);
+    }
+  };
+
+  const create = () => {
+    const cli = clients.find((c) => c.id === clientId);
+    startNewProject(name, w / FT, dpt / FT, units);
+    store.update(
+      (p) => {
+        p.info.address = address || cli?.address || '';
+        if (cli) {
+          p.info.client = cli.name;
+          p.info.clientPhone = cli.phone;
+          p.info.clientEmail = cli.email;
+          p.crm = {
+            ...defaultProjectCrm(p.id),
+            ...(p.crm ?? {}),
+            clientId: cli.id,
+            leadSource: cli.leadSource,
+            budgetRange: cli.budgetRange,
+          };
+        }
+      },
+      { history: false },
+    );
+    const finalAddr = address || cli?.address || '';
+    store.set({ dialog: finalAddr ? { kind: 'gis', data: { address: finalAddr } } : null });
+  };
+
+  return (
+    <Modal
+      title="New project"
+      onClose={onClose}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={create}>
+            Create project
+          </Button>
+        </>
+      }
+    >
+      {clients.length > 0 && (
+        <Row label="Client (optional)">
+          <Select
+            value={clientId}
+            onChange={pickClient}
+            options={[{ value: '', label: 'None / enter later' }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
+          />
+        </Row>
+      )}
+      <Row label="Project name">
+        <TextInput value={name} onChange={setName} autoFocus onEnter={create} />
+      </Row>
+      <Row label="Units">
+        <Segmented
+          value={units}
+          onChange={(v) => {
+            setUnits(v);
+            store.set((s) => ({ config: { ...s.config, units: v } }));
+          }}
+          options={[
+            { value: 'imperial', label: 'Feet & inches' },
+            { value: 'metric', label: 'Meters' },
+          ]}
+        />
+      </Row>
+      <Row label="Lot width">
+        <LengthInput value={w} min={3} max={777} onChange={setW} />
+      </Row>
+      <Row label="Lot depth">
+        <LengthInput value={dpt} min={3} max={777} onChange={setD} />
+      </Row>
+      <Row label="Client address (optional)">
+        <TextInput value={address} onChange={setAddress} placeholder="Loads aerial imagery and terrain" onEnter={create} />
+      </Row>
+    </Modal>
+  );
+}
+
+function Config({ onClose }: { onClose: () => void }) {
+  const c = useStore((s) => s.config);
+  const set = (patch: Partial<typeof c>) => store.set((s) => ({ config: { ...s.config, ...patch } }));
+  return (
+    <Modal title="Configuration" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <Row label="Units">
+        <Segmented
+          value={c.units}
+          onChange={(v) => {
+            set({ units: v });
+            store.update((p) => void (p.units = v), { history: false });
+          }}
+          options={[
+            { value: 'imperial', label: 'Feet & inches' },
+            { value: 'metric', label: 'Meters' },
+          ]}
+        />
+      </Row>
+      <Row label="Grid snap">
+        <Select value={String(c.gridSize)} onChange={(v) => set({ gridSize: Number(v) })} options={[{ value: String(FT / 2), label: '6 in / 0.25 m' }, { value: String(FT), label: '1 ft / 0.5 m' }, { value: String(FT * 2), label: '2 ft / 0.5 m' }]} />
+      </Row>
+      <Row label="Graphics quality">
+        <Segmented value={c.quality} onChange={(v) => set({ quality: v })} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }]} />
+      </Row>
+      <TipSettings />
+      <Row label="Backup snapshot every">
+        <Select
+          value={String(c.autosaveMinutes)}
+          onChange={(v) => {
+            set({ autosaveMinutes: Number(v) });
+            setTimeout(startAutosave, 0);
+          }}
+          options={[1, 5, 10, 15, 30, 60].map((n) => ({ value: String(n), label: `${n} min` }))}
+        />
+      </Row>
+      <Row label="Walk speed">
+        <Select value={String(c.walkSpeed)} onChange={(v) => set({ walkSpeed: Number(v) })} options={[{ value: '0.8', label: 'Slow' }, { value: '1.4', label: 'Normal' }, { value: '2.4', label: 'Fast' }]} />
+      </Row>
+      <Row label="Invert zoom">
+        <Toggle value={c.invertZoom} onChange={(v) => set({ invertZoom: v })} />
+      </Row>
+      <Row label="Show tips">
+        <Toggle value={c.showTips} onChange={(v) => set({ showTips: v })} />
+      </Row>
+      <Row label="Company">
+        <TextInput value={c.company} onChange={(v) => set({ company: v })} />
+      </Row>
+      <Row label="Designer">
+        <TextInput value={c.designer} onChange={(v) => set({ designer: v })} />
+      </Row>
+      <Row label="Company logo">
+        <span className="btn-row">
+          {c.logo && <img src={c.logo} height={28} />}
+          <Button
+            small
+            onClick={async () => {
+              const f = await pickFile('image/*');
+              if (f) set({ logo: await readFileAsDataURL(f) });
+            }}
+          >
+            Choose image
+          </Button>
+        </span>
+      </Row>
+    </Modal>
+  );
+}
+
+function Help({ onClose }: { onClose: () => void }) {
+  const rows: [string, string][] = [
+    ['Tab', 'Switch 2D / 3D'],
+    ['C / Shift+C', 'Cycle overlapping layers in 2D'],
+    ['Alt + Click', 'Cycle layer under cursor immediately'],
+    ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+    ['Ctrl+S', 'Save'],
+    ['Ctrl+C / V / D', 'Copy / paste / duplicate'],
+    ['Delete', 'Delete selection or selected point'],
+    ['R / Shift+R', 'Rotate 15°'],
+    ['Arrows', 'Nudge (Shift = 10×, Alt = 1")'],
+    ['Ctrl+G', 'Group (Shift = ungroup)'],
+    ['H', 'Hide selection'],
+    ['F', 'Fit plan to site'],
+    ['M', 'Measure'],
+    ['G', 'Toggle grid snap'],
+    ['Ctrl+W / Ctrl+F', 'Walk / fly in 3D'],
+    ['Space + drag', 'Pan the plan'],
+    ['Enter', 'Finish drawing or apply typed length'],
+    ['Shift while drawing', 'Lock to 15° angles'],
+    ['Alt while drawing', 'Turn snapping off'],
+    ['F7', 'Configuration'],
+  ];
+  return (
+    <Modal title="Keyboard shortcuts" onClose={onClose}>
+      {rows.map(([k, v]) => (
+        <Row key={k} label={v}>
+          <Kbd>{k}</Kbd>
+        </Row>
+      ))}
+      <div className="tip">While drawing, type a length such as 12'6" or 3.5m and press Enter to place the next point exactly. Add an angle with &lt;, for example 10'&lt;45.</div>
+    </Modal>
+  );
+}
+
+function Gis({ onClose }: { onClose: () => void }) {
+  const init = (store.get().dialog?.data as any)?.address ?? store.get().project.info.address ?? '';
+  const [q, setQ] = useState<string>(init);
+  const [results, setResults] = useState<GeoResult[]>([]);
+  const [pick, setPick] = useState<GeoResult | null>(null);
+  const [busy, setBusy] = useState('');
+  const [opts, setOpts] = useState({ imagery: true, source: 'esri', terrain: true, buildings: true });
+  const search = async () => {
+    setBusy('Searching…');
+    try {
+      const r = await geocode(q);
+      setResults(r);
+      setPick(r[0] ?? null);
+      setBusy(r.length ? '' : 'No matches found.');
+    } catch (e) {
+      setBusy((e as Error).message);
+    }
+  };
+  const apply = async () => {
+    if (!pick) return;
+    try {
+      const patch = await loadGis(store.get().project, pick, opts, setBusy);
+      const { houses, ...rest } = patch;
+      store.update((p) => {
+        Object.assign(p, rest);
+        p.info.address = p.info.address || pick.label;
+      });
+      if (houses.length) addObjects(houses, false);
+      store.toast(`Lot loaded${houses.length ? ` with ${houses.length} building footprint${houses.length > 1 ? 's' : ''}` : ''}`, 'success');
+      onClose();
+    } catch (e) {
+      setBusy('Failed: ' + (e as Error).message);
+    }
+  };
+  return (
+    <Modal
+      title="Design on the client's lot (GIS)"
+      onClose={onClose}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!pick || busy.endsWith('…')} onClick={apply}>
+            Load lot
+          </Button>
+        </>
+      }
+    >
+      <div className="tip">
+        The address is sent to OpenStreetMap to find the location. Imagery, elevation (open terrain tiles) and building footprints (OpenStreetMap) are downloaded and placed to scale. Parcel lines aren't available from free sources: trace them over the aerial with the property line tool.
+      </div>
+      <Row label="Address">
+        <span className="btn-row" style={{ width: '100%', flexWrap: 'nowrap' }}>
+          <TextInput value={q} onChange={setQ} placeholder="Street, city, state" />
+          <Button onClick={search}>Find</Button>
+        </span>
+      </Row>
+      {results.length > 0 && (
+        <Row label="Match">
+          <Select value={String(results.indexOf(pick!))} onChange={(v) => setPick(results[Number(v)])} options={results.map((r, i) => ({ value: String(i), label: r.label.slice(0, 90) }))} />
+        </Row>
+      )}
+      <Row label="Aerial imagery">
+        <Toggle value={opts.imagery} onChange={(v) => setOpts({ ...opts, imagery: v })} />
+      </Row>
+      {opts.imagery && (
+        <Row label="Imagery source">
+          <Select value={opts.source} onChange={(v) => setOpts({ ...opts, source: v })} options={IMAGERY_SOURCES.map((s) => ({ value: s.id, label: s.label }))} />
+        </Row>
+      )}
+      <Row label="3D terrain">
+        <Toggle value={opts.terrain} onChange={(v) => setOpts({ ...opts, terrain: v })} />
+      </Row>
+      <Row label="Building footprints">
+        <Toggle value={opts.buildings} onChange={(v) => setOpts({ ...opts, buildings: v })} />
+      </Row>
+      {busy && <div className="panel-sub" style={{ padding: 0 }}>{busy}</div>}
+    </Modal>
+  );
+}
+
+function Bearings({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState("N 90°00'00\" E 80'\nS 0°00'00\" E 120'\nS 90°00'00\" W 80'\nN 0°00'00\" W 120'");
+  const [err, setErr] = useState('');
+  const apply = () => {
+    const s = store.get().project.site;
+    let x = s.x,
+      y = s.y + s.depth;
+    const pts = [{ x, y }];
+    for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
+      const m = line.match(/^([NS])\s*(\d+(?:\.\d+)?)[°\s]*(?:(\d+)['\s]*)?(?:(\d+(?:\.\d+)?)["\s]*)?\s*([EW])\s+(.+)$/i);
+      if (!m) return setErr('Could not read: ' + line);
+      const deg = Number(m[2]) + Number(m[3] ?? 0) / 60 + Number(m[4] ?? 0) / 3600;
+      const L = parseLength(m[6], getUnits());
+      if (L === null) return setErr('Bad distance: ' + m[6]);
+      const ns = m[1].toUpperCase() === 'N' ? 1 : -1,
+        ew = m[5].toUpperCase() === 'E' ? 1 : -1;
+      const a = (deg * Math.PI) / 180;
+      x += Math.sin(a) * L * ew;
+      y += Math.cos(a) * L * ns;
+      pts.push({ x, y });
+    }
+    const closed = Math.hypot(pts[0].x - x, pts[0].y - y) < 0.05;
+    if (closed) pts.pop();
+    addObjects([newPropertyLine(pts, closed)]);
+    store.toast(closed ? 'Property line closed' : `Property line does not close by ${fmtLen(Math.hypot(pts[0].x - x, pts[0].y - y))}`, closed ? 'success' : 'error');
+    onClose();
+  };
+  return (
+    <Modal title="Property line from bearings & distances" onClose={onClose} foot={<Button variant="primary" onClick={apply}>Create property line</Button>}>
+      <div className="panel-sub" style={{ padding: 0 }}>
+        One course per line, starting at the site's back-left corner. Example: <code>N 45°30'00" E 102.5'</code>
+      </div>
+      <TextInput multiline value={text} onChange={setText} />
+      {err && <div className="warn">{err}</div>}
+    </Modal>
+  );
+}
+
+function BackgroundScale({ onClose, data }: { onClose: () => void; data: { a: { x: number; y: number }; b: { x: number; y: number } } }) {
+  const measured = Math.hypot(data.b.x - data.a.x, data.b.y - data.a.y);
+  const [real, setReal] = useState(measured);
+  const apply = () => {
+    const f = real / measured;
+    store.update((p) => {
+      const bg = p.background;
+      if (!bg) return;
+      // scale about point a
+      bg.x = data.a.x + (bg.x - data.a.x) * f;
+      bg.y = data.a.y + (bg.y - data.a.y) * f;
+      bg.scale *= f;
+    });
+    onClose();
+  };
+  return (
+    <Modal title="Scale background image" onClose={onClose} foot={<Button variant="primary" onClick={apply}>Apply scale</Button>}>
+      <Row label="Measured">
+        <span>{fmtLen(measured)}</span>
+      </Row>
+      <Row label="Real distance">
+        <LengthInput value={real} min={0.01} onChange={setReal} />
+      </Row>
+    </Modal>
+  );
+}
+
+function DxfImport({ onClose }: { onClose: () => void }) {
+  const [units, setUnits] = useState<'in' | 'ft' | 'm' | 'mm'>('ft');
+  const [as, setAs] = useState<'markup' | 'hardscape'>('markup');
+  const go = async () => {
+    const f = await pickFile('.dxf');
+    if (!f) return;
+    const s = store.get().project.site;
+    try {
+      const objs = importDXF(await f.text(), { units, as, layer: 'notes', center: { x: s.x + s.width / 2, y: s.y + s.depth / 2 } });
+      addObjects(objs, false);
+      invalidateSnapCache();
+      store.toast(`Imported ${objs.length} DXF entities`, 'success');
+      onClose();
+    } catch (e) {
+      store.toast('DXF import failed: ' + (e as Error).message, 'error');
+    }
+  };
+  return (
+    <Modal title="Import AutoCAD DXF" onClose={onClose} foot={<Button variant="primary" onClick={go}>Choose DXF file…</Button>}>
+      <Row label="Drawing units">
+        <Segmented value={units} onChange={setUnits} options={[{ value: 'in', label: 'Inches' }, { value: 'ft', label: 'Feet' }, { value: 'm', label: 'Meters' }, { value: 'mm', label: 'mm' }]} />
+      </Row>
+      <Row label="Import as">
+        <Segmented value={as} onChange={setAs} options={[{ value: 'markup', label: 'Linework (traceable)' }, { value: 'hardscape', label: 'Closed shapes → hardscape' }]} />
+      </Row>
+      <div className="tip">DWG files must be saved as DXF first (AutoCAD: Save As → DXF).</div>
+    </Modal>
+  );
+}
+
+function UnsavedChangesDialog({
+  onClose,
+  data,
+}: {
+  onClose: () => void;
+  data?: { action?: UnsavedActionKind; proceed?: () => void | Promise<void> };
+}) {
+  const name = useStore((s) => s.project.name) || 'Untitled';
+  const [saving, setSaving] = useState(false);
+  const action = data?.action ?? 'close-app';
+  const verb =
+    action === 'close-app'
+      ? 'closing Groundwork'
+      : action === 'go-home'
+        ? 'returning to Home'
+        : action === 'new-project'
+          ? 'starting a new project'
+          : 'opening another project';
+  const saveLabel = action === 'close-app' ? 'Save & Close' : 'Save & Continue';
+  const discardLabel = action === 'close-app' ? "Don't Save & Close" : "Don't Save";
+
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    const ok = await saveNow();
+    setSaving(false);
+    if (!ok) return;
+    onClose();
+    await data?.proceed?.();
+  };
+
+  const handleDiscard = async () => {
+    if (saving) return;
+    store.set({ dirty: false });
+    onClose();
+    await data?.proceed?.();
+  };
+
+  return (
+    <Modal
+      title="Unsaved changes"
+      onClose={onClose}
+      foot={
+        <>
+          <Button variant="danger" disabled={saving} onClick={handleDiscard}>
+            {discardLabel}
+          </Button>
+          <span className="grow" />
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={saving} onClick={handleSave}>
+            {saving ? 'Saving…' : saveLabel}
+          </Button>
+        </>
+      }
+    >
+      <p style={{ margin: '2px 0 6px', fontSize: 13.5, lineHeight: 1.5 }}>
+        Do you want to save your changes to <strong>{name}</strong> before {verb}?
+      </p>
+      <div className="tip">If you choose Don&apos;t Save, any changes made since your last save will be lost.</div>
+    </Modal>
+  );
+}
+
+/** Settings row: show first-use tool tips, and bring back the ones already seen. */
+function TipSettings() {
+  const [on, setOn] = useState(tipsEnabled());
+  return (
+    <Row label="Tool tips" hint="A short tip the first time you use each tool">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Toggle
+          value={on}
+          onChange={(v) => {
+            setTipsEnabled(v);
+            setOn(v);
+          }}
+        />
+        <Button
+          small
+          onClick={() => {
+            resetTips();
+            setOn(true);
+            store.toast('Tips will show again the next time you use each tool', 'success');
+          }}
+        >
+          Show all tips again
+        </Button>
+      </div>
+    </Row>
+  );
+}
