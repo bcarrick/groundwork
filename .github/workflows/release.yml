@@ -221,9 +221,25 @@ jobs:
 
       - name: Sync Capacitor projects
         run: |
+          set -euo pipefail
           npx cap sync android ios
           # Capacitor 8 accepts one optional platform argument, so sync iOS explicitly.
-          npx cap sync ios
+          sync_tools="$RUNNER_TEMP/capacitor-sync-tools"
+          real_xcodebuild="$(command -v xcodebuild)"
+          mkdir -p "$sync_tools"
+          cat > "$sync_tools/xcodebuild" <<'SH'
+          #!/bin/sh
+          for argument in "$@"; do
+            if [ "$argument" = clean ]; then
+              exit 0
+            fi
+          done
+          exec "$REAL_XCODEBUILD" "$@"
+          SH
+          chmod +x "$sync_tools/xcodebuild"
+          # Capacitor's post-sync clean can race Xcode's SPM checkouts and fails
+          # after pod installation. The archive performs the real clean build later.
+          REAL_XCODEBUILD="$real_xcodebuild" PATH="$sync_tools:$PATH" npx cap sync ios
 
       - name: Install Apple signing assets
         env:
