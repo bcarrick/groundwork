@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#1e4635</color>
+    <color name="colorPrimaryDark">#163427</color>
+    <color name="colorAccent">#508e63</color>
+
+    <color name="gw_bg">#f4f7f2</color>
+    <color name="gw_paper">#ffffff</color>
+    <color name="gw_well">#eaf0e8</color>
+    <color name="gw_raised">#e1ece1</color>
+    <color name="gw_line">#cfdcd1</color>
+    <color name="gw_ink">#16241d</color>
+    <color name="gw_muted">#53695d</color>
+    <color name="gw_hero">#1d4133</color>
+    <color name="gw_hero_ink">#f5f9ef</color>
+    <color name="gw_hero_muted">#cfe0d4</color>
+    <color name="gw_primary_bg">#1e4635</color>
+    <color name="gw_primary_ink">#f5f9ef</color>
+    <color name="gw_secondary_bg">#e7f0e6</color>
+    <color name="gw_secondary_ink">#1c3c2d</color>
+    <color name="gw_pill_bg">#e3efe2</color>
+    <color name="gw_pill_ink">#244936</color>
+    <color name="gw_banner_bg">#e4f1e4</color>
+    <color name="gw_banner_ink">#1c3a2c</color>
+    <color name="gw_warning_bg">#fdf3dc</color>
+    <color name="gw_warning_ink">#6d4c16</color>
+    <color name="gw_danger_bg">#a93834</color>
+    <color name="gw_danger_ink">#fff3f0</color>
+    <color name="gw_accent_dot">#3f8c56</color>
+</resources>

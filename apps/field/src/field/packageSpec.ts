@@ -1,0 +1,192 @@
+// The Groundwork Field visit package (version 1), as a checker. docs/field-visit-package.md is the written spec;
+// this checks a ZIP against it and lists every problem, so a package from any writer (this web app, Field for iOS,
+// Field for Android) can be tested the same way. It's stricter than the readers: they skip what they don't need,
+// but every writer has to produce exactly this.
+import { unzipSync, strFromU8 } from 'fflate';
+import { kinds, tags } from './model';
+
+export const PACKAGE_VERSION = 1;
+/** Largest package the phones upload and Studio opens. */
+export const MAX_PACKAGE_BYTES = 120 * 1024 * 1024;
+/** Largest total of the files inside it. */
+export const MAX_EXPANDED_BYTES = 2 * MAX_PACKAGE_BYTES;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PHOTO = /^photos\/([0-9a-f-]{36})\.(jpg|png|webp)$/;
+const MEMO = /^memos\/([0-9a-f-]{36})\.(m4a|webm)$/;
+const ROOT_FILES = ['metadata.json', 'zones.geojson', 'context.md', 'elevation.json'];
+
+type Json = Record<string, any>;
+const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isPosition = (p: unknown) => Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
+const optional = (v: unknown, ok: (v: unknown) => boolean) => v === undefined || v === null || ok(v);
+
+/** Every way `zip` differs from a version 1 visit package; an empty list means it conforms. */
+export function checkVisitPackage(zip: Uint8Array): string[] {
+  const problems: string[] = [];
+  const problem = (msg: string) => problems.push(msg);
+  if (zip.byteLength > MAX_PACKAGE_BYTES) problem(`The package is ${zip.byteLength} bytes; the limit is ${MAX_PACKAGE_BYTES}.`);
+
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(zip);
+  } catch {
+    return [...problems, 'Not a readable ZIP file.'];
+  }
+  const names = Object.keys(entries).filter((n) => !n.endsWith('/'));
+  const expanded = names.reduce((sum, n) => sum + entries[n].byteLength, 0);
+  if (expanded > MAX_EXPANDED_BYTES) problem(`The files inside add up to ${expanded} bytes; the limit is ${MAX_EXPANDED_BYTES}.`);
+
+  // Layout: one top folder "<name>.groundwork/" holding everything.
+  const roots = new Set(names.map((n) => n.split('/')[0]));
+  if (roots.size !== 1 || names.some((n) => !n.includes('/'))) {
+    problem(`Everything must be inside one "<name>.groundwork/" folder; found: ${[...roots].join(', ') || 'nothing'}.`);
+    return problems;
+  }
+  const root = [...roots][0];
+  if (!root.endsWith('.groundwork')) problem(`The top folder "${root}" must end in ".groundwork".`);
+  const files = new Map(names.map((n) => [n.slice(root.length + 1), entries[n]]));
+  const designs = [...files.keys()].filter((f) => !f.includes('/') && f.endsWith('.gwnative'));
+  for (const f of files.keys()) {
+    if (!ROOT_FILES.includes(f) && !designs.includes(f) && !PHOTO.test(f) && !MEMO.test(f)) problem(`Unexpected file "${f}".`);
+  }
+  for (const f of ['metadata.json', 'zones.geojson', 'context.md']) if (!files.has(f)) problem(`Missing ${f}.`);
+  if (designs.length !== 1) problem(`Expected one .gwnative design; found ${designs.length}.`);
+
+  const json = (f: string): unknown => {
+    const bytes = files.get(f);
+    if (!bytes) return undefined;
+    try {
+      return JSON.parse(strFromU8(bytes));
+    } catch {
+      problem(`${f} isn't valid JSON.`);
+      return undefined;
+    }
+  };
+
+  // zones.geojson: one Feature per zone, in WGS84 [longitude, latitude].
+  const zoneIds = new Set<string>();
+  const zones = json('zones.geojson');
+  if (zones !== undefined) {
+    if (!isObj(zones) || zones.type !== 'FeatureCollection' || !Array.isArray(zones.features)) problem('zones.geojson must be a FeatureCollection.');
+    else zones.features.forEach((f: unknown, i: number) => checkZone(f, `zones.geojson feature ${i + 1}`, zoneIds, problem));
+  }
+
+  // metadata.json: the property report plus the visit itself under fieldVisit.
+  const meta = json('metadata.json');
+  const referenced = new Set<string>();
+  if (meta !== undefined) {
+    if (!isObj(meta)) problem('metadata.json must be an object.');
+    else {
+      if (!isPosition([meta.lon, meta.lat])) problem('metadata.json needs lat and lon.');
+      if (!Array.isArray(meta.images)) problem('metadata.json needs an images list.');
+      if (designs.length === 1 && meta.designFile !== designs[0]) problem(`metadata.json designFile is "${meta.designFile}"; the design is "${designs[0]}".`);
+      checkVisit(meta.fieldVisit, zoneIds, files, referenced, problem);
+    }
+  }
+  for (const f of files.keys()) if ((PHOTO.test(f) || MEMO.test(f)) && !referenced.has(f)) problem(`${f} isn't referenced by any photo or note.`);
+
+  const elevation = json('elevation.json');
+  if (elevation !== undefined) {
+    const e = elevation as Json;
+    const okBounds = Array.isArray(e?.bounds) && e.bounds.length === 4 && e.bounds.every(isNum) && e.bounds[0] < e.bounds[2] && e.bounds[1] < e.bounds[3];
+    const okSize = Number.isInteger(e?.size) && e.size >= 2 && e.size <= 361;
+    if (!okBounds || !okSize || !Array.isArray(e.values) || e.values.length !== e.size ** 2 || !e.values.every(isNum)) {
+      problem('elevation.json needs bounds [west, south, east, north], size 2–361 and size² finite values.');
+    }
+  }
+
+  if (designs.length === 1) checkDesign(json(designs[0]), designs[0], problem);
+  return problems;
+}
+
+function checkZone(f: unknown, at: string, ids: Set<string>, problem: (m: string) => void) {
+  if (!isObj(f) || f.type !== 'Feature' || !isObj(f.properties) || !isObj(f.geometry)) return problem(`${at} must be a Feature with properties and geometry.`);
+  if (typeof f.id !== 'string' || !f.id) problem(`${at} needs a string id.`);
+  else if (ids.has(f.id)) problem(`${at} repeats id ${f.id}.`);
+  else ids.add(f.id);
+  const p = f.properties;
+  if (typeof p.name !== 'string') problem(`${at} needs a name.`);
+  if (!Object.hasOwn(kinds, p.kind)) return problem(`${at} has unknown kind "${p.kind}".`);
+  if (p.method !== 'map' && p.method !== 'gps') problem(`${at} method must be "map" or "gps".`);
+  if (!Array.isArray(p.localMeters)) problem(`${at} needs localMeters.`);
+  for (const k of ['mapFeet', 'mapSqFt', 'tapeFeet', 'tapeSqFt', 'traceAccuracyM']) if (!optional(p[k], isNum)) problem(`${at} ${k} must be a number.`);
+  const shape = kinds[p.kind as keyof typeof kinds].shape;
+  const type = { polygon: 'Polygon', line: 'LineString', point: 'Point' }[shape];
+  const c = f.geometry.coordinates;
+  if (f.geometry.type !== type) return problem(`${at} is a ${p.kind} zone, so its geometry must be a ${type}.`);
+  if (shape === 'point' && !isPosition(c)) problem(`${at} needs one [longitude, latitude] point.`);
+  if (shape === 'line' && !(Array.isArray(c) && c.length >= 2 && c.every(isPosition))) problem(`${at} needs at least two points.`);
+  if (shape === 'polygon') {
+    const ring = Array.isArray(c) && c.length === 1 ? c[0] : null;
+    const closed = Array.isArray(ring) && ring.length >= 4 && ring.every(isPosition) && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1];
+    if (!closed) problem(`${at} needs one closed ring of at least three points.`);
+  }
+}
+
+function checkVisit(v: unknown, zoneIds: Set<string>, files: Map<string, Uint8Array>, referenced: Set<string>, problem: (m: string) => void) {
+  if (!isObj(v)) return problem('metadata.json needs fieldVisit.');
+  if (v.version !== PACKAGE_VERSION) problem(`fieldVisit.version must be ${PACKAGE_VERSION}.`);
+  if (typeof v.id !== 'string' || !UUID.test(v.id)) problem('fieldVisit.id must be a lowercase UUID.');
+  if (!Number.isInteger(v.revision) || v.revision < 1) problem('fieldVisit.revision must be a whole number from 1.');
+  if (!isNum(v.created) || !isNum(v.updated)) problem('fieldVisit needs created and updated (milliseconds).');
+  if (typeof v.title !== 'string') problem('fieldVisit.title must be a string.');
+  if (!isPosition(v.target)) problem('fieldVisit.target must be [longitude, latitude].');
+  if (!isPosition(v.origin)) problem('fieldVisit.origin must be [longitude, latitude].');
+  for (const k of ['projectId', 'projectName']) if (!optional(v[k], (x) => typeof x === 'string')) problem(`fieldVisit.${k} must be a string.`);
+  const zoneRef = (z: unknown) => optional(z, (x) => typeof x === 'string' && zoneIds.has(x));
+  const media = (file: unknown, pattern: RegExp, id: unknown, at: string) => {
+    const m = typeof file === 'string' ? pattern.exec(file) : null;
+    if (!m || m[1] !== id) return problem(`${at} file must be named after its id ("${pattern === PHOTO ? 'photos/<id>.jpg' : 'memos/<id>.m4a'}").`);
+    if (!files.has(file as string)) problem(`${at} file ${file} is missing from the package.`);
+    referenced.add(file as string);
+  };
+
+  if (!Array.isArray(v.photos)) problem('fieldVisit.photos must be a list.');
+  else v.photos.forEach((p: Json, i: number) => {
+    const at = `fieldVisit.photos[${i}]`;
+    if (!isObj(p)) return problem(`${at} must be an object.`);
+    if (typeof p.id !== 'string' || !UUID.test(p.id)) problem(`${at}.id must be a lowercase UUID.`);
+    if (!isNum(p.created)) problem(`${at}.created must be a number.`);
+    media(p.file, PHOTO, p.id, at);
+    if (!zoneRef(p.zoneId)) problem(`${at}.zoneId must be the id of a zone in zones.geojson.`);
+    for (const k of ['heading', 'lookDown', 'fovDeg']) if (!optional(p[k], isNum)) problem(`${at}.${k} must be a number.`);
+    if (!optional(p.reference, (x) => x === 'true' || x === 'magnetic')) problem(`${at}.reference must be "true" or "magnetic".`);
+    if (!optional(p.parcelMatch, (x) => x === 'gps' || x === 'visit')) problem(`${at}.parcelMatch must be "gps" or "visit".`);
+    if (!optional(p.fix, (x) => isObj(x) && isPosition(x.point) && isNum(x.accuracy) && isNum(x.time))) problem(`${at}.fix needs point, accuracy and time.`);
+  });
+
+  if (!Array.isArray(v.notes)) problem('fieldVisit.notes must be a list.');
+  else v.notes.forEach((n: Json, i: number) => {
+    const at = `fieldVisit.notes[${i}]`;
+    if (!isObj(n)) return problem(`${at} must be an object.`);
+    if (typeof n.id !== 'string' || !UUID.test(n.id)) problem(`${at}.id must be a lowercase UUID.`);
+    if (!isNum(n.created)) problem(`${at}.created must be a number.`);
+    if (typeof n.text !== 'string') problem(`${at}.text must be a string.`);
+    if (n.file !== undefined && n.file !== null) media(n.file, MEMO, n.id, at);
+    if (!zoneRef(n.zoneId)) problem(`${at}.zoneId must be the id of a zone in zones.geojson.`);
+    if (!optional(n.transcription, (x) => x === 'recorded' || x === 'transcribed')) problem(`${at}.transcription must be "recorded" or "transcribed".`);
+  });
+
+  if (!Array.isArray(v.tasks)) problem('fieldVisit.tasks must be a list.');
+  else v.tasks.forEach((t: Json, i: number) => {
+    const at = `fieldVisit.tasks[${i}]`;
+    if (!isObj(t)) return problem(`${at} must be an object.`);
+    if (!(tags as readonly string[]).includes(t.tag)) problem(`${at}.tag "${t.tag}" isn't one of: ${tags.join(', ')}.`);
+    if (typeof t.done !== 'boolean') problem(`${at}.done must be true or false.`);
+    if (!zoneRef(t.zoneId)) problem(`${at}.zoneId must be the id of a zone in zones.geojson.`);
+  });
+}
+
+/** The design is either Field's slim design or a complete project file; both open in Studio and on the Mac. */
+function checkDesign(d: unknown, name: string, problem: (m: string) => void) {
+  if (!isObj(d)) return problem(`${name} isn't a JSON object.`);
+  const slim = d.format === undefined;
+  if (!slim && d.format !== 'groundwork') problem(`${name} format must be "groundwork" (or left out in Field's slim design).`);
+  if (d.version !== 1) problem(`${name} version must be 1.`);
+  if (slim && (!isObj(d.info) || typeof d.info.name !== 'string' || !isObj(d.site))) problem(`${name} is a slim design, so it needs info.name and site.`);
+  if (!Array.isArray(d.objects) || !d.objects.every((o: unknown) => isObj(o) && typeof o.id === 'string' && typeof o.type === 'string')) {
+    problem(`${name} needs an objects list where every object has an id and a type.`);
+  }
+}

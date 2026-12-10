@@ -1,0 +1,1216 @@
+import SwiftUI
+import UIKit
+
+@main
+struct GroundworkFieldApp: App {
+    @StateObject private var store = FieldStore()
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() { FieldNoteSummary.configureFirebase() }
+
+    var body: some Scene {
+        WindowGroup {
+            RootFieldView()
+                .environmentObject(store)
+                .preferredColorScheme(store.appearance.colorScheme)
+                .onOpenURL { FieldCrm.handleURL($0) }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { store.triggerCloudSync() }
+                }
+        }
+    }
+}
+
+struct RootFieldView: View {
+    @EnvironmentObject var store: FieldStore
+    @Environment(\.colorScheme) var colorScheme
+
+    var palette: FieldPalette { FieldPalette(dark: colorScheme == .dark) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderBar(palette: palette)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !store.bannerText.isEmpty {
+                        BannerView(text: store.bannerText, warning: store.bannerWarning, palette: palette) {
+                            store.bannerText = ""
+                        }
+                    }
+                    if !store.busyText.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(palette.primaryBg)
+                            Text(store.busyText).font(.caption).foregroundColor(palette.muted)
+                        }
+                    }
+                    switch store.page {
+                    case .visits: VisitsHomeView(palette: palette)
+                    case .setup: NewVisitSetupView(palette: palette)
+                    case .workspace:
+                        if let visit = store.activeVisit {
+                            VisitWorkspaceView(visit: visit, palette: palette)
+                        }
+                    case .settings: FieldSettingsView(palette: palette)
+                    case .privacy: PrivacyView(palette: palette)
+                    case .inbox: SyncInboxView(palette: palette)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 32)
+            }
+            .background(palette.bg.ignoresSafeArea())
+        }
+        .background(palette.bg.ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { store.shareURL != nil }, set: { if !$0 { store.shareURL = nil } })) {
+            if let url = store.shareURL {
+                ActivityShareSheet(items: [url])
+            }
+        }
+    }
+}
+
+// MARK: - Header & Shared Components
+
+private struct HeaderBar: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { store.go(.visits) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.3.layers.3d")
+                        .font(.subheadline.bold())
+                        .foregroundColor(palette.primaryInk)
+                        .padding(6)
+                        .background(palette.primaryBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Text("Groundwork Field")
+                        .font(.headline)
+                        .foregroundColor(palette.ink)
+                }
+            }
+            Spacer()
+            Button {
+                store.go(.inbox)
+                store.refreshInbox()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: store.network.isOnline ? "icloud" : "icloud.slash")
+                    Text(store.network.isOnline ? "Inbox" : "Offline")
+                    if store.pendingSyncCount > 0 {
+                        Text("\(store.pendingSyncCount)")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(palette.pillBg)
+                            .foregroundColor(palette.pillInk)
+                            .clipShape(Capsule())
+                    }
+                }
+                .font(.caption.bold())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(palette.secondaryBg)
+                .foregroundColor(palette.secondaryInk)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+            Button { store.go(.settings) } label: {
+                Image(systemName: "gearshape")
+                    .font(.subheadline.bold())
+                    .padding(8)
+                    .background(palette.secondaryBg)
+                    .foregroundColor(palette.secondaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(palette.paper)
+        .overlay(Divider().background(palette.line), alignment: .bottom)
+    }
+}
+
+private struct BannerView: View {
+    let text: String
+    let warning: Bool
+    let palette: FieldPalette
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(text)
+                .font(.caption)
+                .foregroundColor(warning ? palette.warningInk : palette.bannerInk)
+            Spacer()
+            Button("Dismiss", action: dismiss)
+                .font(.caption.bold())
+                .foregroundColor(warning ? palette.warningInk : palette.bannerInk)
+        }
+        .padding(12)
+        .background(warning ? palette.warningBg : palette.bannerBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct FieldCard<Content: View>: View {
+    let palette: FieldPalette
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.paper)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct PillBadge: View {
+    let text: String
+    let palette: FieldPalette
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(palette.accentDot).frame(width: 6, height: 6)
+            Text(text).font(.caption2.bold())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(palette.pillBg)
+        .foregroundColor(palette.pillInk)
+        .clipShape(Capsule())
+    }
+}
+
+// MARK: - Home / Visits
+
+private struct VisitsHomeView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Hero
+            VStack(alignment: .leading, spacing: 8) {
+                Text("GROUNDWORK STUDIO")
+                    .font(.caption2.bold())
+                    .foregroundColor(palette.accentDot)
+                Text("Field visits")
+                    .font(.largeTitle.bold())
+                    .foregroundColor(palette.heroInk)
+                Text("Walk the property, map the work, and bring your site notes into the design.")
+                    .font(.subheadline)
+                    .foregroundColor(palette.heroMuted)
+                Button {
+                    store.candidates = []
+                    store.go(.setup)
+                } label: {
+                    Label("New visit", systemImage: "plus")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(palette.primaryBg)
+                        .foregroundColor(palette.primaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .padding(.top, 4)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.hero)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+
+            if !store.candidates.isEmpty {
+                FieldCard(palette: palette) {
+                    Text("At your location").font(.headline).foregroundColor(palette.ink)
+                    Text("Confirm the parcel for this visit.").font(.caption).foregroundColor(palette.muted)
+                    ForEach(store.candidates) { c in
+                        CandidateRow(candidate: c, palette: palette)
+                    }
+                }
+            }
+
+            HStack {
+                Text("My visits").font(.title3.bold()).foregroundColor(palette.ink)
+                Spacer()
+                PillBadge(text: store.network.isOnline ? "Connected" : "Working offline", palette: palette)
+            }
+
+            ForEach(store.visits.reversed()) { v in
+                Button { store.openVisit(v) } label: {
+                    FieldCard(palette: palette) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(v.title).font(.headline).foregroundColor(palette.ink)
+                                Text("\((v.practice ?? false) ? "Practice visit" : formatDate(v.updated)) · \(store.syncLabel(for: v))")
+                                    .font(.caption).foregroundColor(palette.muted)
+                                Text("\(v.zones.count) zones · \(v.photos.count) photos · \(v.notes.count) notes")
+                                    .font(.caption).foregroundColor(palette.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(palette.muted)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !store.visits.contains(where: { $0.practice ?? false }) {
+                FieldCard(palette: palette) {
+                    Text("Open a practice visit").font(.headline).foregroundColor(palette.ink)
+                    Text("Try the map, zones, photos, and offline field tools on a sample Monroe County site.")
+                        .font(.caption).foregroundColor(palette.muted)
+                    Button { store.openPracticeVisit() } label: {
+                        Text("Start practice visit")
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(palette.secondaryBg)
+                            .foregroundColor(palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - New Visit / Setup
+
+private struct NewVisitSetupView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+    @State private var query = ""
+    @FocusState private var addressFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("← My visits") { store.go(.visits) }
+                .font(.subheadline.bold())
+                .foregroundColor(palette.ink)
+            Text("New visit").font(.title2.bold()).foregroundColor(palette.ink)
+            Text("Find the property by GPS, street address, or coordinates.")
+                .font(.caption).foregroundColor(palette.muted)
+
+            FieldCard(palette: palette) {
+                Button {
+                    addressFocused = false
+                    store.lookupByGPS()
+                } label: {
+                    Label("Use my location (Monroe County parcel)", systemImage: "location.fill")
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(palette.primaryBg)
+                        .foregroundColor(palette.primaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+
+                TextField("Street address or latitude, longitude", text: $query)
+                    .padding(10)
+                    .background(palette.well)
+                    .foregroundColor(palette.ink)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .focused($addressFocused)
+                    .textContentType(.fullStreetAddress)
+                    .submitLabel(.search)
+                    .onChange(of: query) { _, value in store.suggestAddresses(value) }
+                    .onSubmit(searchAddress)
+
+                ForEach(store.addressSuggestions) { suggestion in
+                    addressRow(suggestion.label) {
+                        addressFocused = false
+                        store.lookupAddress(suggestion.label, magicKey: suggestion.magicKey)
+                    }
+                }
+
+                Button(action: searchAddress) {
+                    Label("Search address or coordinates", systemImage: "magnifyingglass")
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(palette.secondaryBg)
+                        .foregroundColor(palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+
+                if !store.addressStatus.isEmpty {
+                    Text(store.addressStatus)
+                        .font(.caption)
+                        .foregroundColor(palette.muted)
+                }
+
+                ForEach(store.addressResults) { result in
+                    addressRow(result.label) {
+                        addressFocused = false
+                        store.selectAddress(result)
+                    }
+                }
+
+                ForEach(store.candidates) { c in
+                    CandidateRow(candidate: c, palette: palette)
+                }
+            }
+        }
+    }
+
+    private func searchAddress() {
+        addressFocused = false
+        store.lookupAddress(query)
+    }
+
+    private func addressRow(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: "mappin.and.ellipse").foregroundColor(palette.accentDot)
+                Text(label).font(.subheadline).foregroundColor(palette.ink)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(palette.muted)
+            }
+            .padding(10)
+            .background(palette.well)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct CandidateRow: View {
+    @EnvironmentObject var store: FieldStore
+    let candidate: ParcelCandidate
+    let palette: FieldPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(candidate.label).font(.subheadline.bold()).foregroundColor(palette.ink)
+            let detail = (candidate.parcel.map { "Monroe County parcel \($0.record.parcelID ?? $0.id)" } ?? "Parcel unavailable")
+                + (candidate.gps.map { " · GPS ±\(Int($0.rounded())) m" } ?? "")
+            Text(detail).font(.caption).foregroundColor(palette.muted)
+            Button { store.startVisit(from: candidate) } label: {
+                Text(candidate.parcel != nil ? "Start visit" : "Continue")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(palette.primaryBg)
+                    .foregroundColor(palette.primaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.well)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Visit Workspace
+
+private struct VisitWorkspaceView: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+
+    @State private var showCamera = false
+    @State private var activeCheckpoint: PerimeterStop?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button("← My visits") { store.go(.visits) }
+                    .font(.subheadline.bold())
+                    .foregroundColor(palette.ink)
+                    .disabled(store.audio.isRecording)
+                Spacer()
+                PillBadge(text: store.syncLabel(for: visit), palette: palette)
+            }
+
+            Text(visit.title).font(.title2.bold()).foregroundColor(palette.ink)
+            let subtitle = (visit.practice ?? false)
+                ? "Practice visit · Fictional site · Practice GPS off"
+                : "\(visit.parcel.map { "Monroe County parcel \($0.record.parcelID ?? $0.id)" } ?? "Parcel unavailable") · \(store.location.fix.map { "GPS ±\(Int($0.accuracy.rounded())) m" } ?? (store.location.gpsError.isEmpty ? "Locating…" : store.location.gpsError))"
+            Text(subtitle).font(.caption).foregroundColor(palette.muted)
+
+            // 4-tab bar
+            HStack(spacing: 4) {
+                ForEach(WorkspaceTab.allCases) { t in
+                    let active = store.tab == t
+                    let title = t == .photos && !visit.photos.isEmpty ? "Photos (\(visit.photos.count))"
+                        : t == .notes && !visit.notes.isEmpty ? "Notes (\(visit.notes.count))"
+                        : t.label
+                    Button { store.tab = t } label: {
+                        Text(title)
+                            .font(.caption.bold())
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(active ? palette.paper : Color.clear)
+                            .foregroundColor(active ? palette.ink : palette.muted)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            .padding(4)
+            .background(palette.well)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            switch store.tab {
+            case .map:
+                MapTabView(visit: visit, palette: palette) { cp in
+                    activeCheckpoint = cp
+                    showCamera = true
+                }
+            case .photos:
+                PhotosTabView(visit: visit, palette: palette) {
+                    activeCheckpoint = nil
+                    showCamera = true
+                }
+            case .notes:
+                NotesTabView(visit: visit, palette: palette)
+            case .pack:
+                PackTabView(visit: visit, palette: palette)
+            }
+        }
+        .sheet(isPresented: $showCamera) {
+            CameraCaptureSheet(
+                title: activeCheckpoint?.title ?? visit.title,
+                fix: (visit.practice ?? false) ? nil : store.location.fix
+            ) { jpeg, fix, pose in
+                store.savePhoto(jpegData: jpeg, fix: fix, pose: pose, checkpointId: activeCheckpoint?.id)
+            }
+        }
+    }
+}
+
+private struct MapTabView: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+    let onCaptureCheckpoint: (PerimeterStop) -> Void
+
+    @State private var tapeFeet = ""
+    @State private var tapeSqFt = ""
+
+    var body: some View {
+        let stops = FieldGeo.perimeterStops(visit.parcel)
+        let nextStop = store.walkPerimeter ? store.nextPerimeterStop(for: visit) : nil
+
+        VStack(alignment: .leading, spacing: 12) {
+            FieldCard(palette: palette) {
+                if !(visit.practice ?? false) {
+                    HStack {
+                        Button(store.useEsriLayer ? "Layer: Esri (online)" : "Layer: NYS (offline)") {
+                            store.useEsriLayer.toggle()
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(palette.secondaryBg)
+                        .foregroundColor(palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Spacer()
+                    }
+                }
+
+                FieldMapCanvas(
+                    visit: visit,
+                    pack: store.activePack,
+                    fix: (visit.practice ?? false) ? nil : store.location.fix,
+                    selectedZoneId: store.selectedZoneId,
+                    draft: store.draft,
+                    checkpoint: nextStop,
+                    online: store.network.isOnline && !(visit.practice ?? false),
+                    useEsri: store.useEsriLayer,
+                    darkMode: palette.dark,
+                    mediaURL: { rel in try store.mediaURL(visitId: visit.id, relative: rel) },
+                    onTap: { pt in store.handleMapTap(point: pt) }
+                )
+
+                if store.walkPerimeter {
+                    let doneCount = Set(visit.photos.compactMap { $0.checkpointId }).count
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(nextStop != nil ? "\(nextStop!.title) · \(doneCount + 1) of \(stops.count)"
+                             : "Perimeter complete (\(doneCount) checkpoints)")
+                            .font(.subheadline.bold()).foregroundColor(palette.ink)
+                        if let cp = nextStop, let fix = store.location.fix {
+                            let ft = FieldGeo.distance(fix.point, cp.point) * FieldGeo.feetPerMeter
+                            Text("\(Int(ft.rounded())) ft to checkpoint").font(.caption).foregroundColor(palette.muted)
+                        }
+                        HStack {
+                            if let cp = nextStop {
+                                Button("Capture checkpoint") { onCaptureCheckpoint(cp) }
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            Button(nextStop != nil ? "Pause" : "Done") { store.walkPerimeter = false }
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.well)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+
+            if let draft = store.draft {
+                DraftEditorCard(draft: draft, palette: palette)
+            } else {
+                FieldCard(palette: palette) {
+                    Text("Zones & pins").font(.headline).foregroundColor(palette.ink)
+                    HStack(spacing: 8) {
+                        actionButton("Draw zone", palette: palette) { store.draft = DraftFeature(kind: .bed, gps: false) }
+                        actionButton("Trace GPS", palette: palette) { store.draft = DraftFeature(kind: .edge, gps: true) }
+                    }
+                    HStack(spacing: 8) {
+                        actionButton("Drop pin", palette: palette) { store.draft = DraftFeature(kind: .utility, gps: false) }
+                        if !stops.isEmpty && !store.walkPerimeter {
+                            actionButton("Walk perimeter", palette: palette) { store.walkPerimeter = true }
+                        }
+                    }
+
+                    ForEach(visit.zones) { zone in
+                        let dims = FieldGeo.dimensions(zone.points, closed: zone.kind.shape == .polygon)
+                        let isSel = store.selectedZoneId == zone.id
+                        Button {
+                            store.selectedZoneId = isSel ? nil : zone.id
+                            syncTapeFields()
+                        } label: {
+                            HStack {
+                                Circle().fill(zone.kind.color).frame(width: 10, height: 10)
+                                VStack(alignment: .leading) {
+                                    Text(zone.name).font(.subheadline.bold()).foregroundColor(palette.ink)
+                                    Text(zone.kind.displayName).font(.caption2).foregroundColor(palette.muted)
+                                }
+                                Spacer()
+                                if zone.kind.shape == .polygon {
+                                    Text("\(Int(dims.sqFt.rounded())) ft²").font(.caption.bold()).foregroundColor(palette.muted)
+                                } else if zone.kind.shape == .line {
+                                    Text("\(Int(dims.feet.rounded())) ft").font(.caption.bold()).foregroundColor(palette.muted)
+                                }
+                            }
+                            .padding(10)
+                            .background(isSel ? palette.raised : palette.well)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let sel = visit.zones.first(where: { $0.id == store.selectedZoneId }) {
+                    FieldCard(palette: palette) {
+                        Text("SELECTED ZONE").font(.caption2.bold()).foregroundColor(palette.muted)
+                        Text(sel.name).font(.headline).foregroundColor(palette.ink)
+                        if sel.kind.shape != .point {
+                            let dims = FieldGeo.dimensions(sel.points, closed: sel.kind.shape == .polygon)
+                            Text("\(Int(dims.feet.rounded())) map ft\(sel.kind.shape == .polygon ? " · \(Int(dims.sqFt.rounded())) map sq ft" : "")")
+                                .font(.caption).foregroundColor(palette.muted)
+                            TextField("Tape length (ft)", text: $tapeFeet)
+                                .keyboardType(.decimalPad)
+                                .padding(9).background(palette.well).foregroundColor(palette.ink)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            if sel.kind.shape == .polygon {
+                                TextField("Tape area (sq ft)", text: $tapeSqFt)
+                                    .keyboardType(.decimalPad)
+                                    .padding(9).background(palette.well).foregroundColor(palette.ink)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            Button("Save tape measurements") {
+                                store.saveTape(zoneId: sel.id, feetText: tapeFeet, sqFtText: tapeSqFt)
+                            }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        HStack {
+                            Button("Zone notes") { store.tab = .notes }
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            Button("Remove zone") { store.removeZone(zoneId: sel.id) }
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(palette.dangerBg).foregroundColor(palette.dangerInk)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .onAppear { syncTapeFields() }
+                    .onChange(of: store.selectedZoneId) { _, _ in syncTapeFields() }
+                }
+            }
+        }
+    }
+
+    private func syncTapeFields() {
+        let sel = visit.zones.first(where: { $0.id == store.selectedZoneId })
+        tapeFeet = sel?.tapeFeet.map { String($0) } ?? ""
+        tapeSqFt = sel?.tapeSqFt.map { String($0) } ?? ""
+    }
+
+    private func actionButton(_ label: String, palette: FieldPalette, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.caption.bold())
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(palette.secondaryBg)
+                .foregroundColor(palette.secondaryInk)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+        }
+    }
+}
+
+private struct DraftEditorCard: View {
+    @EnvironmentObject var store: FieldStore
+    let draft: DraftFeature
+    let palette: FieldPalette
+
+    var body: some View {
+        let dims = FieldGeo.dimensions(draft.points, closed: draft.kind.shape == .polygon && draft.points.count > 2)
+        FieldCard(palette: palette) {
+            Text(draft.gps ? "GPS trace" : "New map feature").font(.headline).foregroundColor(palette.ink)
+            Text(draft.gps ? "Walk the edge with the screen open." : "Tap the map to add points.")
+                .font(.caption).foregroundColor(palette.muted)
+
+            Picker("Type", selection: Binding(
+                get: { draft.kind },
+                set: { newKind in store.draft = DraftFeature(kind: newKind, name: draft.name, points: [], gps: draft.gps) }
+            )) {
+                ForEach(ZoneKind.allCases.filter { !draft.gps || $0.shape != .point }) { k in
+                    Text(k.displayName).tag(k)
+                }
+            }
+            .pickerStyle(.menu)
+
+            TextField(draft.kind.displayName, text: Binding(
+                get: { draft.name },
+                set: { store.draft?.name = $0 }
+            ))
+            .padding(9).background(palette.well).foregroundColor(palette.ink)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            Text("\(draft.points.count) points\(draft.kind.shape != .point ? " · \(Int(dims.feet.rounded())) ft" : "")\(draft.kind.shape == .polygon ? " · \(Int(dims.sqFt.rounded())) sq ft" : "")")
+                .font(.subheadline.bold()).foregroundColor(palette.ink)
+
+            if draft.kind.shape == .point {
+                Button("Place at my GPS") { store.placeDraftPinAtGPS() }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            HStack(spacing: 8) {
+                Button("Cancel") { store.draft = nil }
+                    .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                Button("Undo") {
+                    if !(store.draft?.points.isEmpty ?? true) { store.draft?.points.removeLast() }
+                }
+                .disabled(draft.points.isEmpty)
+                .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                Button("Save feature") { store.finishDraftZone() }
+                    .disabled(draft.points.isEmpty)
+                    .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+}
+
+private struct PhotosTabView: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+    let onAddPhoto: () -> Void
+
+    var body: some View {
+        let stops = FieldGeo.perimeterStops(visit.parcel)
+        let doneCount = Set(visit.photos.compactMap { $0.checkpointId }).count
+
+        FieldCard(palette: palette) {
+            HStack {
+                Text("Field photos").font(.headline).foregroundColor(palette.ink)
+                Spacer()
+                Button("+ Add photo", action: onAddPhoto)
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            if !stops.isEmpty {
+                HStack {
+                    Text("\(doneCount) of \(stops.count) perimeter checkpoints")
+                        .font(.caption).foregroundColor(palette.ink)
+                    Spacer()
+                    Button("Walk perimeter") {
+                        store.walkPerimeter = true
+                        store.tab = .map
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .padding(10)
+                .background(palette.well)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            if visit.photos.isEmpty {
+                Text("No photos captured yet.").font(.caption).foregroundColor(palette.muted)
+            } else {
+                ForEach(visit.photos.reversed()) { ph in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let url = try? store.mediaURL(visitId: visit.id, relative: ph.file),
+                           let img = UIImage(contentsOfFile: url.path) {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 180)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        let scope = visit.zones.first(where: { $0.id == ph.zoneId })?.name ?? "Whole property"
+                        Text(scope).font(.subheadline.bold()).foregroundColor(palette.ink)
+                        let line1 = (ph.fix.map { "GPS ±\(Int($0.accuracy.rounded())) m" } ?? "GPS unavailable")
+                            + (ph.heading.map { " · \(Int($0.rounded()))° \(ph.reference ?? "")" } ?? "")
+                            + (ph.lookDown.map { " · \(Int($0.rounded()))° tilt" } ?? "")
+                        Text(line1).font(.caption).foregroundColor(palette.muted)
+                        let match = ph.parcelMatch == "gps" ? "GPS matched parcel"
+                            : ph.parcelMatch == "visit" ? "Tagged to visit parcel" : "Parcel unavailable"
+                        Text(match + (ph.checkpointId.map { " · Perimeter \($0)" } ?? ""))
+                            .font(.caption2).foregroundColor(palette.muted)
+                    }
+                    .padding(10)
+                    .background(palette.well)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+    }
+}
+
+private struct NotesTabView: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+
+    @State private var noteText = ""
+    @State private var editingId: String?
+    @State private var summaryInput: FieldNoteSummary.Input?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FieldCard(palette: palette) {
+                Text("Visit notes & offline voice memos").font(.headline).foregroundColor(palette.ink)
+
+                Picker("Scope", selection: Binding(
+                    get: { store.selectedZoneId ?? "" },
+                    set: { store.selectedZoneId = $0.isEmpty ? nil : $0 }
+                )) {
+                    Text("Whole property").tag("")
+                    ForEach(visit.zones) { z in Text(z.name).tag(z.id) }
+                }
+                .pickerStyle(.menu)
+
+                TextEditor(text: $noteText)
+                    .frame(minHeight: 80)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(palette.well)
+                    .foregroundColor(palette.ink)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 8) {
+                    Button { store.toggleRecording() } label: {
+                        Label(store.audio.isRecording ? "Stop recording" : "Record memo",
+                              systemImage: store.audio.isRecording ? "stop.fill" : "mic.fill")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(store.audio.isRecording ? palette.dangerBg : palette.secondaryBg)
+                            .foregroundColor(store.audio.isRecording ? palette.dangerInk : palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    Button(editingId != nil ? "Update note" : "Save note") {
+                        store.saveNote(text: noteText, editingId: editingId)
+                        noteText = ""
+                        editingId = nil
+                    }
+                    .disabled(noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
+                let scoped = visit.notes.filter { $0.zoneId == store.selectedZoneId }.reversed()
+                if FieldNoteSummary.isAvailable {
+                    let input = FieldNoteSummary.Input(notes: scoped.map(\.text))
+                    if !input.text.isEmpty || FieldCrm.isAvailable {
+                        Button {
+                            summaryInput = input
+                        } label: {
+                            Label("Summarize notes with AI", systemImage: "sparkles")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(palette.secondaryBg)
+                                .foregroundColor(palette.secondaryInk)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+                ForEach(Array(scoped)) { n in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(n.file == nil ? "Observation" : "Voice memo") · \(formatDate(n.created))")
+                            .font(.caption2.bold()).foregroundColor(palette.muted)
+                        if !n.text.isEmpty {
+                            Text(n.text).font(.subheadline).foregroundColor(palette.ink)
+                        }
+                        HStack(spacing: 8) {
+                            Button(n.text.isEmpty ? "Add transcript" : "Edit text") {
+                                editingId = n.id
+                                noteText = n.text
+                            }
+                            .font(.caption.bold())
+                            .foregroundColor(palette.secondaryInk)
+                            if let rel = n.file {
+                                Button("Play") {
+                                    if let url = try? store.mediaURL(visitId: visit.id, relative: rel) {
+                                        try? store.audio.play(url: url)
+                                    }
+                                }
+                                .font(.caption.bold())
+                                .foregroundColor(palette.secondaryInk)
+                                if n.text.isEmpty {
+                                    Button("Transcribe offline") { store.transcribe(noteId: n.id, rel: rel) }
+                                        .font(.caption.bold())
+                                        .foregroundColor(palette.accentDot)
+                                }
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.well)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+
+            FieldCard(palette: palette) {
+                Text("Proposal checklist").font(.headline).foregroundColor(palette.ink)
+                ForEach(proposalTags, id: \.self) { tag in
+                    let active = visit.tasks.contains { $0.zoneId == store.selectedZoneId && $0.tag == tag }
+                    Button { store.toggleTag(tag) } label: {
+                        HStack {
+                            Image(systemName: active ? "checkmark" : "plus")
+                            Text(tag)
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(active ? palette.primaryBg : palette.secondaryBg)
+                        .foregroundColor(active ? palette.primaryInk : palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                ForEach(visit.tasks) { task in
+                    let zn = visit.zones.first(where: { $0.id == task.zoneId })?.name ?? "Whole property"
+                    Button { store.toggleTaskDone(task) } label: {
+                        HStack {
+                            Image(systemName: task.done ? "checkmark.square.fill" : "square")
+                                .foregroundColor(palette.accentDot)
+                            Text("\(task.tag) · \(zn)")
+                                .font(.caption)
+                                .strikethrough(task.done)
+                                .foregroundColor(palette.ink)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .sheet(item: $summaryInput) { input in
+            FieldNoteSummarySheet(input: input, visitID: visit.id)
+        }
+    }
+}
+
+private struct PackTabView: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+    @State private var showCloudProjects = false
+
+    var body: some View {
+        let pack = store.activePack
+        let ready = pack?.savedAt != nil
+
+        VStack(alignment: .leading, spacing: 12) {
+            FieldCard(palette: palette) {
+                Text("Offline job pack").font(.headline).foregroundColor(palette.ink)
+                Text(ready ? "Map resources are saved on this device." : "Download map resources before going to the site.")
+                    .font(.caption).foregroundColor(palette.muted)
+
+                packRow("Monroe County parcel", visit.parcel != nil ? ((visit.practice ?? false) ? "Practice parcel" : "Ready") : "Missing")
+                packRow("NYS 2023 aerial tiles", (pack?.tiles.count ?? 0) > 0 ? "\(pack!.tiles.count) downloaded" : "Waiting")
+                packRow("USGS 3DEP elevation patch", pack?.terrain.map { "\($0.size) × \($0.size) samples" } ?? "Waiting")
+                packRow("Building footprints", pack?.buildings.map { "\($0.count) outlines" } ?? "Waiting")
+                packRow("Offline English transcription", FieldSpeechTranscriber.supportsOnDevice ? "Ready on device" : "Enable Dictation in iOS Settings")
+
+                Button { store.downloadJobPack() } label: {
+                    Label(ready ? "Job pack downloaded" : "Download job pack", systemImage: "arrow.down.circle.fill")
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(palette.primaryBg)
+                        .foregroundColor(palette.primaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .disabled(!store.network.isOnline || (visit.practice ?? false) || !store.busyText.isEmpty || ready)
+            }
+
+            FieldCard(palette: palette) {
+                Text("Handoff").font(.headline).foregroundColor(palette.ink)
+                if FieldCrm.isAvailable && visit.practice != true {
+                    if let name = visit.projectName { Text(name).font(.caption).foregroundColor(palette.muted) }
+                    if store.cloudAccount != nil {
+                        Button("Link CRM project") { showCloudProjects = true }
+                    }
+                    Button(store.cloudAccount == nil ? "Sign in to Groundwork" : "Sync visit to Studio") {
+                        store.queueCloudVisit(visit.id)
+                    }
+                    Text(store.syncLabel(for: visit)).font(.caption).foregroundColor(palette.muted)
+                }
+                Text("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.")
+                    .font(.caption).foregroundColor(palette.muted)
+                HStack(spacing: 8) {
+                    Button { store.exportActiveVisitZIP() } label: {
+                        Label("Export visit ZIP", systemImage: "square.and.arrow.up")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(palette.secondaryBg)
+                            .foregroundColor(palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                    }
+                    Button {
+                        store.finishVisit(visit)
+                    } label: {
+                        Label(store.cloudAccount != nil && visit.practice != true ? "Finish & sync" : "Finish visit",
+                              systemImage: "checkmark")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(palette.primaryBg)
+                            .foregroundColor(palette.primaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+            }
+        }
+        .onAppear { store.refreshCloudAccount() }
+        .sheet(isPresented: $showCloudProjects) {
+            FieldCrmPicker { project in store.linkCloudProject(project, visitID: visit.id) }
+        }
+    }
+
+    private func packRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.caption).foregroundColor(palette.muted)
+            Spacer()
+            Text(value).font(.caption.bold()).foregroundColor(palette.ink)
+        }
+    }
+}
+
+// MARK: - Settings, Privacy & Sync Inbox
+
+private struct FieldSettingsView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    @State private var typedUrl = ""
+    @State private var typedKey = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("← Back") { store.go(store.activeId != nil ? .workspace : .visits) }
+                .font(.subheadline.bold()).foregroundColor(palette.ink)
+            Text("Field settings").font(.title2.bold()).foregroundColor(palette.ink)
+
+            FieldCard(palette: palette) {
+                Text("Appearance").font(.headline).foregroundColor(palette.ink)
+                HStack(spacing: 6) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        let active = store.appearance == mode
+                        Button(mode.label) {
+                            store.appearance = mode
+                            store.saveIndex()
+                        }
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(active ? palette.primaryBg : palette.secondaryBg)
+                        .foregroundColor(active ? palette.primaryInk : palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+
+            FieldCard(palette: palette) {
+                Text("Groundwork cloud sync").font(.headline).foregroundColor(palette.ink)
+                Text("Open a visit’s Job pack to sync it to Studio with your Groundwork account.")
+                    .font(.caption).foregroundColor(palette.muted)
+                if FieldCrm.isAvailable {
+                    Button(store.cloudAccount.map { "Signed in as " + $0 } ?? "Sign in with Google") {
+                        if store.cloudAccount == nil { store.signInForCloud() }
+                    }
+                    .disabled(store.cloudAccount != nil)
+                    Button("Retry queued cloud visits") { store.triggerCloudSync() }
+                        .disabled(store.cloudAccount == nil || !store.network.isOnline)
+                }
+            }
+            if !store.teamKey.isEmpty || !store.serverUrl.isEmpty {
+                FieldCard(palette: palette) {
+                    Text("Self-hosted visit inbox").font(.headline).foregroundColor(palette.ink)
+                    Text("Use the same HTTPS server URL and team key on the phone and computer.")
+                        .font(.caption).foregroundColor(palette.muted)
+                    TextField("https://groundwork.example.com", text: $typedUrl)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .padding(10).background(palette.well).foregroundColor(palette.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    SecureField("Team key (24+ chars)", text: $typedKey)
+                        .padding(10).background(palette.well).foregroundColor(palette.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    HStack(spacing: 8) {
+                        Button("Sync now") { store.triggerAutoSync() }
+                            .disabled(!store.network.isOnline || store.teamKey.isEmpty)
+                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Button("Connect / Save") { store.saveTeamSettings(url: typedUrl, key: typedKey) }
+                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    Text("\(store.pendingSyncCount) pending visits · \(store.network.isOnline ? "Online" : "Offline")")
+                        .font(.caption).foregroundColor(palette.muted)
+                }
+            }
+
+            FieldCard(palette: palette) {
+                Button("Privacy and data") { store.go(.privacy) }
+                    .font(.subheadline.bold())
+                    .foregroundColor(palette.ink)
+            }
+        }
+        .onAppear {
+            store.refreshCloudAccount()
+            typedUrl = store.serverUrl
+            typedKey = store.teamKey
+        }
+    }
+}
+
+private struct PrivacyView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("← Field settings") { store.go(.settings) }
+                .font(.subheadline.bold()).foregroundColor(palette.ink)
+            Text("Privacy and data").font(.title2.bold()).foregroundColor(palette.ink)
+            FieldCard(palette: palette) {
+                Text("Field records").font(.headline).foregroundColor(palette.ink)
+                Text("Groundwork uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.")
+                    .font(.caption).foregroundColor(palette.muted)
+                Text("Map and sync services").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
+                Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Groundwork account you signed in with.")
+                    .font(.caption).foregroundColor(palette.muted)
+                if FieldNoteSummary.isAvailable {
+                    Text("AI note summaries").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
+                    Text("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Groundwork project.")
+                        .font(.caption).foregroundColor(palette.muted)
+                }
+            }
+        }
+    }
+}
+
+private struct SyncInboxView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("← Back") { store.go(store.activeId != nil ? .workspace : .visits) }
+                .font(.subheadline.bold()).foregroundColor(palette.ink)
+            Text("Sync inbox").font(.title2.bold()).foregroundColor(palette.ink)
+            FieldCard(palette: palette) {
+                if store.cloudAccount == nil && (store.teamKey.isEmpty || store.serverUrl.isEmpty) {
+                    Text("Sign in to Groundwork in Field settings to see your synced visits.")
+                        .font(.caption).foregroundColor(palette.muted)
+                    Button("Open Field settings") { store.go(.settings) }
+                        .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    Button("Refresh inbox") { store.refreshInbox() }
+                        .disabled(!store.network.isOnline)
+                        .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    ForEach(store.inboxEntries) { entry in
+                        Button { store.downloadInboxEntry(entry) } label: {
+                            HStack {
+                                Text(entry.title ?? "\(formatDate(entry.updated)) · Rev \(entry.revision)")
+                                    .font(.caption.bold()).foregroundColor(palette.ink)
+                                Spacer()
+                                Image(systemName: "square.and.arrow.up").foregroundColor(palette.muted)
+                            }
+                            .padding(10)
+                            .background(palette.well)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .onAppear { store.refreshCloudAccount() }
+    }
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+private func formatDate(_ ms: Double) -> String {
+    let fmt = DateFormatter()
+    fmt.dateFormat = "MMM d, h:mm a"
+    return fmt.string(from: Date(timeIntervalSince1970: ms / 1000.0))
+}
