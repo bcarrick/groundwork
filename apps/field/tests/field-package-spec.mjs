@@ -1,0 +1,88 @@
+// Field visit packages against the spec (docs/field-visit-package.md, checked by src/field/packageSpec.ts):
+// the sample packages from Field for iOS and this web app conform and open in Studio, the web writer still
+// produces a conforming package, and broken packages are caught. Pass more ZIPs to check them too, such as a
+// package exported from Field for Android:
+//   node tests/field-package-spec.mjs [visit.zip ...]
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
+import { createServer } from 'vite';
+
+const fixtures = new URL('./fixtures/field-visit/', import.meta.url);
+const samples = { ios: 'ios-practice.zip', web: 'web-practice.zip' };
+const extra = process.argv.slice(2);
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+const { checkVisitPackage } = await server.ssrLoadModule('/src/field/packageSpec.ts');
+const { decodeVisit, exportVisit } = await server.ssrLoadModule('/src/field/files.ts');
+const { practiceVisit } = await server.ssrLoadModule('/src/field/practice.ts');
+const read = async (name) => new Uint8Array(await readFile(new URL(name, fixtures)));
+
+test('the sample packages conform to the spec', async () => {
+  for (const [writer, name] of Object.entries(samples)) assert.deepEqual(checkVisitPackage(await read(name)), [], `${writer} sample`);
+});
+
+test('Studio opens both samples with their zones, photo, memo, checklist and terrain', async () => {
+  for (const [writer, name] of Object.entries(samples)) {
+    const { visit, terrain } = await decodeVisit(new Blob([await read(name)]));
+    assert.equal(visit.title, 'Practice property', writer);
+    assert.ok(visit.zones.length >= 3, `${writer}: zones`);
+    assert.equal(visit.photos.length, 1, `${writer}: photo`);
+    assert.ok(visit.photos[0].blob.size > 0, `${writer}: photo file`);
+    assert.equal(visit.notes.length, 1, `${writer}: note`);
+    assert.ok(visit.notes[0].audio?.size > 0, `${writer}: memo file`);
+    assert.deepEqual(visit.tasks.map((t) => t.tag), ['Drainage issue', 'Client wants patio'], `${writer}: checklist`);
+    assert.ok(terrain, `${writer}: terrain`);
+  }
+});
+
+test('the web writer produces a conforming package', async () => {
+  const { visit, pack } = practiceVisit();
+  const [lawn, bed] = visit.zones;
+  visit.photos.push({ id: crypto.randomUUID(), blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), created: Date.now(),
+    fix: { point: visit.target, accuracy: 4, altitude: null, time: Date.now() }, zoneId: lawn.id, parcelId: 'training', checkpointId: null,
+    parcelMatch: 'gps', heading: 20, lookDown: 6, reference: 'true', fovDeg: 63 });
+  visit.notes.push({ id: crypto.randomUUID(), zoneId: bed.id, created: Date.now(), text: 'Bed edge is sinking.', audio: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mp4' }), transcription: 'transcribed' });
+  visit.tasks.push({ zoneId: lawn.id, tag: 'Drainage issue', done: false });
+  const zip = new Uint8Array(await (await exportVisit(visit, pack)).arrayBuffer());
+  assert.deepEqual(checkVisitPackage(zip), []);
+});
+
+test('broken packages are reported', async () => {
+  const original = unzipSync(await read(samples.ios));
+  const root = Object.keys(original).find((n) => n.endsWith('/metadata.json')).slice(0, -'metadata.json'.length);
+  const broken = (change) => {
+    const files = { ...original };
+    change(files);
+    return checkVisitPackage(zipSync(files));
+  };
+  const editJson = (name, edit) => (files) => {
+    const value = JSON.parse(strFromU8(files[root + name]));
+    edit(value);
+    files[root + name] = strToU8(JSON.stringify(value));
+  };
+  const has = (problems, text) => assert.ok(problems.some((p) => p.includes(text)), `expected "${text}" in ${JSON.stringify(problems)}`);
+
+  has(checkVisitPackage(new Uint8Array([1, 2, 3])), 'Not a readable ZIP');
+  has(broken((f) => delete f[root + 'zones.geojson']), 'Missing zones.geojson');
+  const photo = Object.keys(original).find((n) => n.includes('/photos/'));
+  has(broken((f) => delete f[photo]), 'is missing from the package');
+  has(broken((f) => { f[root + 'notes.txt'] = strToU8('x'); }), 'Unexpected file "notes.txt"');
+  has(broken((f) => { f[root + 'Copy.gwnative'] = original[Object.keys(original).find((n) => n.endsWith('.gwnative'))]; }), 'Expected one .gwnative');
+  has(broken(editJson('zones.geojson', (z) => { z.features[0].properties.kind = 'pond'; })), 'unknown kind "pond"');
+  has(broken(editJson('zones.geojson', (z) => { z.features[0].geometry = { type: 'Point', coordinates: [-77.6, 43.1] }; })), 'must be a Polygon');
+  has(broken(editJson('metadata.json', (m) => { m.fieldVisit.id = m.fieldVisit.id.toUpperCase(); })), 'lowercase UUID');
+  has(broken(editJson('metadata.json', (m) => { m.fieldVisit.version = 2; })), 'fieldVisit.version must be 1');
+  has(broken(editJson('metadata.json', (m) => { m.fieldVisit.tasks[0].tag = 'Regrade'; })), 'tag "Regrade"');
+  has(broken(editJson('metadata.json', (m) => { m.fieldVisit.photos[0].zoneId = 'no-such-zone'; })), 'zoneId must be the id of a zone');
+  has(broken(editJson('metadata.json', (m) => { m.designFile = 'Other.gwnative'; })), 'designFile');
+});
+
+for (const path of extra) {
+  test(`${path} conforms to the spec`, async () => {
+    assert.deepEqual(checkVisitPackage(new Uint8Array(await readFile(path))), []);
+  });
+}
+
+test.after(() => server.close());

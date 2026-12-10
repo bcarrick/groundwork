@@ -1,0 +1,2 @@
+GW_IOS_GOOGLE_URL_SCHEME = app.groundwork.field.crm
+#include? "../Firebase.local.xcconfig"
