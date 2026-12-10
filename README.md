@@ -11,11 +11,21 @@ npm run dev
 
 Open http://localhost:5178. Use a desktop browser with WebGL2; Chrome is recommended for MP4 export.
 
-To create a production build in `dist/`:
+To create a production build in `apps/web/dist/`:
 
 ```bash
 npm run build
 ```
+
+## Repository layout
+
+This repo is an npm workspaces monorepo. The Studio app is written once and each platform is a thin shell around it.
+
+- `packages/studio`: the shared app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR).
+- `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `vite.config.ts` (which sets the two aliases), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
+- `mcp/`: the design connector. `scripts/`: exports to Groundwork Native.
+
+Each shell type-checks the shared code against its own edition and platform layer: `npm run typecheck` at the root checks them all.
 
 ## Workflow stages
 
@@ -51,7 +61,7 @@ Projects save automatically in the browser (IndexedDB) a moment after each chang
 
 **Field visits** on Home lists the visits saved in Groundwork Field on a phone for the signed-in account, newest first, from Firestore `users/{uid}/fieldVisits/{visitId}` (version 1: `schemaVersion`, `title`, `revision`, `projectId`, `updatedAt`, `bytes`, `packageId`). Each row shows the CRM project the visit is linked to (or that it's unlinked, or linked to a project that isn't in your projects). **Import design** downloads the visit's ZIP from Storage at `users/{uid}/fieldVisits/{visitId}/{packageId}` and opens the `.gwnative` design inside it with the normal project-file parser. Imports are kept per visit revision: importing the same revision again opens the earlier import, and a newer revision becomes a new project, so edits are never overwritten. A visit linked to a CRM project becomes a new design for the same client; the linked project only gains one activity entry. Code: `src/cloud/fieldVisitModel.ts`, `src/cloud/fieldVisits.ts`, `src/app/fieldVisitImport.ts`, `src/ui/FieldVisits.tsx`.
 
-Firebase setup: Storage enabled, `storage.rules` deployed (`firebase deploy --only storage,firestore:rules`), and CORS on the bucket allowing GET from the app's hosts (the browser downloads packages directly), for example with `gsutil cors set cors.json gs://<bucket>`.
+Firebase setup (from `apps/web`): Storage enabled, `storage.rules` deployed (`firebase deploy --only storage,firestore:rules`), and CORS on the bucket allowing GET from the app's hosts (the browser downloads packages directly), for example with `gsutil cors set cors.json gs://<bucket>`.
 
 Tests: `npm test` (unit tests, including importing a fictional ZIP and the inbox's states) and `npm run test:rules` (Firestore and Storage rules in the emulators; needs Java).
 
@@ -102,6 +112,8 @@ The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatG
 
 ## Code map
 
+Paths are in `packages/studio`.
+
 - `src/model`: project data model, object factories, site and elevation resolver
 - `src/terrain`: heightfield (slope, RBF constraints, sculpt, grading), contours
 - `src/geom`: arc-capable paths, Clipper offsets and booleans, triangulation
@@ -112,5 +124,5 @@ The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatG
 - `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
 - `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
 - `src/agent`: assistant tools, the connector bridge and the Assistants menu
-- `src/app/desktop.ts`: platform layer (browser implementations of what Groundwork Windows does natively), so shared code stays identical across the two repos
+- `apps/web/platform.ts`: the web platform layer (browser implementations of what Groundwork Windows does natively), imported as `@groundwork/platform`
 - `src/ui`: React UI

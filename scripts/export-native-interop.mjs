@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bundles the code Groundwork Native (Mac) runs from this app (scripts/native-interop-entry.ts: converting projects
+// Bundles the code Groundwork Native (Mac) runs from this app (packages/studio/scripts/native-interop-entry.ts: converting projects
 // between this app's shape, as stored in the cloud, and the shared .gwnative shape, and summarizing a project for
 // its cloud record) into one script for JavaScriptCore, and writes it into the Native repo, with the Blender export
 // package's fixed files (build_blend.py and its launchers). Edit them here, never the copies there.
@@ -24,7 +24,9 @@ if (!existsSync(dirname(target))) {
 }
 
 const bundle = await rolldown({
-  input: join(root, 'scripts', 'native-interop-entry.ts'),
+  input: join(root, 'packages', 'studio', 'scripts', 'native-interop-entry.ts'),
+  // Module comments in the output name paths from the shared package (src/...), as before the monorepo.
+  cwd: join(root, 'packages', 'studio'),
   platform: 'neutral',
   resolve: { mainFields: ['module', 'main'] },
   logLevel: 'warn',
@@ -35,9 +37,9 @@ const text =
   '// GroundworkInterop: toSharedFile, fromSharedFile, metaFromProject (see scripts/native-interop-entry.ts).\n' +
   output[0].code;
 
-// The "Export for Blender" package's fixed files (src/presentation/blender), which the Mac puts in its own package
+// The "Export for Blender" package's fixed files (packages/studio/src/presentation/blender), which the Mac puts in its own package
 // exactly as this app does.
-const blenderDir = join(root, 'src', 'presentation', 'blender');
+const blenderDir = join(root, 'packages', 'studio', 'src', 'presentation', 'blender');
 const blenderTarget = join(dirname(target), 'blender');
 const blenderFiles = ['build_blend.py', 'README.txt', 'Build-Blend-File.command', 'Build-Blend-File.bat'];
 

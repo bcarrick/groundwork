@@ -15,8 +15,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // app/templates.ts (the wall presets) loads the app store, which asks for localStorage; Node warns that it has none.
 process.removeAllListeners('warning');
 process.on('warning', (w) => !/localStorage/.test(w.message) && console.warn(w));
-await import(pathToFileURL(join(root, 'tests', 'support', 'register-ts.mjs')).href); // lets Node load src/*.ts
-const src = (p) => import(pathToFileURL(join(root, 'src', p)).href);
+await import(pathToFileURL(join(root, 'packages', 'studio', 'tests', 'support', 'register-ts.mjs')).href); // lets Node load src/*.ts
+const src = (p) => import(pathToFileURL(join(root, 'packages', 'studio', 'src', p)).href);
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
