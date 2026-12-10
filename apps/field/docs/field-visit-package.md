@@ -6,10 +6,10 @@ This is the format Groundwork Field uses to hand a site visit to Groundwork Stud
 |---|---|
 | Writers | Field web app: `src/field/files.ts` (`exportVisit`) · Field for iOS: `ios/App/App/FieldExport.swift` (`exportVisitZip`) · Field for Android: `android/.../FieldExport.java` (`exportVisitZip`) |
 | Firestore record writers | Field for iOS: `ios/App/App/FieldCrm.swift` (`uploadVisit`) · Field for Android: `android/.../FieldCrm.java` (`uploadVisit`) |
-| Readers | Studio in this repo: `src/field/files.ts` (`decodeVisit`) · Groundwork web app: `src/app/fieldVisitImport.ts`, `src/cloud/fieldVisitModel.ts` and `firestore.rules` / `storage.rules` (groundwork repo) · Groundwork Native (Mac), design only: `Sources/GroundworkCore/Model/FieldDesign.swift` (groundwork-native repo) · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
+| Readers | Field: `apps/field/src/field/files.ts` (`decodeVisit`) · Groundwork web app: `packages/studio/src/app/fieldVisitImport.ts`, `packages/studio/src/cloud/fieldVisitModel.ts` and `apps/web/firestore.rules` / `storage.rules` · Groundwork Native (Mac), design only: `apps/mac/Sources/GroundworkCore/Model/FieldDesign.swift` · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
 | Checker | `src/field/packageSpec.ts` (`checkVisitPackage`) lists every way a ZIP differs from this spec |
 | Sample packages | `tests/fixtures/field-visit/ios-practice.zip` (written by Field for iOS) and `web-practice.zip` (written by the Field web app), both for the fictional practice property |
-| Tests | `npm run test:package` here (also `npm run test:package -- <visit.zip>` to check any package, such as one exported from Field for Android) · `tests/unit/fieldVisitPackage.test.ts` in the groundwork repo · `FieldDesignTests.swift` in the groundwork-native repo |
+| Tests | `npm run test:package` here (also `npm run test:package -- <visit.zip>` to check any package, such as one exported from Field for Android) · `packages/studio/tests/unit/fieldVisitPackage.test.ts` · `FieldDesignTests.swift` in `apps/mac` |
 
 Coordinates on the map are WGS84 `[longitude, latitude]`. Times are milliseconds since 1970 (UTC). Ids are lowercase UUIDs unless noted.
 

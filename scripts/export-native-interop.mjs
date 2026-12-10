@@ -4,10 +4,10 @@
 // its cloud record) into one script for JavaScriptCore, and writes it into the Native repo, with the Blender export
 // package's fixed files (build_blend.py and its launchers). Edit them here, never the copies there.
 //
-//   node scripts/export-native-interop.mjs [path/to/groundwork-native]          write web-interop.js
-//   node scripts/export-native-interop.mjs [path/to/groundwork-native] --check  exit 1 if it is out of date
+//   node scripts/export-native-interop.mjs [path/to/mac-app]          write web-interop.js
+//   node scripts/export-native-interop.mjs [path/to/mac-app] --check  exit 1 if it is out of date
 //
-// The Native repo defaults to ../groundwork-native next to this repo.
+// Groundwork Native (Mac) is apps/mac in this monorepo.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,10 +16,10 @@ import { rolldown } from 'rolldown';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', 'groundwork-native'));
+const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, 'apps', 'mac'));
 const target = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources', 'web-interop.js');
 if (!existsSync(dirname(target))) {
-  console.error(`Can't find ${dirname(target)}. Pass the groundwork-native repo path.`);
+  console.error(`Can't find ${dirname(target)}. Pass the Groundwork Native (Mac) folder.`);
   process.exit(1);
 }
 

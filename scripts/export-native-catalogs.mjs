@@ -3,10 +3,10 @@
 // TypeScript catalogs, so the plants, objects, materials and wall presets stay the same in both apps. The files are
 // compact JSON.stringify output, exactly what Native's Catalog.swift and Codable models read.
 //
-//   node scripts/export-native-catalogs.mjs [path/to/groundwork-native]          write the four files
-//   node scripts/export-native-catalogs.mjs [path/to/groundwork-native] --check  exit 1 if any differs
+//   node scripts/export-native-catalogs.mjs [path/to/mac-app]          write the four files
+//   node scripts/export-native-catalogs.mjs [path/to/mac-app] --check  exit 1 if any differs
 //
-// The Native repo defaults to ../groundwork-native next to this repo.
+// Groundwork Native (Mac) is apps/mac in this monorepo.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,10 +20,10 @@ const src = (p) => import(pathToFileURL(join(root, 'packages', 'studio', 'src', 
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', 'groundwork-native'));
+const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, 'apps', 'mac'));
 const resources = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources');
 if (!existsSync(resources)) {
-  console.error(`Can't find ${resources}. Pass the groundwork-native repo path.`);
+  console.error(`Can't find ${resources}. Pass the Groundwork Native (Mac) folder.`);
   process.exit(1);
 }
 

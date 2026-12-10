@@ -2,10 +2,10 @@
 // Copies lidar_analyze.py (USGS 3DEP lidar for Property Capture) from Groundwork Native, where it is edited, into
 // src-tauri/resources, which the app embeds. Both apps run the same file; each passes its own User-Agent.
 //
-//   node scripts/lidar/sync-lidar-script.mjs [path/to/groundwork-native]          copy it
-//   node scripts/lidar/sync-lidar-script.mjs [path/to/groundwork-native] --check  exit 1 if the copy differs
+//   node scripts/lidar/sync-lidar-script.mjs [path/to/mac-app]          copy it
+//   node scripts/lidar/sync-lidar-script.mjs [path/to/mac-app] --check  exit 1 if the copy differs
 //
-// The Native repo defaults to ../groundwork-native next to the groundwork monorepo.
+// Groundwork Native (Mac) is apps/mac in this monorepo.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,12 +13,12 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', '..', '..', 'groundwork-native'));
+const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', 'mac'));
 const source = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources', 'lidar_analyze.py');
 const target = join(root, 'src-tauri', 'resources', 'lidar_analyze.py');
 
 if (!existsSync(source)) {
-  console.error(`Can't find ${source}. Pass the groundwork-native repo path.`);
+  console.error(`Can't find ${source}. Pass the Groundwork Native (Mac) folder.`);
   process.exit(1);
 }
 const text = readFileSync(source, 'utf8');

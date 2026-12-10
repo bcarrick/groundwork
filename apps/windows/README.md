@@ -27,7 +27,7 @@ Download the latest build from **Actions → Build Windows Installer → Artifac
 - **Files shared with Groundwork Native (Mac)**: Export saves `<name>.gwnative` (the Save dialog also offers `.groundwork.json`), and Open reads both, from either app. The few fields the two apps store differently (ground texture variation, imported sky, plan style, photo design, imported models and materials, estimate line items, and pools/spas/ponds/streams) are converted when a file is saved or opened (`src/app/interop.ts`), and fields only one app knows are carried through untouched, so a design can go Windows → Mac → Windows or the reverse without losing anything either app made. `scripts/mac-compat/check_mac_compat.py` reads the Mac app's Swift model and reports anything in a file that Groundwork Native would refuse to open:
 
   ```
-  python scripts/mac-compat/check_mac_compat.py <groundwork-native>/Sources/GroundworkCore "My Design.gwnative"
+  python scripts/mac-compat/check_mac_compat.py ../mac/Sources/GroundworkCore "My Design.gwnative"
   ```
 - **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer. The tools it offers (`src-tauri/mcp/src/tool_schemas.json`) are generated from the web connector (`mcp/server.mjs` at the top of the monorepo), since both apps run the same `src/agent/agentTools.ts`: after a tool changes there, run `npm run mcp:schemas` (or add `-- --check` to only test it)
 - **Native Windows File Dialogs**: `.gwnative` and `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
