@@ -69,9 +69,9 @@ Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates 
 
 ## Releasing
 
-To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`.
+To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions runs the same script for version tags and attaches the resulting DMG to a GitHub Release.
 
-One-time setup:
+### Local release setup
 
 1. Join the Apple Developer Program, then create a **Developer ID Application** certificate (developer.apple.com > Certificates, or Xcode > Settings > Accounts > Manage Certificates). It goes into your login keychain.
 2. Create an app-specific password at account.apple.com (Sign-In and Security > App-Specific Passwords).
@@ -81,13 +81,42 @@ One-time setup:
 xcrun notarytool store-credentials groundwork-notary --apple-id YOUR_APPLE_ID --team-id YOUR_TEAM_ID
 ```
 
-Then, for each release, set the version in `App/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`) and run:
+Then, for a local release, set the version in `App/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`) and run:
 
 ```bash
 scripts/release.sh
 ```
 
 It finds the Developer ID certificate, builds with the hardened runtime, makes and signs the disk image, submits it to Apple, waits for the result, and staples the ticket. `SIGN_IDENTITY` picks a specific certificate and `NOTARY_PROFILE` a different keychain profile. `SIGN_IDENTITY=- SKIP_NOTARIZE=1 scripts/release.sh` runs everything except the Apple steps, for testing.
+
+### GitHub Release setup
+
+Add these repository secrets under **Settings > Secrets and variables > Actions**:
+
+| Secret | Value |
+|---|---|
+| `MACOS_CERTIFICATE_P12_BASE64` | The Developer ID Application certificate and private key exported as a `.p12`, encoded with `base64 < certificate.p12 \| tr -d '\n'` |
+| `MACOS_CERTIFICATE_P12_PASSWORD` | The password chosen when exporting the `.p12` file |
+| `APPLE_ID` | The Apple ID used for notarization |
+| `APPLE_TEAM_ID` | The 10-character Apple Developer team ID |
+| `APPLE_APP_SPECIFIC_PASSWORD` | An app-specific password for that Apple ID |
+
+The workflow imports the certificate and notary credentials into an ephemeral keychain on the macOS runner. The built-in GitHub token only receives `contents: write` permission for creating the release and uploading its asset.
+
+For a tagged release:
+
+1. Set `CFBundleShortVersionString` in `App/Info.plist` to the release version and update `CFBundleVersion` as needed.
+2. Commit and push the change.
+3. Create and push a tag whose `v`-stripped name exactly matches `CFBundleShortVersionString`, for example:
+
+   ```bash
+   git tag v0.2
+   git push origin v0.2
+   ```
+
+The workflow stops if the tag and app version do not match. If tests, signing, notarization, and packaging succeed, it creates or updates a GitHub Release and uploads `Groundwork-Native-<version>.dmg` as a release asset.
+
+To download it, open this repository on GitHub, select **Releases** in the right-hand sidebar (or open the repository's **Releases** page), choose the tag, expand **Assets**, and download the `.dmg` file.
 
 ## What works now
 
