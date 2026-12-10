@@ -1,5 +1,5 @@
 {
-  "name": "groundwork-windows",
+  "name": "@groundwork/windows",
   "private": true,
   "version": "0.2.1",
   "type": "module",
@@ -17,31 +17,11 @@
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
-    "clipper-lib": "^6.4.2",
-    "delaunator": "^5.1.0",
-    "dxf-parser": "^1.1.2",
-    "fflate": "^0.8.3",
-    "firebase": "^13.4.0",
-    "idb-keyval": "^6.3.0",
-    "immer": "^11.2.13",
-    "jspdf": "^4.2.1",
-    "lucide-react": "^1.83.0",
-    "mediabunny": "^1.66.5",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "straight-skeleton": "^3.0.0",
-    "suncalc": "^2.1.4",
-    "three": "^0.187.0"
+    "@groundwork/studio": "*"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.7",
-    "@types/delaunator": "^5.0.3",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@types/suncalc": "^1.9.2",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-singlefile": "^2.3.4"
   }

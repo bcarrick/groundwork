@@ -2,17 +2,17 @@
 // browser; see cloud/desktopSignIn.ts) with the access list, projects and clients synced to the account in Firestore,
 // the live Field visits inbox, reviewed field summaries and the AI designer.
 import { useEffect, useState } from 'react';
-import type { Edition } from './editionTypes';
-import { useAuth, currentUser } from '../cloud/auth';
-import { startUserSession } from '../cloud/session';
-import { scheduleProjectUpload, deleteCloudProject, uploadClient, deleteCloudClient, useSyncStatus } from '../cloud/sync';
-import { useFieldVisits } from '../cloud/fieldVisits';
-import { SignIn, SignInBusy } from '../ui/SignIn';
-import { AccountChip } from '../ui/AccountChip';
-import { AccessDialog } from '../ui/AccessDialog';
-import { FieldSummariesList } from '../ui/FieldSummaries';
-import { FieldVisitsInbox, newVisitCount } from '../ui/FieldVisits';
-import { AiDesignDialog } from '../ai/AiDesignDialog';
+import type { Edition } from '@groundwork/studio/app/editionTypes';
+import { useAuth, currentUser } from '@groundwork/studio/cloud/auth';
+import { startUserSession } from '@groundwork/studio/cloud/session';
+import { scheduleProjectUpload, deleteCloudProject, uploadClient, deleteCloudClient, useSyncStatus } from '@groundwork/studio/cloud/sync';
+import { useFieldVisits } from '@groundwork/studio/cloud/fieldVisits';
+import { SignIn, SignInBusy } from '@groundwork/studio/ui/SignIn';
+import { AccountChip } from '@groundwork/studio/ui/AccountChip';
+import { AccessDialog } from '@groundwork/studio/ui/AccessDialog';
+import { FieldSummariesList } from '@groundwork/studio/ui/FieldSummaries';
+import { FieldVisitsInbox, newVisitCount } from '@groundwork/studio/ui/FieldVisits';
+import { AiDesignDialog } from '@groundwork/studio/ai/AiDesignDialog';
 
 /** Sign in, then switch to the account's storage and merge with the cloud before showing the projects.
  *  A slow or offline connection doesn't block: after 12 s the app opens and sync carries on. */

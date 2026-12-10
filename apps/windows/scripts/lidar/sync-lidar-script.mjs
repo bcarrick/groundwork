@@ -5,7 +5,7 @@
 //   node scripts/lidar/sync-lidar-script.mjs [path/to/groundwork-native]          copy it
 //   node scripts/lidar/sync-lidar-script.mjs [path/to/groundwork-native] --check  exit 1 if the copy differs
 //
-// The Native repo defaults to ../groundwork-native next to this repo.
+// The Native repo defaults to ../groundwork-native next to the groundwork monorepo.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', 'groundwork-native'));
+const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', '..', '..', 'groundwork-native'));
 const source = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources', 'lidar_analyze.py');
 const target = join(root, 'src-tauri', 'resources', 'lidar_analyze.py');
 

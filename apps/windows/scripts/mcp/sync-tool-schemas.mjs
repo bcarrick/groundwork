@@ -5,10 +5,10 @@
 // the wording below differs. Every change is an exact text replacement, so this fails if the web wording
 // moves and the replacement would silently miss.
 //
-//   node scripts/mcp/sync-tool-schemas.mjs [path/to/groundwork]          write tool_schemas.json
-//   node scripts/mcp/sync-tool-schemas.mjs [path/to/groundwork] --check  exit 1 if it is out of date
+//   node scripts/mcp/sync-tool-schemas.mjs           write tool_schemas.json
+//   node scripts/mcp/sync-tool-schemas.mjs --check   exit 1 if it is out of date
 //
-// The web repo defaults to ../groundwork next to this repo; its mcp/ folder needs `npm install`.
+// The web connector is the monorepo's own mcp/ folder (two folders up), which needs `npm install`.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const webRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', 'groundwork'));
+const webRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', '..'));
 const lister = join(webRepo, 'mcp', 'list-tools.mjs');
 const out = join(root, 'src-tauri', 'mcp', 'src', 'tool_schemas.json');
 if (!existsSync(lister)) fail(`Can't find the web connector's tool list at ${lister}. Pass the groundwork repo path.`);

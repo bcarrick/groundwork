@@ -2,18 +2,20 @@
 
 Windows desktop edition of Groundwork, the 3D landscape and outdoor living design app, packaged with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Three.js**.
 
+It lives in the groundwork monorepo as `apps/windows`: a Tauri shell around the shared Studio code in `packages/studio`. Only `edition.tsx` (the Windows edition), `platform.ts` (Tauri dialogs, disk access, Rust HTTP, LiDAR jobs), `src-tauri/` and the scripts here are specific to Windows. Paths below that start with `src/` are in `packages/studio`.
+
 It opens and saves `.groundwork.json` (format `"groundwork"`, version `1`) project files compatible with **Groundwork Native** (macOS).
 
 ## One-Click Windows Installer (No Dev Tools Needed)
 
 You do **not** need Node.js, Rust, or Visual Studio installed on a Windows PC to install and run Groundwork.
 
-Every push to `main` (or tag `v*`) automatically runs [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
+Every push to `main` that changes `apps/windows` or `packages/studio` (or a tag `windows-v*`) runs [`.github/workflows/build-windows.yml`](../../.github/workflows/build-windows.yml) on GitHub's Windows build runner and produces ready-to-run installers:
 
 - **NSIS Setup (`Groundwork_0.1.0_x64-setup.exe`)** — recommended one-click installer (installs for the current user with no admin prompt, and silently installs WebView2 if missing)
 - **MSI (`Groundwork_0.1.0_x64_en-US.msi`)** — standard Windows Installer package
 
-Download the latest build from **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `v*`), double-click the `.exe`, and run Groundwork. *(Unsigned builds show a one-time Windows SmartScreen "More info → Run anyway" prompt.)*
+Download the latest build from **Actions → Build Windows Installer → Artifacts** (or **Releases** for tagged versions `windows-v*`; releases before the move are tagged `v*` in the archived groundwork-windows repo), double-click the `.exe`, and run Groundwork. *(Unsigned builds show a one-time Windows SmartScreen "More info → Run anyway" prompt.)*
 
 ## What's Included
 
@@ -27,7 +29,7 @@ Download the latest build from **Actions → Build Windows Installer → Artifac
   ```
   python scripts/mac-compat/check_mac_compat.py <groundwork-native>/Sources/GroundworkCore "My Design.gwnative"
   ```
-- **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer. The tools it offers (`src-tauri/mcp/src/tool_schemas.json`) are generated from the web connector (`groundwork/mcp/server.mjs`), since both apps run the same `src/agent/agentTools.ts`: after a tool changes there, run `npm run mcp:schemas` (or add `-- --check` to only test it)
+- **ChatGPT & Claude Assistants**: Top-bar **Assistants** menu with ChatGPT Secure MCP Tunnel setup (PowerShell), local Codex support, Claude connect, and a bundled Windows `groundwork-mcp.exe` sidecar inside the installer. The tools it offers (`src-tauri/mcp/src/tool_schemas.json`) are generated from the web connector (`mcp/server.mjs` at the top of the monorepo), since both apps run the same `src/agent/agentTools.ts`: after a tool changes there, run `npm run mcp:schemas` (or add `-- --check` to only test it)
 - **Native Windows File Dialogs**: `.gwnative` and `.groundwork.json`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports open Windows native Save/Open dialogs via Tauri v2, alongside local IndexedDB autosave
 
 ## Working in the editor
@@ -44,7 +46,8 @@ The first time you use each tool, shape or mode, a short tip explains it and lis
 4. **WebView2 Runtime** — pre-installed on Windows 11 (and most Windows 10 systems)
 
 ```powershell
-npm install
+npm install            # at the top of the monorepo
+cd apps/windows
 npm run tauri dev
 ```
 

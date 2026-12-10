@@ -34,3 +34,9 @@ jobs:
 
       - name: Build the web app
         run: npm run build
+
+      - name: Build the Windows app's frontend
+        run: npm run build -w @groundwork/windows
+
+      - name: Windows connector tool list matches mcp/
+        run: npm run mcp:schemas -w @groundwork/windows -- --check
