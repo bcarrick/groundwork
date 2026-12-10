@@ -288,11 +288,13 @@ import Testing
 
     @Test func cancellingStopsTheHelperProcess() async throws {
         let started = Date()
-        let task = Task { try await LidarHelper.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }
+        let task = Task { try await LidarHelper.run(URL(fileURLWithPath: "/bin/sleep"), ["120"]) }
         try await Task.sleep(for: .milliseconds(300))
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(Date().timeIntervalSince(started) < 5)
+        // Well under the helper's 120 s: the process was stopped, not waited out. The margin is wide because the
+        // whole suite runs in parallel, and on a 3-core CI runner this took 8 s with a 5 s limit.
+        #expect(Date().timeIntervalSince(started) < 30)
     }
 
     @Test func describesYards() {
