@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -19,20 +21,35 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify tag version
-        id: version
+      - name: Prepare release metadata
+        id: release
         shell: bash
         run: |
           set -euo pipefail
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
           APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" App/Info.plist)"
 
-          if [[ "$TAG_VERSION" != "$APP_VERSION" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match CFBundleShortVersionString $APP_VERSION in App/Info.plist."
-            exit 1
+          if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG_VERSION" != "$APP_VERSION" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match CFBundleShortVersionString $APP_VERSION in App/Info.plist."
+              exit 1
+            fi
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            RELEASE_TITLE="Groundwork Native $APP_VERSION"
+            VERIFY_TAG="1"
+          else
+            SHORT_SHA="$(git rev-parse --short=12 "$GITHUB_SHA")"
+            RELEASE_TAG="build-$GITHUB_RUN_NUMBER-$SHORT_SHA"
+            RELEASE_TITLE="Groundwork Native $APP_VERSION (build $GITHUB_RUN_NUMBER)"
+            VERIFY_TAG="0"
           fi
 
-          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$APP_VERSION"
+            echo "tag=$RELEASE_TAG"
+            echo "title=$RELEASE_TITLE"
+            echo "verify_tag=$VERIFY_TAG"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Run tests
         run: xcrun --sdk macosx swift test
@@ -107,19 +124,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.release.outputs.title }}
+          VERIFY_TAG: ${{ steps.release.outputs.verify_tag }}
         shell: bash
         run: |
           set -euo pipefail
           DMG="build/Groundwork-Native-$VERSION.dmg"
           test -f "$DMG"
 
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$DMG" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$DMG" \
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$DMG" --clobber
+          elif [[ "$VERIFY_TAG" = "1" ]]; then
+            gh release create "$RELEASE_TAG" "$DMG" \
               --verify-tag \
-              --title "Groundwork Native $VERSION" \
+              --title "$RELEASE_TITLE" \
+              --generate-notes
+          else
+            gh release create "$RELEASE_TAG" "$DMG" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
               --generate-notes
           fi
 
