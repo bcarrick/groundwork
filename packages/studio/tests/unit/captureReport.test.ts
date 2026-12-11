@@ -5,8 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assignPlantIDs, type LidarSummary } from '../../src/gis/lidar';
+import { wallHeight } from '../../src/gis/captureDesign';
+import { dataUrlText, googleFailureNote } from '../../src/gis/googleSetup';
 import {
   buildCapturePrompt,
+  eaveEstimate,
+  inlineText,
   renderContextMarkdown,
   startImages,
   surveyCapturePrompt,
@@ -124,4 +128,75 @@ test('the capture date is the local day', () => {
   const d = new Date(r.createdAt);
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   assert.ok(renderContextMarkdown(r).includes(`Captured by Groundwork on ${day} `));
+});
+
+test('context.md opens with the build that made it, then the prompt', () => {
+  const r = { ...report([]), generator: { app: 'Groundwork Native (Mac)', version: '0.1', build: '272', commit: 'c02b278', builtAt: '2026-12-11T14:00:00Z' } };
+  const md = renderContextMarkdown(r);
+  const lines = md.split('\n');
+  assert.equal(lines[2], 'Made with Groundwork Native (Mac) 0.1, build 272, commit c02b278, built 2026-12-11.');
+  assert.equal(lines.find((l) => l.startsWith('## ')), '## Prompt: build this property in Groundwork');
+  assert.ok(md.indexOf('### Message 2: build') < md.indexOf('## About this capture'));
+  assert.ok(renderContextMarkdown(report([])).includes('Made with an unstamped development build of Groundwork.'));
+  assert.ok(!/blender/i.test(md));
+});
+
+// From a Windows 0.3.0 capture (480 Aria Lane): an Overpass error page's "## What to do" heading landed
+// in the notes, the House section and the `_ruler` overlays disagreed on the eave height (6.0 vs 5.8 m),
+// "Seen as" was empty when OpenStreetMap had no street, and Google setup failures had no clear fix.
+test('server error text stays on one line of the notes', () => {
+  const r = report([]);
+  r.notes = ['OpenStreetMap feature lookup failed (HTTP 504: Gateway timeout\n\n## What to do\n\n- try again later).'];
+  r.osmLookupError = 'no server answered\n# Error\n> busy';
+  const md = renderContextMarkdown(r);
+  assert.ok(!/^#+ What to do/m.test(md));
+  assert.ok(!/^#+ Error/m.test(md));
+  assert.ok(md.includes('- OpenStreetMap feature lookup failed (HTTP 504: Gateway timeout What to do - try again later).'));
+  assert.ok(md.includes('The OpenStreetMap lookup failed (no server answered Error busy)'));
+  assert.equal(inlineText('a'.repeat(50), 10), `${'a'.repeat(9)}…`);
+});
+
+test('the House section, the design and the ruler overlays use one eave height', () => {
+  const r = report([img('street-level/closeups/pano1_front_ruler.jpg', 'Google Street View', 'street', { walls: [0], key: true })]);
+  r.lidar = undefined;
+  r.buildingTags = { 'building:levels': '2' };
+  const eave = eaveEstimate(r).m;
+  assert.equal(eave, 5.8);
+  assert.equal(wallHeight(r) + 0.3, eave);
+  const md = renderContextMarkdown(r);
+  assert.ok(md.includes('the design and the `_ruler` photos put the eaves at 5.8 m'));
+  assert.ok(!md.includes('6.0 m to the eaves'));
+  // The county's story count wins over OpenStreetMap's, in the text and the design alike.
+  r.parcel = { stories: 1 } as PropertyReport['parcel'];
+  assert.equal(eaveEstimate(r).m, 3.05);
+  assert.ok(renderContextMarkdown(r).includes('With 1 story on record, the design and the `_ruler` photos put the eaves at 3.0 m'));
+});
+
+test('"Seen as" comes from the Street View cameras when no street is mapped, else is left out', () => {
+  const r = report([img('street-level/pano1_front.jpg', 'Google Street View', 'street', { camera: [0, -25, 2.5] })]);
+  r.street = undefined;
+  const md = renderContextMarkdown(r);
+  assert.ok(md.includes('| Wall | Start (x, y) | End (x, y) | Length | Faces | Seen as |'));
+  assert.ok(md.includes('| 180° south | front |'));
+  assert.ok(md.includes('the Street View cameras stand to the south'));
+  r.images = [];
+  const bare = renderContextMarkdown(r);
+  assert.ok(bare.includes('| Wall | Start (x, y) | End (x, y) | Length | Faces |\n'));
+  assert.ok(!bare.includes('Seen as'));
+});
+
+test('Google refusals say what to change in the Cloud console', () => {
+  const tiles = googleFailureNote('the 3D tiles', 'Map Tiles API', 403, '{"error":{"message":"Map Tiles API has not been used in project 123"}}');
+  assert.ok(tiles.startsWith('Setup needed: Google refused the 3D tiles (403: Map Tiles API has not been used in project 123).'));
+  assert.ok(tiles.includes('enable Map Tiles API'));
+  const sat = googleFailureNote(
+    'the Google Satellite view',
+    'Maps Static API',
+    403,
+    dataUrlText(`data:text/plain;base64,${btoa('The Google Maps Platform server rejected your request. This API project is not authorized to use this API.')}`),
+  );
+  assert.ok(sat.startsWith('Setup needed: Google refused the Google Satellite view (403: The Google Maps Platform server rejected your request.'));
+  assert.ok(sat.includes('enable Maps Static API'));
+  assert.equal(dataUrlText('data:image/png;base64,AAAA'), '');
+  assert.ok(googleFailureNote('the Google Satellite view', 'Maps Static API', undefined).includes('network error'));
 });

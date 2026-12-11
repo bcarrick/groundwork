@@ -28,6 +28,8 @@ import {
   type CoverageLevel,
   type PropertyReport,
 } from './propertyCapture';
+import { generatorLabel } from './captureReport';
+import { appBuild } from '../app/buildInfo';
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
 import { CaptureTargetPicker } from './CaptureTargetPicker';
@@ -413,6 +415,10 @@ export function PropertyCaptureDialog({
         <div className="modal-head">
           <Camera size={16} />
           <span className="grow">Capture Property from Address</span>
+          {/* Which build is capturing: also written at the top of each capture's context.md. */}
+          <span className="muted" style={{ fontSize: 11 }} title={generatorLabel(appBuild())}>
+            {appBuild()?.commit ?? 'dev build'}
+          </span>
           {canMinimize && (
             <button className="icon-btn" onClick={() => onMinimize(true)} aria-label="Minimize" title="Minimize: keep capturing in the corner while you work">
               <Minus size={16} />

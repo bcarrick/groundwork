@@ -70,6 +70,31 @@ export interface SlopeInfo {
   sampledSizeM: number;
 }
 
+/** The app and build that made a capture, so captures from different versions can be told apart. */
+export interface CaptureGenerator {
+  /** "Groundwork Native (Mac)", "Groundwork Web", "Groundwork Windows"… */
+  app: string;
+  version?: string;
+  /** Commits on main when built. */
+  build?: string;
+  /** Short git commit, "+changes" when built with uncommitted edits. */
+  commit?: string;
+  /** ISO 8601 build time. */
+  builtAt?: string;
+  /** Where the app ran from (the Mac: ~/Applications or /Applications). */
+  location?: string;
+}
+
+/** "Groundwork Native (Mac) 0.1, build 812, commit c02b278, built 2026-12-11". */
+export function generatorLabel(g: CaptureGenerator | undefined): string {
+  if (!g) return 'an unstamped development build of Groundwork';
+  const parts = [g.version ? `${g.app} ${g.version}` : g.app];
+  if (g.build) parts.push(`build ${g.build}`);
+  parts.push(g.commit ? `commit ${g.commit}` : 'development build');
+  if (g.builtAt) parts.push(`built ${g.builtAt.slice(0, 10)}`);
+  return parts.join(', ');
+}
+
 export interface PropertyReport {
   address: string;
   resolvedAddress: string;
@@ -107,6 +132,8 @@ export interface PropertyReport {
   terrainSource?: string;
   /** The Groundwork design written into the capture folder ("<address>.gwnative"). */
   designFile?: string;
+  /** The app and build that made this capture. */
+  generator?: CaptureGenerator;
 }
 
 export function bearingDeg(a: Vec2, b: Vec2): number {
@@ -122,11 +149,86 @@ export function compass(deg: number): string {
 }
 
 /**
+ * Text from outside (a server's error page, an exception message) made safe for one line of
+ * context.md: whitespace and line breaks collapsed, Markdown headings, quotes, rules and fences
+ * dropped, HTML tags removed, and cut at `max` characters. A raw error page once put a "## What to
+ * do" heading into the middle of the notes.
+ */
+export function inlineText(text: string, max = Infinity): string {
+  let s = String(text)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/```+/g, ' ')
+    .replace(/(^|\n)\s*(#{1,6}|>+|[-*_]{3,})\s*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/(^|\s)#{1,6}(?=\s)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (s.length > max) s = `${s.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  return s;
+}
+
+/** An error's message for a capture note: one line, at most `max` characters. */
+export function errorText(e: unknown, max = 240): string {
+  return inlineText(e instanceof Error ? e.message : String(e), max);
+}
+
+/** Meters of wall per floor when no height is measured, and the floor's height above the ground. */
+export const STORY_HEIGHT_M = 2.75;
+export const FLOOR_ABOVE_GROUND_M = 0.3;
+
+/** Stories on record: the county parcel first, then OpenStreetMap's building:levels. */
+export function recordedStories(r: Pick<PropertyReport, 'parcel' | 'buildingTags'>): number | undefined {
+  if (r.parcel?.stories != null && r.parcel.stories > 0) return r.parcel.stories;
+  const osm = Number(r.buildingTags?.['building:levels']);
+  return Number.isFinite(osm) && osm > 0 ? osm : undefined;
+}
+
+/**
+ * The eave height above the ground that the capture uses everywhere: the design's wall height (plus
+ * the floor), the `_ruler` overlays' eave line and the House section of context.md. Lidar's eave when
+ * measured, else stories on record × 2.75 m plus the floor, else two stories.
+ */
+export function eaveEstimate(r: Pick<PropertyReport, 'lidar' | 'parcel' | 'buildingTags'>): {
+  m: number;
+  from: 'lidar' | 'stories' | 'default';
+  stories?: number;
+} {
+  const lidar = r.lidar?.building?.eaveM;
+  if (lidar != null && lidar > 2) return { m: lidar, from: 'lidar' };
+  const stories = recordedStories(r);
+  if (stories !== undefined) return { m: stories * STORY_HEIGHT_M + FLOOR_ABOVE_GROUND_M, from: 'stories', stories };
+  return { m: 2 * STORY_HEIGHT_M + FLOOR_ABOVE_GROUND_M, from: 'default', stories: 2 };
+}
+
+/**
+ * Which way the street lies from the house: OpenStreetMap's nearest named street, or, when that
+ * lookup failed, the average direction of the Street View cameras (they stand on the street).
+ */
+export function streetBearing(r: Pick<PropertyReport, 'street'> & Partial<Pick<PropertyReport, 'images'>>): { deg: number; from: 'map' | 'cameras' } | undefined {
+  if (r.street) return { deg: r.street.bearingDeg, from: 'map' };
+  const cams = (r.images ?? [])
+    .filter((im) => im.kind === 'street' && im.source !== FIELD_SOURCE && im.camera)
+    .map((im) => im.camera as [number, number, number])
+    .filter(([x, y]) => Math.hypot(x, y) > 3);
+  if (!cams.length) return undefined;
+  let sx = 0;
+  let sy = 0;
+  for (const [x, y] of cams) {
+    const d = Math.hypot(x, y);
+    sx += x / d;
+    sy += y / d;
+  }
+  // Cameras all around the house (a corner lot, a cul-de-sac) don't point at one street.
+  if (Math.hypot(sx, sy) / cams.length < 0.5) return undefined;
+  return { deg: bearingDeg({ x: 0, y: 0 }, { x: sx, y: sy }), from: 'cameras' };
+}
+
+/**
  * Describes where a point (x east, y north in meters) sits relative to the house
  * (front yard, back yard, left/right side yard as seen from the street, or against the house).
  */
 export function yardDescription(
-  report: Pick<PropertyReport, 'footprint' | 'street'>,
+  report: Pick<PropertyReport, 'footprint' | 'street'> & Partial<Pick<PropertyReport, 'images'>>,
   x: number,
   y: number,
 ): string {
@@ -134,7 +236,7 @@ export function yardDescription(
   const dir = compass(bearingDeg({ x: 0, y: 0 }, { x, y }));
   const fp = report.footprint;
   if (!fp || fp.length <= 2) return `${d.toFixed(0)} m ${dir} of the house`;
-  const b = ((report.street?.bearingDeg ?? 180) * Math.PI) / 180;
+  const b = ((streetBearing(report)?.deg ?? 180) * Math.PI) / 180;
   const sx = Math.sin(b);
   const sy = Math.cos(b);
   const tx = sy;
@@ -202,11 +304,12 @@ export interface CaptureWall {
 }
 
 /** The house's walls, numbered like the design's house edges (the footprint, counter-clockwise). */
-export function captureWalls(report: Pick<PropertyReport, 'footprint' | 'street'>): CaptureWall[] {
+export function captureWalls(report: Pick<PropertyReport, 'footprint' | 'street'> & Partial<Pick<PropertyReport, 'images'>>): CaptureWall[] {
   const fp = report.footprint;
   if (!fp || fp.length < 3) return [];
   const pts = ensureCCWPath(fp.map(([x, y]) => ({ x, y })));
-  const b = report.street ? (report.street.bearingDeg * Math.PI) / 180 : undefined;
+  const sb = streetBearing(report);
+  const b = sb ? (sb.deg * Math.PI) / 180 : undefined;
   const walls: CaptureWall[] = [];
   pts.forEach((a, i) => {
     const e = pts[(i + 1) % pts.length];
@@ -339,15 +442,9 @@ export function renderContextMarkdown(report: PropertyReport): string {
   const md: string[] = [];
   md.push(`# Property context: ${report.address}`);
   md.push('');
-  if (report.resolvedAddress !== report.address) {
-    md.push(`Matched as: ${report.resolvedAddress}.`);
-    md.push('');
-  }
-  md.push(
-    `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
-  );
+  // Which build made this capture, first, so captures from different versions are never mixed up.
+  md.push(`Made with ${generatorLabel(report.generator)}.`);
   md.push('');
-
   const check = report.addressCheck;
   if (check && check.verdict !== 'confirmed') {
     md.push('## Address check');
@@ -361,7 +458,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   }
 
   const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
-  md.push('## How to use this file');
+  md.push('## Prompt: build this property in Groundwork');
   md.push('');
   md.push(`Open ${design} in Groundwork and connect Claude (Assistants). Then, in one Claude chat:`);
   md.push('');
@@ -379,6 +476,17 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push('### Message 2: build');
   md.push('');
   md.push(...quote(buildCapturePrompt(report)));
+  md.push('');
+
+  md.push('## About this capture');
+  md.push('');
+  if (report.resolvedAddress !== report.address) {
+    md.push(`Matched as: ${report.resolvedAddress}.`);
+    md.push('');
+  }
+  md.push(
+    `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
+  );
   md.push('');
 
   const keys = startImages(report);
@@ -449,6 +557,13 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push(
       `- Street: ${report.street.name ?? 'unnamed'}, ${f(report.street.distanceM, 0)} m to the ${compass(report.street.bearingDeg)}. The front of the house most likely faces ${compass(report.street.bearingDeg)}; confirm with the street-level photos.`,
     );
+  } else {
+    const sb = streetBearing(report);
+    if (sb) {
+      md.push(
+        `- Street: not mapped, but the Street View cameras stand to the ${compass(sb.deg)}, so the front of the house most likely faces ${compass(sb.deg)}; confirm with the street-level photos.`,
+      );
+    }
   }
   if (report.slope) {
     const s = report.slope;
@@ -492,10 +607,15 @@ export function renderContextMarkdown(report: PropertyReport): string {
   const levels = Number.isFinite(rawLevels) ? rawLevels : p?.stories;
   const rawHeight = tags['height'] ? parseFloat(tags['height']) : NaN;
   const bld = l?.building;
-  if (bld) facts.push(`Height (lidar): roof ridge ${f(bld.ridgeM)} m${bld.eaveM != null ? `, eaves about ${f(bld.eaveM)} m` : ''} above the ground`);
-  else if (Number.isFinite(rawHeight)) facts.push(`Height (mapped): ${f(rawHeight)} m to the top of the roof`);
-  else if (levels !== undefined) facts.push(`Height: none measured. With ${f(levels, 0)} level${levels === 1 ? '' : 's'}, expect about ${f(levels * 3)} m to the eaves plus the roof`);
-  else facts.push('Height: none measured; count floors in the photos and allow about 2.7–3 m per floor');
+  // The same eave height the design's walls and the `_ruler` overlays use.
+  const eave = eaveEstimate(report);
+  const used = `the design${has.ruledWalls.length ? ' and the `_ruler` photos' : ''} put${has.ruledWalls.length ? '' : 's'} the eaves at ${f(eave.m)} m`;
+  const perFloor = `${f(STORY_HEIGHT_M, 2)} m per floor plus the ${f(FLOOR_ABOVE_GROUND_M)} m floor`;
+  if (bld && eave.from === 'lidar') facts.push(`Height (lidar): roof ridge ${f(bld.ridgeM)} m, eaves about ${f(eave.m)} m above the ground`);
+  else if (bld) facts.push(`Height (lidar): roof ridge ${f(bld.ridgeM)} m above the ground; the eaves weren't measured, so ${used} (${eave.stories} stor${eave.stories === 1 ? 'y' : 'ies'}, ${perFloor})`);
+  else if (Number.isFinite(rawHeight)) facts.push(`Height (mapped): ${f(rawHeight)} m to the top of the roof; ${used}`);
+  else if (eave.from === 'stories') facts.push(`Height: none measured. With ${f(eave.stories ?? 0, 0)} stor${eave.stories === 1 ? 'y' : 'ies'} on record, ${used} (${perFloor}), plus the roof`);
+  else facts.push(`Height: none measured and no floor count on record, so ${used} (two floors, ${perFloor}); count the floors in the photos`);
   const record: string[] = [];
   if (levels !== undefined) record.push(`${f(levels, levels === Math.round(levels) ? 0 : 1)} stor${levels === 1 ? 'y' : 'ies'}`);
   if (p?.style) record.push(p.style);
@@ -525,19 +645,22 @@ export function renderContextMarkdown(report: PropertyReport): string {
       `Walls, numbered as Groundwork numbers the house's edges. An opening sits at an **offset**: meters from the wall's start corner to the opening's center.${ruler ? " The `_ruler` photos draw each wall's ground line, eave line and a tick every meter from its start corner." : ''} The floor is about 0.3 m above the ground, and sills are measured from the floor.`,
     );
     md.push('');
-    md.push(`| Wall | Start (x, y) | End (x, y) | Length | Faces | Seen as |${ruler ? ' Ruler photos |' : ''}`);
-    md.push(`|---|---|---|---|---|---|${ruler ? '---|' : ''}`);
+    // "Seen as" (front, back, side) needs to know where the street is; without it the column is left out.
+    const seen = walls.some((w) => w.side);
+    md.push(`| Wall | Start (x, y) | End (x, y) | Length | Faces |${seen ? ' Seen as |' : ''}${ruler ? ' Ruler photos |' : ''}`);
+    md.push(`|---|---|---|---|---|${seen ? '---|' : ''}${ruler ? '---|' : ''}`);
     for (const w of walls) {
       const photos = report.images.filter((im) => im.walls?.includes(w.index)).map((im) => `\`${im.file}\``);
       md.push(
-        `| E${w.index} | (${f(w.start.x)}, ${f(w.start.y)}) | (${f(w.end.x)}, ${f(w.end.y)}) | ${f(w.length)} m | ${f(w.facesDeg, 0)}° ${compass(w.facesDeg)} | ${w.side ?? ''} |${ruler ? ` ${photos.join(', ') || 'none'} |` : ''}`,
+        `| E${w.index} | (${f(w.start.x)}, ${f(w.start.y)}) | (${f(w.end.x)}, ${f(w.end.y)}) | ${f(w.length)} m | ${f(w.facesDeg, 0)}° ${compass(w.facesDeg)} |${seen ? ` ${w.side ?? ''} |` : ''}${ruler ? ` ${photos.join(', ') || 'none'} |` : ''}`,
       );
     }
     md.push('');
   }
 
-  const notes = [...report.notes];
-  if (report.osmLookupError) notes.push(`The OpenStreetMap lookup failed (${report.osmLookupError}): a missing outline or feature means unknown, not absent.`);
+  // Notes can carry text from servers (error pages), so each is kept to one plain line.
+  const notes = report.notes.map((n) => inlineText(n)).filter(Boolean);
+  if (report.osmLookupError) notes.push(`The OpenStreetMap lookup failed (${inlineText(report.osmLookupError, 240)}): a missing outline or feature means unknown, not absent.`);
   if (notes.length) {
     md.push('## Notes from the capture');
     md.push('');

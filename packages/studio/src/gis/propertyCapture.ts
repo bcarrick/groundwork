@@ -22,8 +22,10 @@ import {
   type AimedShot,
 } from './captureExtras';
 import { drawPlantAerial, drawTreeMarker, drawWallRulers, drawZoneBoard } from './captureDrawing';
-import { captureWalls, yardDescription } from './captureReport';
-import { wallHeight } from './captureDesign';
+import { captureWalls, eaveEstimate, errorText, yardDescription } from './captureReport';
+import { dataUrlText, googleFailureNote } from './googleSetup';
+import type { CaptureGenerator } from './captureReport';
+import { appBuild } from '../app/buildInfo';
 import {
   bearingDeg,
   compass,
@@ -627,6 +629,8 @@ export async function runPropertyCapture(params: {
   onFolder?: (folder: string) => void;
   /** The hosting app's own sources and abilities (the Mac: Apple Flyover, Look Around, Vision). */
   host?: CaptureHost;
+  /** The app and build capturing; defaults to this web build's stamp. Written into context.md and metadata.json. */
+  generator?: CaptureGenerator;
 }): Promise<{ folder: string; report: PropertyReport; design?: Project }> {
   const { match, address, options, baseFolder, signal, onEvent, host } = params;
   const googleKey = params.googleKey?.trim() || '';
@@ -642,6 +646,7 @@ export async function runPropertyCapture(params: {
     geocodedLat: match.lat,
     geocodedLon: match.lon,
     createdAt: new Date().toISOString(),
+    generator: params.generator ?? appBuild(),
     buildingTags: {},
     nearbyBuildings: 0,
     features: [],
@@ -795,7 +800,7 @@ export async function runPropertyCapture(params: {
         }
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') throw e;
-        report.notes.push(`${src.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+        report.notes.push(`${src.id} failed: ${errorText(e)}`);
       }
       total -= Math.max(0, src.planned - used);
       await writeReportFiles();
@@ -859,7 +864,7 @@ export async function runPropertyCapture(params: {
       if (res.lowDetail) report.notes.push('Some Google 3D views were saved before every detailed tile loaded, so they may look soft.');
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') throw e;
-      report.notes.push(`Google 3D views failed: ${e instanceof Error ? e.message : String(e)}`);
+      report.notes.push(`Google 3D views failed: ${errorText(e)}`);
       total -= plan.length - saved;
       step('Google 3D views failed');
     }
@@ -891,7 +896,7 @@ export async function runPropertyCapture(params: {
         elements = await queryOverpass(q);
         report.sources.push('Building outline, tags and nearby features: © OpenStreetMap contributors (ODbL)');
       } catch (e) {
-        const firstErr = e instanceof Error ? e.message : String(e);
+        const firstErr = errorText(e);
         checkAbort();
         emit('OpenStreetMap was busy - retrying with buildings only…');
         try {
@@ -901,7 +906,7 @@ export async function runPropertyCapture(params: {
             `OpenStreetMap feature lookup failed (${firstErr}); only building outlines were loaded, so roads, trees and other nearby features are missing.`,
           );
         } catch (e2) {
-          report.osmLookupError = e2 instanceof Error ? e2.message : String(e2);
+          report.osmLookupError = errorText(e2, 400);
           report.notes.push(`OpenStreetMap lookup failed: ${report.osmLookupError}`);
         }
       }
@@ -1177,7 +1182,7 @@ export async function runPropertyCapture(params: {
             finishLidar('Stopped');
             return;
           }
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = errorText(err);
           report.notes.push(`Lidar wasn't available: ${msg}`);
           finishLidar(`Unavailable: ${msg}`);
         });
@@ -1319,7 +1324,7 @@ export async function runPropertyCapture(params: {
         report.sources.push("Satellite view: Google Maps Static API (used with your API key; Google's terms apply)");
         step('Google satellite saved', res.dataUrl, 'aerial/google_satellite_top_down.jpg');
       } else {
-        report.notes.push('Google Satellite view was unavailable (check that Maps Static API is enabled on your key).');
+        report.notes.push(googleFailureNote('the Google Satellite view', 'Maps Static API', res?.status, res ? dataUrlText(res.dataUrl) : ''));
         step('Google satellite unavailable');
       }
     }
@@ -1379,9 +1384,7 @@ export async function runPropertyCapture(params: {
               error_message?: string;
             };
             if (m.status === 'REQUEST_DENIED' || m.status === 'OVER_QUERY_LIMIT') {
-              report.notes.push(
-                `Google Street View refused the request (${m.status}): ${m.error_message ?? 'check the API key and that Street View Static API is enabled'}.`,
-              );
+              report.notes.push(googleFailureNote('the Street View photos', 'Street View Static API', m.status, m.error_message ?? ''));
               total -= svRings.length - i - 1 + streetViewPanoLimit(options.coverage) * 4;
               step('Street View unavailable');
               denied = true;
@@ -1416,7 +1419,10 @@ export async function runPropertyCapture(params: {
               const toHouse = bearingDeg(pos, { x: 0, y: 0 });
               const dist = Math.hypot(pos.x, pos.y);
               // With close-ups on, the aimed close-ups cover the detail: one wide view per panorama here.
-              const wide = { h: toHouse, fov: 75, pitch: 8, what: 'facing the building' };
+              // Framed on the house with some yard around it: a fixed 75° left a distant house small behind lawn and trunks.
+              const span = (report.stats?.lengthM ?? 15) + 12;
+              const fit = (2 * Math.atan(span / 2 / Math.max(1, dist)) * 180) / Math.PI;
+              const wide = { h: toHouse, fov: Math.round(Math.max(35, Math.min(75, fit))), pitch: 6, what: 'facing the building' };
               const shots: Array<{ h: number; fov: number; pitch: number; what: string }> =
                 closeupsOn && report.footprint
                   ? [wide]
@@ -1602,7 +1608,7 @@ export async function runPropertyCapture(params: {
     }
     if (options.streetView && googleKey && closeupsOn) {
       const walls = captureWalls(report);
-      const eave = wallHeight(report) + 0.3;
+      const eave = eaveEstimate(report).m;
       let made = 0;
       if (walls.length) emit('Drawing wall rulers on the close-ups…');
       for (const im of walls.length ? report.images.filter(isRulerSource) : []) {
@@ -1721,7 +1727,7 @@ export async function runPropertyCapture(params: {
       await writeCaptureFileNative(folder, built.fileName, { text: projectFileText(built.project) });
       report.designFile = built.fileName;
     } catch (e) {
-      report.notes.push(`The Groundwork design could not be written: ${e instanceof Error ? e.message : String(e)}`);
+      report.notes.push(`The Groundwork design could not be written: ${errorText(e)}`);
     }
     step(report.designFile ? `Groundwork design saved (${report.designFile})` : 'Groundwork design skipped');
 

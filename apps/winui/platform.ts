@@ -159,6 +159,15 @@ export async function getMcpHelperPathNative(): Promise<string> {
   return invokeHost<string>('get_mcp_helper_path');
 }
 
+/** Writes Groundwork's connector into Claude Desktop's config (keeping every other setting) and says what happened. */
+export function canAddClaudeDesktopConnector(): boolean {
+  return inWindowsApp();
+}
+
+export async function addClaudeDesktopConnectorNative(): Promise<{ ok: boolean; message: string }> {
+  return invokeHost<{ ok: boolean; message: string }>('add_claude_desktop_connector');
+}
+
 export interface QuickFolder {
   id: string;
   name: string;

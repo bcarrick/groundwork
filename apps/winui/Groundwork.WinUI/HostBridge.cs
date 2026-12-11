@@ -234,6 +234,11 @@ internal sealed class HostBridge
             // Assistants
             case "get_mcp_helper_path":
                 return Path.Combine(AppPaths.ExeDir, "groundwork-mcp.exe");
+            case "add_claude_desktop_connector":
+            {
+                var outcome = _window.AddToClaudeDesktop();
+                return new JsonObject { ["ok"] = outcome.Ok, ["message"] = outcome.Message };
+            }
 
             // Window
             case "take_startup_project_path":

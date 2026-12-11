@@ -16,6 +16,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GLTFExtensionsPlugin } from '3d-tiles-renderer/plugins';
 import { google3DAttribution, orbit3DCamera, ORBIT3D_FOV, ORBIT3D_SIZE, type Orbit3DShot } from './orbit3d';
+import { googleFailureNote } from './googleSetup';
 
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json';
 const TILE_HOST = 'tile.googleapis.com';
@@ -55,17 +56,7 @@ class GoogleTilesAuth {
 }
 
 function googleError(status: number, body: string): string {
-  let msg = '';
-  try {
-    msg = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? '';
-  } catch {
-    /* not JSON */
-  }
-  if (status === 403 || status === 401) {
-    return `Google refused the 3D tiles (${status}${msg ? `: ${msg}` : ''}). Enable "Map Tiles API" in the Google Cloud project of your key, and if the key is limited to certain APIs, add Map Tiles API to it.`;
-  }
-  if (status === 429) return `Google's 3D tiles quota is used up for now (429${msg ? `: ${msg}` : ''}).`;
-  return `Google's 3D tiles failed (${status}${msg ? `: ${msg}` : ''}).`;
+  return googleFailureNote('the 3D tiles', 'Map Tiles API', status, body);
 }
 
 export interface Google3DShotResult {

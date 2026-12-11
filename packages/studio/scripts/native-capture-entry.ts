@@ -11,6 +11,7 @@ import {
   type CaptureSourceResult,
 } from '../src/gis/propertyCapture';
 import { call, lidarStatus, post } from './native-capture-platform';
+import type { CaptureGenerator } from '../src/gis/captureReport';
 
 /** The source steps the app is reporting now, by source id. */
 const steps = new Map<string, (message: string, file?: string) => void>();
@@ -40,6 +41,8 @@ export async function run(p: {
   baseFolder: string;
   /** The Apple sources the app runs, in order. */
   sources: MacSource[];
+  /** The Mac app's build (BuildInfo.generator in Swift). */
+  generator?: CaptureGenerator;
 }): Promise<{ folder: string; designFile?: string }> {
   let folder = '';
   const sources: CaptureSource[] = p.sources.map((s) => ({
@@ -67,6 +70,7 @@ export async function run(p: {
     options: p.options,
     googleKey: p.googleKey,
     baseFolder: p.baseFolder,
+    generator: p.generator,
     signal: new AbortController().signal,
     onFolder: (f) => {
       folder = f;

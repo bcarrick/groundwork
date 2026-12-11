@@ -437,6 +437,9 @@ public sealed class MainWindow : Window
             case "help.about":
                 _ = ShowAboutAsync();
                 return;
+            case "tools.claudeDesktop":
+                AddToClaudeDesktop();
+                return;
             case "help.log":
                 Services.Shell.OpenInExplorer(Path.Combine(AppPaths.DataDir, "groundwork.log"));
                 return;
@@ -471,6 +474,18 @@ public sealed class MainWindow : Window
             return;
         }
         _bridge?.PostEvent("command", new JsonObject { ["id"] = id });
+    }
+
+    /// <summary>Tools → Add Groundwork to Claude Desktop: writes the connector into Claude's config file.</summary>
+    internal Services.ClaudeDesktop.Outcome AddToClaudeDesktop()
+    {
+        var outcome = Services.ClaudeDesktop.AddConnector();
+        ShowInfo(outcome.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error,
+            outcome.Ok ? "Added to Claude Desktop" : "Couldn't add Groundwork to Claude Desktop",
+            outcome.Message,
+            outcome.Files.Count > 0 ? "Show config file" : null,
+            outcome.Files.Count > 0 ? () => Services.Shell.OpenInExplorer(outcome.Files[0]) : null);
+        return outcome;
     }
 
     private async Task ShowAboutAsync()
