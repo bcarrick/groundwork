@@ -20,6 +20,8 @@ import { importDXF } from '../construction/dxf';
 import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
 import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
 import { invalidateSnapCache } from '../app/hittest';
+import { FEATURES, allFeaturesOn } from '../app/features';
+import { featureOn, defaultFeatures, setFeature, setFeatures } from '../app/featureState';
 
 export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   return (
@@ -183,7 +185,9 @@ function Config({ onClose }: { onClose: () => void }) {
   const c = useStore((s) => s.config);
   const set = (patch: Partial<typeof c>) => store.set((s) => ({ config: { ...s.config, ...patch } }));
   return (
-    <Modal title="Configuration" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
+    <Modal title="Settings" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <FeatureSettings />
+      <div className="settings-group">General</div>
       <Row label="Units">
         <Segmented
           value={c.units}
@@ -268,7 +272,7 @@ function Help({ onClose }: { onClose: () => void }) {
     ['Enter', 'Finish drawing or apply typed length'],
     ['Shift while drawing', 'Lock to 15° angles'],
     ['Alt while drawing', 'Turn snapping off'],
-    ['F7', 'Configuration'],
+    ['F7', 'Settings'],
   ];
   return (
     <Modal title="Keyboard shortcuts" onClose={onClose}>
@@ -519,6 +523,40 @@ function UnsavedChangesDialog({
       </p>
       <div className="tip">If you choose Don&apos;t Save, any changes made since your last save will be lost.</div>
     </Modal>
+  );
+}
+
+/** Settings → Features: switch feature groups on or off so menus, toolbars and panels only show what is used. */
+function FeatureSettings() {
+  const flags = useStore((s) => s.config.features);
+  // Field visits only exist in editions that ship the Field app or its inbox.
+  const shown = FEATURES.filter((f) => f.id !== 'fieldVisits' || edition.fieldApp || edition.fieldVisits);
+  const on = shown.filter((f) => featureOn(flags, f.id)).length;
+  return (
+    <>
+      <div className="settings-group">
+        <span className="grow">Features</span>
+        <span className="settings-group-note">
+          {on} of {shown.length} on
+        </span>
+        <Button small onClick={() => setFeatures(allFeaturesOn())}>
+          Show everything
+        </Button>
+        <Button small onClick={() => setFeatures(defaultFeatures())}>
+          Defaults
+        </Button>
+      </div>
+      <div className="settings-hint">Turn off what you don&apos;t use to hide its buttons and panels. Your projects keep all their data.</div>
+      {shown.map((f) => (
+        <label key={f.id} className="feature-row">
+          <span className="feature-text">
+            <span className="feature-label">{f.label}</span>
+            <span className="feature-desc">{f.description}</span>
+          </span>
+          <Toggle value={featureOn(flags, f.id)} onChange={(v) => setFeature(f.id, v)} />
+        </label>
+      ))}
+    </>
   );
 }
 
