@@ -197,7 +197,10 @@ enum AppleFlyover {
         o.size = size
         o.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
         o.camera = MKMapCamera(lookingAtCenter: center, fromDistance: distance, pitch: pitch, heading: heading)
-        o.traitCollection = UITraitCollection(traitsFrom: [UITraitCollection(displayScale: 1), UITraitCollection(userInterfaceStyle: .light)])
+        o.traitCollection = UITraitCollection { traits in
+            traits.displayScale = 1
+            traits.userInterfaceStyle = .light
+        }
         return o
     }
 

@@ -728,7 +728,7 @@ final class FieldStore: ObservableObject {
         Task {
             var views: [View3D] = []
             var files: [(String, Data)] = []
-            let done = await capture.run(request: request, onStatus: { [weak self] in self?.views3DStatus = $0 }, onShot: { m in
+            let done = await capture.run(request: request, onStatus: { self.views3DStatus = $0 }, onShot: { m in
                 guard let file = m["file"] as? String, let b64 = m["jpegBase64"] as? String, let data = Data(base64Encoded: b64) else { return }
                 let num = { (k: String) in (m[k] as? NSNumber)?.doubleValue ?? 0 }
                 views.append(View3D(file: file, ring: m["ring"] as? String ?? "yard", description: m["description"] as? String ?? "Google 3D view",
@@ -755,12 +755,12 @@ final class FieldStore: ObservableObject {
             var files: [(String, Data)] = []
             let error = await AppleFlyover.capture(
                 origin: frame.origin, footprint: frame.footprint, parcel: frame.parcel,
-                isCancelled: { [weak self] in self?.views3DCancelled ?? true },
-                onStatus: { [weak self] in self?.views3DStatus = $0 },
-                onShot: { [weak self] view, jpeg, image in
+                isCancelled: { self.views3DCancelled },
+                onStatus: { self.views3DStatus = $0 },
+                onShot: { view, jpeg, image in
                     views.append(view)
                     files.append((view.file, jpeg))
-                    self?.views3DPreview = image
+                    self.views3DPreview = image
                 })
             finishViews3D(visitId: visit.id, source: Field3D.appleSource, views: views, files: files,
                           sources: AppleFlyover.sources, notes: AppleFlyover.notes, error: error)
