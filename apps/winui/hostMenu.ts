@@ -27,6 +27,7 @@ import {
 import { openAndKeep, parseProjectText } from '@groundwork/studio/app/persistence';
 import type { StageId } from '@groundwork/studio/model/types';
 import { notifyHost, onHostEvent } from './host';
+import { nativeInspectorOn, toggleNativeInspector } from './inspectorBridge';
 
 /** What the native menus show. Mirrored by MenuState in Groundwork.WinUI/HostBridge.cs. */
 export interface HostMenuState {
@@ -43,6 +44,8 @@ export interface HostMenuState {
   snapToGrid: boolean;
   leftPanel: boolean;
   rightPanel: boolean;
+  /** View → Windows inspector: the inspector is drawn with WinUI controls (inspectorBridge.ts). */
+  nativeInspector: boolean;
   drawer: StageId;
   theme: 'light' | 'dark';
   fastEdit: boolean;
@@ -96,6 +99,7 @@ function snapshot(s: AppState): HostMenuState {
     snapToGrid: !!s.snaps.grid,
     leftPanel: s.panel.left,
     rightPanel: s.panel.right,
+    nativeInspector: nativeInspectorOn(),
     drawer: s.stage,
     theme: s.config.theme,
     fastEdit: s.fastEdit,
@@ -222,6 +226,10 @@ export function runHostCommand(id: string): void {
       return;
     case 'view.rightPanel':
       store.set({ panel: { ...s.panel, right: !s.panel.right } });
+      return;
+    case 'view.nativeInspector':
+      toggleNativeInspector();
+      pushState?.();
       return;
     case 'view.walk':
       if (editor && isFeatureOn('camera')) store.set({ view: '3d', walk: s.walk === 'walk' ? null : 'walk' });

@@ -48,6 +48,9 @@ internal sealed class HostBridge
             case "capture-done":
                 if (msg["payload"] is JsonObject done) _window.OnCaptureDone(done);
                 break;
+            case "inspector":
+                if (msg["payload"] is JsonObject inspector) _window.Inspector.Apply(inspector);
+                break;
             case "page-result":
                 if (msg["payload"] is JsonObject result) CompletePageCall(result);
                 break;
