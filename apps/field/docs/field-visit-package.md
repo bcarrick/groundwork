@@ -34,7 +34,7 @@ Limits: the ZIP is at most 120 MB (the phones refuse to upload more and Field's 
 
 ## metadata.json
 
-The property report Groundwork's Property Capture also writes (`PropertyReport` in `src/gis/propertyCapture.ts`), plus `fieldVisit`. Readers need these report fields:
+The property report Groundwork's Property Capture also writes (`PropertyReport` in `packages/studio/src/gis/captureReport.ts`), plus `fieldVisit`. Readers need these report fields:
 
 | Field | Type | Meaning |
 |---|---|---|
