@@ -6,7 +6,7 @@ This connector lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design in Gr
 
 1. The assistant starts this MCP server (`server.mjs`) on your computer.
 2. The server serves the Groundwork app at http://localhost:7520 and waits for it to connect.
-3. In Groundwork, open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
+3. In Groundwork, turn on AI assistants under **Settings → Features** if the top bar has no **Assistants** menu, then open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
 
 Each assistant gets its own port, matching Groundwork Windows and Groundwork Native, so several can be set up at once:
 
@@ -26,7 +26,7 @@ Use http://localhost:7520. The hosted sites also work in Chrome if you allow the
 
 ## Install
 
-Requires Node.js 18 or later. Build the app once, then install the connector:
+Requires Node.js 18 or later (the rest of the monorepo uses 22). From the top of the monorepo, build the web app once (it goes to `apps/web/dist`, which the connector serves), then install the connector:
 
 ```bash
 npm install
@@ -35,7 +35,7 @@ cd mcp
 npm install
 ```
 
-Rebuild with `npm run build` after changing the app.
+Rebuild with `npm run build` at the top after changing the app. To serve a different build, set `GROUNDWORK_DIST` to its folder.
 
 ### Claude Desktop
 

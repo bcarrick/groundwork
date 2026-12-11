@@ -1,100 +1,31 @@
 # Groundwork Field
 
-This app lives in the groundwork monorepo as `apps/field`. It serves two things: the Groundwork Field app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects, and `server/`) and a copy of Studio with the `field` edition (`edition.tsx`: projects stay in the browser, with links to the Field app). Studio's code is the shared `packages/studio`, with the web app's browser platform layer (`apps/web/platform.ts`). Run `npm install` once at the top of the monorepo, then the commands below from this folder. Paths below that start with `src/` other than `src/field` are in `packages/studio`.
+This app lives in the groundwork monorepo as `apps/field`. It serves two things:
 
-Groundwork is a browser-based 3D landscape and outdoor living design app. You draw in 2D, design in 3D, present to clients, and produce construction plans from the same project file. Its feature set follows VizTerra (Structure Studios), but it is an original implementation. All materials, plants and 3D objects are generated in code, so there are no third-party assets.
+- **Groundwork Field**, the site-visit app for phones: `src/field`, `field.html`, the native `ios/` (SwiftUI) and `android/` (Android Views) projects, which sit in Capacitor's project layout, and the Node `server/`. It also runs in the browser as an installable web app.
+- **Field's copy of Studio**, with the `field` edition (`edition.tsx`): projects stay in the browser, Field visits start switched on, and nothing needs sign-in. Studio itself is the shared `packages/studio`, with the web app's platform layer (`apps/web/platform.ts`).
 
-## Run it
+Run `npm install` once at the top of the monorepo, then the commands below from this folder. Paths below that start with `src/`, other than `src/field`, are in `packages/studio`. Studio's features, Property Capture, the assistants and the release overview are described in the [main README](../../README.md).
+
+## Run Field's Studio
 
 ```bash
-npm install
 npm run dev
 ```
 
-Open http://localhost:5178. Use a desktop browser with WebGL2; Chrome is recommended for MP4 export.
-
-To create a production build in `dist/`:
-
-```bash
-npm run build
-```
-
-## Workflow stages
-
-| Stage | What you can do |
-|---|---|
-| Property | Enter client info, lot size, units and USDA zone. Load a lot from an address (GIS: aerial imagery, terrain, building footprints), or run Property Capture (below). Import survey elevations from CSV/TSV. Draw a property line or enter bearings and distances. Import a plot plan image or DXF and scale it from two points. Add labels and guides. |
-| House | Draw house footprints. Set wall height (one story, two story, or roof-only patio cover), hip, gable, shed or flat roofs with pitch, overhang and per-side gables, and add doors, windows, sliders and garage doors. |
-| Walls & Fences | Draw walls, retaining walls with backfill, fences in 13 styles, railings and hedges. Add pillars and caps, gates, and presets. Walls step or slope with the terrain. |
-| Terrain | Set a single slope, add elevation points and terrain (contour) lines, sculpt in 3D (raise, lower, smooth, flatten), and paint ground cover. View contours, a slope map, and cut/fill volumes. |
-| Water | Freeform pools, spas, ponds and streams with depth, water level, tint, liner, coping, entry stairs, spillover weir, spa jets and underwater lights. The terrain is carved for the basin. |
-| Hardscape & Decks | Draw patios, walkways, driveways, steps, lawn, bed and gravel areas, coping and borders, concrete score lines, carved holes, and wood decks with real boards, framing, skirt, railings and stairs. Includes steps with a code check and outdoor kitchen islands. |
-| Planters | Raised or sunken planters with curbs and fill volume. |
-| Shapes & Pergolas | Custom extruded shapes (bevel or bullnose edges, per-point heights, tilt upright, fire feature), pergolas and patio covers (solid, louvered, polycarbonate, shade cloth), and string lights. |
-| Plants | 403 species with USDA zone and "currently used" filters, container sizes, plan symbols, a growth preview by year, Smart Auto-Populate for planting beds, and spacing along a path. |
-| Irrigation | Pipes, valves and sprinkler heads (radius, bearing, sweep, GPM, zone) with coverage arcs in the plan, quantities and a DXF `IRRIGATION` layer. |
-| Objects | 220 objects: furniture, kitchen appliances, fire features, lights, shade structures, decor, play equipment, vehicles, people and more. You can change object colors and add 3D images. |
-| Materials | 270 procedural materials, applied by clicking. Includes tint, rotation, scale, and texture import. |
-| Time & Lights | Day, dusk and night, true sun position by date and location, sky, surroundings, seasons, snow cover, imported 360° skies, and automatic night lighting and fire. |
-| Present | Saved camera locations (each with its own lighting), photos up to 8K with artistic effects and captions, 360° panoramas, layered Photo Design over client photos, a video storyboard rendered to MP4 with music, presentation mode with walk/fly and ambient sound, WebXR VR/AR, and GLB/USDZ/OBJ export. |
-| Smart Data | Automatic quantities per category, selected-object data, a plant schedule, an editable cost estimate with custom line items (labor, delivery, permits) and CSV export, a live budget gauge, site compliance checks, sun and drainage analysis, and a bloom calendar. |
-| Clients & Proposals | A client directory and drag-and-drop project pipeline (lead to done), branded proposal PDFs with Good / Better / Best options, plant tear sheets, a proposal email draft, and CSV export for Jobber, QuickBooks, HubSpot or Excel. |
-| Construction | Markup layers (electrical, plumbing, gas, irrigation), dimensions, callouts, symbols, revision clouds, cross sections, and A/B triangulation. Lay out pages with plan views at engineering scales, title block, north arrow, scale bar, legends, quantity tables and 3D views. Export PDF, PNG/JPG and DXF, or print. |
-
-Projects are saved in the browser (IndexedDB), with autosave revisions. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
-
-## Property Capture
-
-**Capture Property** (Home screen, or Site → Capture Property from Address) searches an address, lets you click the right building on the aerial, and collects:
-
-- Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map
-- the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
-- 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
-- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only in your browser)
-- contact sheets, `metadata.json` and a Blender/AI-ready `context.md`
-- a Groundwork design with the aerial, terrain, the house from its outline (with windows and a street-side door), neighbors, and a saved view for each Street View photo
-
-**Open in Groundwork** opens the design right away. **Download ZIP** saves everything as `<address>.groundwork.zip`, the same folder layout Groundwork Windows and Groundwork Native write. The USGS LiDAR point-cloud analysis needs Python on the computer, so it's only in the desktop apps.
-
-## Design with AI assistants
-
-The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
-
-## Differences from VizTerra
-
-- It runs in the browser instead of as a Windows desktop app.
-- GIS uses free public sources. County parcel lines are loaded where the county publishes them; elsewhere you trace them over the aerial image.
-- DWG files must be converted to DXF before import.
-- Lighting uses real-time rasterization rather than ray tracing.
-- AR uses WebXR or exported USDZ/GLB files instead of a native iPad app.
-
-## Code map
-
-- `src/model`: project data model, object factories, site and elevation resolver
-- `src/terrain`: heightfield (slope, RBF constraints, sculpt, grading), contours
-- `src/geom`: arc-capable paths, Clipper offsets and booleans, triangulation
-- `src/three`: 3D viewport, scene sync, builders per object type, environment, effects
-- `src/plan`: 2D plan renderer and interactive canvas
-- `src/app`: store (undo/redo), tools, snapping, commands, persistence, templates
-- `src/materials`, `src/plants`, `src/items`: procedural libraries
-- `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
-- `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
-- `src/agent`: assistant tools, the connector bridge and the Assistants menu
-- `src/app/desktop.ts`: platform layer (browser implementations of what Groundwork Windows does natively), so shared code stays identical across the two repos
-- `src/ui`: React UI
+Open http://localhost:5178 (the same port as the web app, so run one at a time). It opens without sign-in, which makes it the quickest way to try a Studio change. `npm run build` writes `dist/`, and `npm run build:single` a single self-contained `index.html`.
 
 ## Groundwork Field
 
-Field Visits is the mobile companion to this copy of Groundwork Studio, based on web rebuild commit `3d43712f035c0dbf986df5708e191c3cf6fb2048`. It includes a standalone browser-installable web app and fully native iOS (SwiftUI) and Android (Android Views) apps with zero WebViews or Capacitor dependencies. Both native apps use platform location, compass/tilt motion, camera, audio, offline English speech transcription, and system share sheets to export and sync the Groundwork visit ZIP.
+Groundwork Field is the mobile companion to Groundwork Studio. It includes a browser-installable web app and native iOS (SwiftUI) and Android (Android Views) apps, whose screens don't use a WebView. Both native apps use platform location, compass/tilt motion, camera, audio, offline English speech transcription, and system share sheets to export and sync the Groundwork visit ZIP.
 
 The visit ZIP and its cloud record are specified in [docs/field-visit-package.md](docs/field-visit-package.md). `npm run test:package` checks the sample packages from iOS and the web app against it; add `-- <visit.zip>` to check any other package, such as one exported from an Android phone.
 
 ### Run and test locally
 
-Use Node 22 or later.
+Use Node 22 or later. After `npm install` at the top of the monorepo, from this folder:
 
 ```sh
-npm ci
 npm run field:assets
 npm run typecheck
 npm run build
@@ -117,7 +48,7 @@ Run one Node server with `GW_FIELD_KEY` set to a random secret of at least 24 ch
 
 On the native app, enter the same HTTPS origin and team key under **Field settings**. In Studio, open **Field Visits → Sync inbox** and enter the key. Visits queue locally and retry when connectivity returns while Field is active or when the app next opens. A practice visit is excluded from automatic sync. Using **Export visit ZIP** also works without a team server.
 
-The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing georeferenced project or create a new design. A repeat import of the same visit refreshes its objects, camera views, field checklist, and project photos. The desktop Groundwork app can open the included `.gwnative` design. The ZIP also contains `metadata.json`, `context.md`, `zones.geojson`, and any field photos, audio memos, or elevation grid. The context’s Blender instructions reference the visit notes, checklist, zones and photos. The Studio proposal editor can include the imported checklist in the client PDF.
+The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing georeferenced project or create a new design. A repeat import of the same visit refreshes its objects, camera views, field checklist, and project photos. The desktop Groundwork app can open the included `.gwnative` design. The ZIP also contains `metadata.json`, `context.md`, `zones.geojson`, and any field photos, audio memos, or elevation grid. The context summarizes the visit notes, checklist, zones and photos for people and AI tools. The Studio proposal editor can include the imported checklist in the client PDF.
 
 ### Build the native test versions
 
@@ -126,11 +57,11 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 
 ## Releases
 
-Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs both platforms, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
+Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs each platform whose secrets are set, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
 
 - `Groundwork-Field-<version>.aab` for Google Play upload
 - `Groundwork-Field-<version>.apk`, signed and directly installable
-- `Groundwork-Field-<version>.ipa`, signed for the supplied provisioning profile
+- `Groundwork-Field-<version>.ipa`, signed for the supplied provisioning profile (only when the Apple secrets are set)
 
 Signing is optional. Without the Android secrets, the release has a debug-signed `Groundwork-Field-<version>-debug.apk` that installs on any Android device but can't go to Google Play. Without the Apple secrets, which need a paid Apple Developer Program membership, the release has an unsigned `Groundwork-Field-<version>-unsigned.ipa`. An iPhone won't install it as is: re-sign it with a free Apple ID (for example with a sideloading tool), or install from Xcode with a free Apple ID; either way the app runs for 7 days before it needs reinstalling.
 
@@ -183,6 +114,8 @@ Use the **same Firebase project as the signed-in Groundwork web app** for the na
 To sync a reviewed draft back, keep the CRM project selected, generate a draft, edit the text and choose **Save reviewed summary**. Saving requires a connection. Refresh the matching web project once its **Reviewed field summaries** section has been deployed. Firestore stores each reviewed summary under `users/{uid}/projects/{projectId}/fieldSummaries/{summaryId}`. The document ID is a UUID and the fields are `schemaVersion: 1`, `text: string`, `visitId: string`, and `reviewedAt: Timestamp` (server assigned). The mobile app reuses the same ID when retrying and checks that the project still exists.
 
 ### From first phone test to store release
+
+Groundwork isn't in the paid Apple Developer Program today, so iPhones use the unsigned IPA or a free-Apple-ID install from Xcode (7 days at a time). These steps are for when the app goes to the stores.
 
 1. **Test the candidate on iPhone and Android.** Use a public or test property. Allow and deny individual permissions, download a pack, enable airplane mode, close and reopen Field, then draw a measured edge, capture a photo, and record and transcribe a memo. Compare the compass direction, tilt, and GPS accuracy against observations on each handset. Restore connectivity and confirm the visit imports to Studio. Reimport it to check that the zone and photo count stays stable. Record the device, OS, build, expected result and actual result for each failure.
 2. **Choose the publisher and create the store accounts.** Apple charges **US$99 per year** for the Developer Program. Google Play charges **US$25 once** to register. That is **US$124 in the first year** if you use both. Hosting for the private sync service is separate. Pick individual or organization enrollment based on who should own and appear as the publisher. Apple organization enrollment requires a legal entity and, in most cases, a D‑U‑N‑S number. [Apple enrollment](https://developer.apple.com/help/account/membership/program-enrollment/) · [Google Play registration](https://support.google.com/googleplay/android-developer/answer/6112435)

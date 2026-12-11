@@ -1,34 +1,107 @@
 # Groundwork
 
-Groundwork is a browser-based 3D landscape and outdoor living design app. You draw in 2D, design in 3D, present to clients, and produce construction plans from the same project file. Its feature set follows VizTerra (Structure Studios), but it is an original implementation. All materials, plants and 3D objects are generated in code, so there are no third-party assets.
+Groundwork is a platform for selling landscape services. A contractor types in a client's address, and Groundwork captures the home and its existing landscaping as a 3D design from free public data (aerials, building outlines, parcels, terrain and lidar). From there the contractor designs the new landscape in 2D and 3D, prices it, presents Good / Better / Best options, sends the homeowner a link to compare them, and produces construction plans, all from the same project file. Its design tools follow VizTerra (Structure Studios), but it is an original implementation: all materials, plants and 3D objects are generated in code, so there are no third-party assets.
 
-## Run it
+## One repo, four apps
 
-```bash
-npm install
-npm run dev
-```
+This repository is an npm workspaces monorepo. The design app, called Studio, is written once in `packages/studio` and each platform is a thin shell around it. The Mac app is a separate native rewrite that reads the same catalogs and project files.
 
-Open http://localhost:5178. Use a desktop browser with WebGL2; Chrome is recommended for MP4 export.
+| App | Folder | Built with | Runs on | Builds |
+|---|---|---|---|---|
+| Groundwork (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, AI Logic) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
+| Groundwork Windows | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
+| Groundwork Field | `apps/field` | Native SwiftUI (iOS) and Android Views apps in Capacitor projects, a browser version, and Field's copy of Studio | iPhone, Android, and the browser as an installable web app | `field-v*` tags |
+| Groundwork Native | `apps/mac` | Swift, SwiftUI and RealityKit (its own Swift package) | macOS 15 or later | `mac-v*` tags, plus a `mac-build-*` release for every `main` push that changes `apps/mac` |
 
-To create a production build in `apps/web/dist/`:
-
-```bash
-npm run build
-```
+Every app opens and saves the same project files (`.gwnative`, and the older `.groundwork.json`), and Property Capture writes the same `<address>.groundwork` folder on every desktop app, so a design can move between them.
 
 ## Repository layout
 
-This repo is an npm workspaces monorepo. The Studio app is written once and each platform is a thin shell around it.
+- `packages/studio`: the shared Studio app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR). Each app maps both names in its `vite.config.ts` and `tsconfig.json`.
+- `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `main.ts` (which also routes homeowner links), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
+- `apps/windows`: `edition.tsx`, `platform.ts` (Tauri), `src-tauri/` and the Windows-only scripts. See [apps/windows/README.md](apps/windows/README.md).
+- `apps/field`: the Groundwork Field site-visit app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects and its Node `server/`) and Field's copy of Studio (the `field` edition, with the web platform layer). See [apps/field/README.md](apps/field/README.md).
+- `apps/mac`: Groundwork Native. It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. See [apps/mac/README.md](apps/mac/README.md).
+- `mcp/`: the Groundwork MCP server, which lets Claude, ChatGPT or Gemini design in the live app. See [mcp/README.md](mcp/README.md).
+- `scripts/`: exports from the shared code into `apps/mac` (`npm run catalogs:native`, `npm run interop:native`).
+- `.github/workflows/`: `checks.yml`, `checks-mac.yml`, `release-windows.yml`, `release-field.yml` and `release-mac.yml`.
 
-- `packages/studio`: the shared app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR).
-- `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `vite.config.ts` (which sets the two aliases), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
-- `apps/windows`: Groundwork Windows. `edition.tsx`, `platform.ts` (Tauri), `src-tauri/` and its installer workflow (`.github/workflows/release-windows.yml`, tags `windows-v*`). See [apps/windows/README.md](apps/windows/README.md).
-- `apps/field`: Groundwork Field (site visits on iOS and Android, `src/field`) and Field's copy of Studio (`edition.tsx`, the `field` edition, with the web platform layer). Its release workflow is `.github/workflows/release-field.yml` (tags `field-v*`). See [apps/field/README.md](apps/field/README.md).
-- `apps/mac`: Groundwork Native, the Swift/SwiftUI/RealityKit Mac app (its own Swift package). It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. Workflows: `checks-mac.yml` (tests on PRs that change it) and `release-mac.yml` (signed, notarized DMG on main pushes and `mac-v*` tags). See [apps/mac/README.md](apps/mac/README.md).
-- `mcp/`: the design connector. `scripts/`: exports to Groundwork Native (`apps/mac`).
+In the rest of this README, paths that start with `src/` are in `packages/studio`.
 
-Each shell type-checks the shared code against its own edition and platform layer: `npm run typecheck` at the root checks them all.
+## Build and run
+
+Install once, at the top of the repo (Node.js 22):
+
+```bash
+npm install
+```
+
+**Web.** `npm run dev` serves it at http://localhost:5178 (Chrome is recommended for MP4 export). It opens only after Google sign-in (below). `npm run build` writes `apps/web/dist/`, and `npm run build:single` writes a single self-contained `index.html` for client presentation exports. To publish, from `apps/web`: `firebase deploy --only hosting` (the `groundwork` target is `groundwork-apc.web.app`; `firebase use prime` switches to `groundwork-3d.web.app`). No workflow deploys Hosting, and rules changes go live with `firebase deploy --only firestore:rules,storage`.
+
+**Studio without sign-in.** `npx -w @groundwork/field vite` runs Field's copy of Studio at http://localhost:5178. Projects stay in the browser, which makes it the quickest way to try a change.
+
+**Windows.** On Windows with Rust and the Visual Studio C++ build tools: `cd apps/windows`, then `npm run tauri dev`, or `npm run tauri build` for the installers. Details in [apps/windows/README.md](apps/windows/README.md).
+
+**Field.** `cd apps/field`, then `npm run field:assets` once, `npm run build` and `npm start` for the Field app at http://127.0.0.1:5180/field/. The iOS and Android projects open in Xcode and Android Studio. Details in [apps/field/README.md](apps/field/README.md).
+
+**Mac.** On a Mac with Xcode 26 (the app uses the macOS 26 SDK): `cd apps/mac`, `scripts/build-app.sh`, then `open "build/Groundwork Native.app"`. Run its tests with `xcrun --sdk macosx swift test`. Details in [apps/mac/README.md](apps/mac/README.md).
+
+**MCP connector.** `npm run build` once, then `cd mcp && npm install`. Assistant setup is in [mcp/README.md](mcp/README.md), and in the app under **Assistants → Set Up Assistants…**.
+
+## Checks and tests
+
+- `npm run typecheck`: type-checks the shared code against every app's own edition and platform layer.
+- `npm test`: Studio's unit tests (`packages/studio/tests/unit`).
+- `npm run test:rules`: Firestore and Storage rules in the Firebase emulators (needs Java).
+- The **Checks** workflow runs these on pull requests and `main`, builds the web app and the Windows frontend, and fails when the Mac catalogs, interop bundle, `lidar_analyze.py` or the connector tool lists drift from the shared code. Regenerate them with `npm run catalogs:native`, `npm run interop:native`, `npm run lidar:sync -w @groundwork/windows` and `npm run mcp:schemas -w @groundwork/windows`; the Mac connector's tool list is updated by hand, and `node apps/mac/scripts/check-tool-schemas.mjs` shows what differs.
+- **Checks · Mac** runs the Swift tests on a `macos-26` runner for pull requests that change `apps/mac`.
+
+## Releases and builds
+
+| App | How to release | What you get |
+|---|---|---|
+| Windows | Push a `windows-v*` tag. Every `main` push that changes `apps/windows` or `packages/studio` also builds. | NSIS `.exe` and `.msi` installers: on the GitHub Release for a tag, or under the run's artifacts. They are unsigned, so SmartScreen asks once (**More info → Run anyway**). |
+| Field | Push a `field-vMAJOR.MINOR.PATCH` tag matching Android's `versionName` and iOS's `MARKETING_VERSION`. Running the workflow by hand builds from a branch without a release. | A signed Android `.apk` and `.aab` (the Android signing secrets are set), and an unsigned iOS `.ipa`. |
+| Mac | Push a `mac-v*` tag matching `CFBundleShortVersionString`. Every `main` push that changes `apps/mac` publishes a `mac-build-<run>-<commit>` release, and `claude/` branches publish a `mac-test-*` prerelease. | `Groundwork-Native-<version>.dmg`, signed ad hoc and not notarized. |
+
+Groundwork isn't in the paid Apple Developer Program, so Apple builds are unsigned on purpose:
+
+- **Mac:** the first time, right-click the app and choose **Open**, or use **Open Anyway** in System Settings → Privacy & Security.
+- **iPhone:** install Field from Xcode with a free Apple ID, or re-sign the unsigned IPA with a free Apple ID. Either way it runs for 7 days before it needs reinstalling.
+
+The workflows still sign and notarize if the Apple secrets are ever added; the secrets are listed in [apps/mac/README.md](apps/mac/README.md#github-release-setup) and [apps/field/README.md](apps/field/README.md#releases). Releases from before the monorepo are tagged `v*` in the archived groundwork-windows, groundwork-mobile-app and groundwork-native repos.
+
+## Property Capture
+
+Property Capture turns an address into a ready-to-edit Groundwork design of the property as it is today. It's on every app: **Capture Property** on Home or Site → Capture Property from Address in Studio (web, Windows, Field's Studio), and **File → Capture Property from Address…** in Groundwork Native. You search an address, click the right building on the aerial, and Groundwork collects:
+
+- Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map; Apple Flyover, Look Around and satellite views on the Mac
+- the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
+- 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
+- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only on your device)
+- on Windows and Mac, the USGS 3DEP lidar analysis (it needs Python on the computer): roof heights and pitch, and every tree and shrub patch with its height and crown
+- contact sheets, `metadata.json` and `context.md`
+- the Groundwork design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo
+
+**Open in Groundwork** opens the design right away. Studio's **Download ZIP** saves everything as `<address>.groundwork.zip`; Windows and Mac write the `<address>.groundwork` folder directly. The code is in `packages/studio/src/gis` (`propertyCapture.ts`, `captureDesign.ts`) and `apps/mac/Sources/GroundworkCore/PropertyCapture`.
+
+**Finishing the design with an assistant.** `context.md` ends with a prompt (Studio's **Copy Prompt** copies it) for Claude or ChatGPT connected to Groundwork through the Groundwork MCP server (**Assistants → Connect Claude**; turn on AI assistants in Settings → Features first). The assistant works on the open capture design with Groundwork's own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Groundwork file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
+
+## Homeowner proposal links
+
+**Share with homeowner** (under Estimates & proposals) publishes a client's design options as a link, `https://<site>/p/<id>`, that a homeowner opens with no account: a small 3D viewer to compare the options, pick a favorite and send comments. The contractor sees the feedback in the share dialog, and it is copied into each option's activity log. Links can be turned off and on again, and prices can be hidden.
+
+The page is part of the web app (`apps/web/main.ts` routes `/p/…` to `packages/studio/src/share/`). Data lives in Firestore `shares/{id}`, with `designs` and `feedback` subcollections; the rules are in `apps/web/firestore.rules` and tested by `tests/shares.rules.test.mjs`. Hosting and the rules are deployed by hand from `apps/web` (`firebase deploy --only hosting,firestore:rules`).
+
+## Feature toggles
+
+**Settings → Features** in Studio hides the buttons and panels of tools a business doesn't use; projects keep all their data. The choices are saved with the rest of the app settings (`config.features`). **Show everything** turns them all on and **Defaults** goes back to the lean set:
+
+| On by default | Off by default |
+|---|---|
+| Property capture, Presentation, Estimates & proposals | Construction plans, Site analysis, Advanced camera, AI assistants, Precision drawing aids, Field visits |
+
+The list is in `packages/studio/src/app/features.ts` and the store wiring in `featureState.ts`. Gate new optional UI with `useFeature('<id>')` (or `isFeatureOn` outside React). Field's Studio starts with Field visits on. Groundwork Native doesn't have toggles yet.
 
 ## Workflow stages
 
@@ -78,22 +151,9 @@ The first time you use each tool, shape or mode, a short tip explains it and lis
 
 On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-friendly viewer instead of the editor: orbit and pinch the 3D view or pan the plan, tap anything to see what it is, jump between saved views and times of day, and see the estimate. The design itself is view-only there; client details, notes, the pipeline stage and the project name can be edited, and they save and sync as usual. Home becomes a single column. Add `?layout=desktop` (or tap "open the full editor") to use the full editor on a tablet with a keyboard and mouse, and `?layout=auto` to go back.
 
-## Property Capture
-
-**Capture Property** (Home screen, or Site → Capture Property from Address) searches an address, lets you click the right building on the aerial, and collects:
-
-- Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map
-- the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
-- 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
-- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only in your browser)
-- contact sheets, `metadata.json` and a Blender/AI-ready `context.md`
-- a Groundwork design with the aerial, terrain, the house from its outline (with windows and a street-side door), neighbors, and a saved view for each Street View photo
-
-**Open in Groundwork** opens the design right away. **Download ZIP** saves everything as `<address>.groundwork.zip`, the same folder layout Groundwork Windows and Groundwork Native write. The USGS LiDAR point-cloud analysis needs Python on the computer, so it's only in the desktop apps.
-
 ## AI proposal options (Gemini, in the app)
 
-Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…**. Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
+Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…** (the Assistants menu appears once AI assistants is on in Settings → Features). Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
 
 Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. It runs through Firebase AI Logic with the Gemini Developer API (`src/ai/gemini.ts`). Setup:
 
@@ -103,11 +163,11 @@ Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/
 
 ## Design with AI assistants
 
-The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
+The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, turn on AI assistants under Settings → Features; then the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
 
 ## Differences from VizTerra
 
-- It runs in the browser instead of as a Windows desktop app.
+- It runs in the browser, as Windows and Mac desktop apps, and in Groundwork Field on phones, instead of as a Windows-only desktop app.
 - GIS uses free public sources. County parcel lines are loaded where the county publishes them; elsewhere you trace them over the aerial image.
 - DWG files must be converted to DXF before import.
 - Lighting uses real-time rasterization rather than ray tracing.
@@ -126,6 +186,7 @@ Paths are in `packages/studio`.
 - `src/materials`, `src/plants`, `src/items`: procedural libraries. Groundwork Native (Mac) loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (writes into `apps/mac`; `-- --check` only compares)
 - `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
 - `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
+- `src/share`: homeowner proposal links (the share dialog and the public `/p/…` page)
 - `src/agent`: assistant tools, the connector bridge and the Assistants menu
 - `apps/web/platform.ts`: the web platform layer (browser implementations of what Groundwork Windows does natively), imported as `@groundwork/platform`
 - `src/ui`: React UI

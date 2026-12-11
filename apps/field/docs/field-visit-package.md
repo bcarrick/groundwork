@@ -29,7 +29,7 @@ Everything is inside one folder named `<title>.groundwork/`, where `<title>` is 
 
 Every photo and memo file must be referenced by a photo or note in `fieldVisit`, and every reference must have its file.
 
-Limits: the ZIP is at most 120 MB (the phones refuse to upload more and this repo's Studio refuses to open more; the groundwork web app and Storage rules allow up to 200 MB), and the files inside add up to at most 240 MB.
+Limits: the ZIP is at most 120 MB (the phones refuse to upload more and Field's Studio refuses to open more; the web app and `apps/web/storage.rules` allow up to 200 MB), and the files inside add up to at most 240 MB.
 
 ## metadata.json
 
@@ -113,7 +113,7 @@ Field for iOS and Android upload the package to Firebase Storage, then write its
 | `bytes` | integer | The package size |
 | `packageId` | string | The Storage file name above |
 
-`visitId`, `projectId` (when set) and `packageId` match `^[A-Za-z0-9._-]{1,200}$`. The groundwork repo's `firestore.rules` and `storage.rules` enforce this record and path, and its `parseVisitDoc` skips any record that doesn't match.
+`visitId`, `projectId` (when set) and `packageId` match `^[A-Za-z0-9._-]{1,200}$`. The web app's `apps/web/firestore.rules` and `apps/web/storage.rules` enforce this record and path, and its `parseVisitDoc` skips any record that doesn't match.
 
 ## Changing the format
 

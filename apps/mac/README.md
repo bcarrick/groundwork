@@ -8,7 +8,7 @@ Groundwork Native supports the full design workflow and connects to ChatGPT, Cla
 
 ## Build and run
 
-Requires macOS 15 or later and Xcode.
+The app runs on macOS 15 or later. Building it needs Xcode 26, because it uses the macOS 26 SDK. From this folder (`apps/mac`):
 
 ```bash
 scripts/build-app.sh
@@ -52,28 +52,30 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 | `aerial/` | Top-down photo to scale, plus a copy with the building outline, scale bar and north arrow | Esri World Imagery, Apple satellite |
 | `maps/` | Street map around the property | Apple Maps |
 | `contact_sheet_*.jpg` | All orbit or street images on one page, for chats that take few attachments | |
-| `context.md` | Footprint size and outline, floors and roof tags, street side, slope, an index of every image with its camera position, and a prompt for building the model in Blender | OpenStreetMap, Terrarium elevation |
+| `context.md` | Footprint size and outline, floors and roof tags, street side, slope, an index of every image with its camera position, and the prompt for Claude or ChatGPT to finish the design in Groundwork | OpenStreetMap, Terrarium elevation |
 | `metadata.json` | The same, for scripts | |
 
 **Picking the house.** After you pick the address match, a satellite map shows the recorded building outlines around it, labeled with their house numbers, and highlights the one the capture will use (the building recorded at that address, or the nearest one to the address point). Click a different building to capture that one instead.
 
 **Address check.** In the US, the capture finds the building by its recorded address (USA Structures, FEMA/ORNL), loads the county tax parcel (lot lines plus assessor details such as year built, stories and living area; owner names are never read), and with a Google key reads the house number in narrow Street View shots of the front with Apple's Vision text recognition. The result (confirmed, may not be the right house, or not verified) appears in the window and at the top of `context.md`, with the neighbors' addresses for orientation.
 
-**Street View close-ups.** With a Google key, the capture also takes about 15 aimed close-ups from up to three panoramas in front of the house: the whole front, each half, the foundation beds, the front yard and both side yards (`street-level/closeups/`). Every Street View image records its panorama, heading, pitch, field of view and focal length, so a Blender camera can be matched to it. The capture reports how many billable Street View images it used.
+**Street View close-ups.** With a Google key, the capture also takes about 15 aimed close-ups from up to three panoramas in front of the house: the whole front, each half, the foundation beds, the front yard and both side yards (`street-level/closeups/`). Every Street View image records its panorama, heading, pitch, field of view and focal length, so a saved view in the design can be matched to it. The capture reports how many billable Street View images it used.
 
-**Lidar (US).** Turn on **USGS lidar** to measure the house and yard from the public 3DEP lidar survey: roof ridge and eave heights, the pitch and direction of each roof plane, every tree with its height and crown radius, a classified point cloud (`lidar/points.ply`) and a bare-earth mesh (`lidar/terrain_1m.obj`) in the same coordinates as `context.md`, ready to import into Blender. The points come from the USGS cloud copy on AWS (only the pieces around the house, in seconds). Where the newest survey isn't on the cloud copy yet, the capture uses the newest one that is and says so in `context.md`; it downloads whole tiles from the USGS tile server (often 100 MB or more each) only when no survey there is on the cloud copy. Lidar runs alongside the images, and the progress screen shows its status on its own line, plus the time elapsed and a rough time left. The first time, the app sets up a small Python environment with laspy, numpy and pyproj in `~/Library/Application Support/Groundwork Native/lidar-venv` (Python 3 from the Xcode Command Line Tools). Site facts also use the USGS 1 m bare-earth elevation for the slope when it's available.
+**Lidar (US).** Turn on **USGS lidar** to measure the house and yard from the public 3DEP lidar survey: roof ridge and eave heights, the pitch and direction of each roof plane, every tree with its height and crown radius, a classified point cloud (`lidar/points.ply`) and a bare-earth mesh (`lidar/terrain_1m.obj`) in the same coordinates as `context.md`. The points come from the USGS cloud copy on AWS (only the pieces around the house, in seconds). Where the newest survey isn't on the cloud copy yet, the capture uses the newest one that is and says so in `context.md`; it downloads whole tiles from the USGS tile server (often 100 MB or more each) only when no survey there is on the cloud copy. Lidar runs alongside the images, and the progress screen shows its status on its own line, plus the time elapsed and a rough time left. The first time, the app sets up a small Python environment with laspy, numpy and pyproj in `~/Library/Application Support/Groundwork Native/lidar-venv` (Python 3 from the Xcode Command Line Tools). Site facts also use the USGS 1 m bare-earth elevation for the slope when it's available.
 
 **Landscape inventory.** With lidar on, `context.md` lists the trees on the lot (front, back or side yard, position, height and crown spread), patches of low planting such as shrubs and hedges, and how much of the lot is under tree canopy, along with the close-up photos to identify species from.
 
 **Groundwork design.** When the capture finds the building, it also writes `<address>.gwnative` into the folder: the aerial photo and terrain, the house from its outline (with lidar heights and roof pitch when measured), the lot lines, neighboring buildings, trees and shrubs at their measured positions and sizes (species are placeholders), and a saved view matching each Street View photo. **Open in Groundwork** in the finished capture window opens it. The assistants' `render_3d` tool also takes a `fov` (horizontal degrees) to match a photo's field of view.
 
-Hand `context.md` and the key images it lists to Claude or ChatGPT. Coordinates are meters from the building center with x east, y north and z up, the same as Blender's axes. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
+**Finishing it with an assistant.** Open the `.gwnative` design, connect Claude (**Assistants > Connect Claude**) or ChatGPT, attach `context.md` and the images it lists, and paste the prompt at the top of `context.md`. The assistant edits the open design through Groundwork's MCP tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is a Groundwork design, not a Blender script: the landscape first (each tree and shrub's species with a confidence), then the yard, then the house. Coordinates are meters from the building center with x east, y north and z up, the design's own coordinates. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
 
 ## Releasing
 
-To give the app to people on other Macs, it needs a Developer ID signature and Apple's notarization, or Gatekeeper blocks it. `scripts/release.sh` does both and produces `build/Groundwork-Native-<version>.dmg`. GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) runs the same script after every push to `main` that changes `apps/mac`, and for `mac-v*` tags, then attaches the resulting DMG to a GitHub Release.
+GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `Groundwork-Native-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release), for `mac-v*` tags (a versioned release), and for `claude/` branches (a `mac-test-*` prerelease, so a pull request can be tried).
 
-### Local release setup
+Groundwork isn't in the paid Apple Developer Program, so these DMGs are signed ad hoc and not notarized. They run on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security. The Developer ID and notarization steps below only matter if that changes.
+
+### Local release setup (Developer ID)
 
 1. Join the Apple Developer Program, then create a **Developer ID Application** certificate (developer.apple.com > Certificates, or Xcode > Settings > Accounts > Manage Certificates). It goes into your login keychain.
 2. Create an app-specific password at account.apple.com (Sign-In and Security > App-Specific Passwords).
@@ -93,7 +95,7 @@ It finds the Developer ID certificate, builds with the hardened runtime, makes a
 
 ### GitHub Release setup
 
-Without these secrets (they need a paid Apple Developer Program membership), the workflow still publishes a DMG, ad hoc signed and not notarized. It runs on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security.
+Without these secrets (they need a paid Apple Developer Program membership), the workflow publishes the ad hoc signed DMG described above.
 
 For a Developer ID signed, notarized DMG, add these repository secrets under **Settings > Secrets and variables > Actions**:
 
@@ -120,7 +122,7 @@ For a user-facing versioned release:
    git push origin mac-v0.2
    ```
 
-The workflow stops if an explicit `mac-v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing, notarization, and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
+The workflow stops if an explicit `mac-v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing (and notarization, when the secrets are set) and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
 
 To download it, open this repository on GitHub, select **Releases** in the right-hand sidebar (or open the repository's **Releases** page), choose the tag, expand **Assets**, and download the `.dmg` file.
 
