@@ -43,6 +43,8 @@ export interface Edition {
   AiDesignDialog: ComponentType<{ onClose: () => void; initialMode?: 'proposals' | 'edit' }> | null;
   /** Who may use this Groundwork (admins only). */
   AccessDialog: ComponentType<{ onClose: () => void }> | null;
+  /** "Share with homeowner" on a client's page: a no-account proposal link (src/share/). Needs the cloud account. */
+  ShareButton: ComponentType<{ client: ClientRecord; options: ProjectMeta[]; onRefresh: () => void }> | null;
   /** Groundwork Field's Studio: the Field app and its visit inbox, served next to this copy. */
   fieldApp: { url: string; inboxUrl(projectId: string): string } | null;
 }

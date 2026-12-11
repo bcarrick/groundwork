@@ -1,2 +1,5 @@
 // The web app: Studio with the web edition (Google sign-in, Firestore sync) and the browser platform layer.
-import '@groundwork/studio/main';
+// /p/{id} is a homeowner proposal link instead: a small public viewer with no sign-in (packages/studio src/share/).
+const share = /^\/p\/([A-Za-z0-9]{20,64})\/?$/.exec(location.pathname);
+if (share) void import('@groundwork/studio/share/homeownerMain').then((m) => m.startHomeownerPage(share[1]));
+else void import('@groundwork/studio/main');
