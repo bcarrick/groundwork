@@ -10,6 +10,7 @@ rules_version = '2';
 // Each person's projects and clients live under users/{uid}, readable and writable only by that person.
 // Field summaries (users/{uid}/projects/{id}/fieldSummaries) are create-only and validated; see below.
 // Field visits (users/{uid}/fieldVisits) are validated on write; their packages are in Storage (storage.rules).
+// Homeowner proposal links (shares/{shareId}) are the one place people without an account can read and write; see below.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -114,6 +115,60 @@ service cloud.firestore {
             && request.resource.data.reviewedAt == request.time;
           allow update, delete: if false;
         }
+      }
+    }
+
+    // Homeowner proposal links (packages/studio src/share/). A member publishes trimmed copies of a client's
+    // design options at shares/{shareId}; shareId is a random 24-character id, so the link is the key.
+    // Anyone holding the link may get (never list) the share and its designs while it isn't revoked, and may add
+    // feedback; only the owner can list shares, read feedback, or change anything.
+    match /shares/{shareId} {
+      function shareAt() {
+        return get(/databases/$(database)/documents/shares/$(shareId));
+      }
+      function ownsShare() {
+        return isMember() && shareAt().data.ownerUid == request.auth.uid;
+      }
+      function validShare(d) {
+        return d.keys().hasAll(['schemaVersion', 'ownerUid', 'clientId', 'revoked', 'options', 'optionIds', 'createdAt', 'updatedAt'])
+          && d.schemaVersion == 1
+          && d.ownerUid == request.auth.uid
+          && d.clientId is string && d.clientId.size() <= 200
+          && d.revoked is bool
+          && d.options is list && d.options.size() <= 12
+          && d.optionIds is list && d.optionIds.size() <= 12;
+      }
+      allow get: if resource.data.revoked != true || (isMember() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isMember() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isMember() && shareId.matches('^[A-Za-z0-9]{20,64}$') && validShare(request.resource.data);
+      allow update: if isMember() && resource.data.ownerUid == request.auth.uid && validShare(request.resource.data);
+      allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
+
+      // A design's JSON in chunks, named {projectId}_{version}_{index}.
+      match /designs/{chunkId} {
+        allow get: if shareAt().data.revoked != true || ownsShare();
+        allow list, delete: if ownsShare();
+        allow create, update: if ownsShare() && request.resource.data.keys().hasOnly(['d']) && request.resource.data.d is string;
+      }
+
+      // Homeowner feedback: a comment, or the option they like best. No account, so it's validated closely,
+      // create-only, and only on a live share and for one of its options.
+      match /feedback/{feedbackId} {
+        allow create: if exists(/databases/$(database)/documents/shares/$(shareId))
+          && shareAt().data.revoked != true
+          && request.resource.data.keys().hasOnly(['schemaVersion', 'kind', 'optionId', 'name', 'text', 'createdAt'])
+          && request.resource.data.keys().hasAll(['schemaVersion', 'kind', 'optionId', 'name', 'text', 'createdAt'])
+          && request.resource.data.schemaVersion == 1
+          && request.resource.data.kind in ['comment', 'favorite']
+          && request.resource.data.optionId is string
+          && (request.resource.data.optionId == '' || request.resource.data.optionId in shareAt().data.optionIds)
+          && (request.resource.data.kind == 'comment' || request.resource.data.optionId != '')
+          && request.resource.data.name is string && request.resource.data.name.size() <= 80
+          && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+          && (request.resource.data.kind == 'favorite' || request.resource.data.text.size() > 0)
+          && request.resource.data.createdAt == request.time;
+        allow read, delete: if ownsShare();
+        allow update: if false;
       }
     }
 

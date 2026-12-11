@@ -6,7 +6,7 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
@@ -59,7 +59,10 @@ if (AI_APP_CHECK_SITE_KEY) {
 export const APP_CHECK_SITE_KEY = '6LfZXEAuAAAAAMtaj-zRjWvtip38ePwkT3u0A-Ev';
 const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 if (isLocal) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-if (APP_CHECK_SITE_KEY || isLocal) {
+// Local testing only: `VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 npm run dev` talks to the Firestore emulator instead
+// (no App Check there).
+const emulator = import.meta.env.DEV ? (import.meta.env.VITE_FIRESTORE_EMULATOR as string | undefined) : undefined;
+if ((APP_CHECK_SITE_KEY || isLocal) && !emulator) {
   initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY || 'debug'), isTokenAutoRefreshEnabled: true });
 }
 export const auth = getAuth(app);
@@ -69,5 +72,9 @@ export const db = initializeFirestore(app, {
   ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+if (emulator) {
+  const [host, port] = emulator.split(':');
+  connectFirestoreEmulator(db, host, Number(port));
+}
 // Files too big for Firestore (Groundwork Field visit packages). Rules: storage.rules.
 export const storage = getStorage(app);

@@ -1,0 +1,278 @@
+// "Share with homeowner": publish a client's design options as a no-account link (/p/{id}), and see what the
+// homeowner sent back (their favorite and comments). Feedback is also copied into each option's CRM activity log.
+import { useEffect, useMemo, useState } from 'react';
+import { X, Link2, Copy, ExternalLink, Mail, Heart, MessageSquare, Loader2, RefreshCw, EyeOff, Eye } from 'lucide-react';
+import { store } from '../app/store';
+import { addProjectActivityOnce, loadProject, type ProjectMeta } from '../app/persistence';
+import { computeEstimate } from '../data/smartData';
+import { SiteModel } from '../model/site';
+import { optionTierLabel, type ClientRecord } from '../crm/types';
+import { currentUser } from '../cloud/auth';
+import { edition } from '@groundwork/edition';
+import { Toggle, cx } from '../ui/kit';
+import { findShareForClient, listFeedback, publishShare, setShareRevoked, shareUrl, type PublishOption } from './shareCloud';
+import { currentFavorite, feedbackActivityText, type FeedbackEntry, type ShareDoc } from './shareModel';
+
+const MAX_OPTIONS = 12;
+
+export function ShareDialog({ client, options, onClose, onRefresh }: { client: ClientRecord; options: ProjectMeta[]; onClose: () => void; onRefresh: () => void }) {
+  const uid = currentUser()?.uid ?? null;
+  const [share, setShare] = useState<(ShareDoc & { id: string }) | null>(null);
+  const [feedback, setFeedback] = useState<FeedbackEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [picked, setPicked] = useState<Record<string, boolean>>(() => Object.fromEntries(options.slice(0, MAX_OPTIONS).map((o) => [o.id, true])));
+  const [labels, setLabels] = useState<Record<string, string>>(() =>
+    Object.fromEntries(options.map((o) => [o.id, optionTierLabel(o.optionTier, o.optionLabel) || o.name])),
+  );
+  const firstName = client.name.trim().split(/\s+/)[0] || 'there';
+  const [message, setMessage] = useState(
+    `Hi ${firstName}, here are the designs for your yard. Spin each one around, pick your favorite, and send me any questions or changes.`,
+  );
+  const [showPrices, setShowPrices] = useState(true);
+
+  const refresh = async () => {
+    if (!uid) return;
+    setLoading(true);
+    setError('');
+    try {
+      const s = await findShareForClient(uid, client.id);
+      setShare(s);
+      if (s) {
+        setMessage(s.message);
+        setShowPrices(s.showPrices);
+        const shared = new Set(s.optionIds);
+        setPicked(Object.fromEntries(options.map((o) => [o.id, shared.has(o.id)])));
+        setLabels((prev) => ({ ...prev, ...Object.fromEntries(s.options.map((o) => [o.id, o.label])) }));
+        const fb = await listFeedback(s.id);
+        setFeedback(fb);
+        await logFeedback(s, fb);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, client.id]);
+
+  /** Copy new feedback into each option's activity log (once per entry), so it shows with the project. */
+  const logFeedback = async (s: ShareDoc, fb: FeedbackEntry[]) => {
+    const labelOf = (id: string) => s.options.find((o) => o.id === id)?.label ?? 'an option';
+    const touched = new Set<string>();
+    for (const f of fb) {
+      const target = f.optionId || s.optionIds[0];
+      if (!target) continue;
+      await addProjectActivityOnce(target, { id: `act_share_${f.id}`, date: f.createdAt, kind: 'note', text: feedbackActivityText(f, labelOf) });
+      touched.add(target);
+    }
+    touched.forEach((id) => edition.cloud?.scheduleProjectUpload(id));
+    if (touched.size) onRefresh();
+  };
+
+  const chosen = options.filter((o) => picked[o.id]);
+
+  const publish = async () => {
+    if (!uid || busy || !chosen.length) return;
+    setError('');
+    try {
+      setBusy('Preparing designs…');
+      const opts: PublishOption[] = [];
+      for (const m of chosen.slice(0, MAX_OPTIONS)) {
+        const p = await loadProject(m.id);
+        if (!p) throw new Error(`Couldn’t open “${m.name}”.`);
+        const lines = computeEstimate(p, new SiteModel(p));
+        opts.push({
+          project: p,
+          label: (labels[m.id] || m.name).trim(),
+          tier: m.optionTier ?? '',
+          total: lines.reduce((s, l) => s + l.total, 0),
+          lines,
+        });
+      }
+      const cfg = store.get().config;
+      const first = opts[0].project;
+      const id = await publishShare(
+        {
+          ownerUid: uid,
+          clientId: client.id,
+          title: `Landscape design for ${client.name}`,
+          clientName: client.name,
+          company: cfg.company || first.info.company || '',
+          designer: cfg.designer || first.info.designer || '',
+          logo: cfg.logo || '',
+          message: message.trim(),
+          showPrices,
+          options: opts,
+        },
+        share?.id ?? null,
+        setBusy,
+      );
+      store.toast(share ? 'Proposal link updated' : 'Proposal link created', 'success');
+      if (!share) void navigator.clipboard?.writeText(shareUrl(id)).catch(() => undefined);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const toggleRevoked = async () => {
+    if (!share) return;
+    setBusy(share.revoked ? 'Turning the link back on…' : 'Turning the link off…');
+    try {
+      await setShareRevoked(share.id, !share.revoked);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const url = share ? shareUrl(share.id) : '';
+  const fav = useMemo(() => currentFavorite(feedback), [feedback]);
+  const labelOf = (id: string) => share?.options.find((o) => o.id === id)?.label ?? labels[id] ?? 'Removed option';
+  const comments = feedback.filter((f) => f.kind === 'comment');
+  const mailto = share
+    ? `mailto:${encodeURIComponent(client.email)}?subject=${encodeURIComponent('Your landscape design')}&body=${encodeURIComponent(`${message.trim()}\n\n${url}`)}`
+    : '';
+
+  return (
+    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="modal wide">
+        <div className="modal-head">
+          <Link2 size={15} color="var(--accent-bright)" />
+          <span className="grow">Share with {client.name}</span>
+          <button className="icon-btn" disabled={!!busy} onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body" style={{ gap: 12 }}>
+          {!uid ? (
+            <div className="share-muted">Sign in to share designs with homeowners.</div>
+          ) : loading && !share ? (
+            <div className="share-muted">
+              <Loader2 size={13} className="spin" /> Checking for an existing link…
+            </div>
+          ) : (
+            <>
+              {share && (
+                <div className="share-link-box">
+                  <div className="share-link-row">
+                    <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className={cx(share.revoked && 'revoked')} />
+                    <button className="btn btn-sm" onClick={() => void navigator.clipboard?.writeText(url).then(() => store.toast('Link copied', 'success'))}>
+                      <Copy size={12} /> Copy
+                    </button>
+                    <a className="btn btn-sm" href={url} target="_blank" rel="noreferrer">
+                      <ExternalLink size={12} /> Open
+                    </a>
+                    {client.email && (
+                      <a className="btn btn-sm" href={mailto}>
+                        <Mail size={12} /> Email
+                      </a>
+                    )}
+                  </div>
+                  <div className="share-muted" style={{ fontSize: 11.5 }}>
+                    {share.revoked
+                      ? 'This link is turned off. The homeowner sees “no longer available”.'
+                      : `Anyone with this link can view ${share.options.length} option${share.options.length === 1 ? '' : 's'} and send feedback. No account needed. Last updated ${new Date(share.updatedAt).toLocaleString()}.`}
+                  </div>
+                </div>
+              )}
+
+              {share && (
+                <div className="share-feedback">
+                  <div className="home-section-label">
+                    <Heart size={12} /> Homeowner feedback
+                    <button className="icon-btn" style={{ marginLeft: 'auto' }} title="Check for new feedback" disabled={loading} onClick={() => void refresh()}>
+                      <RefreshCw size={13} className={cx(loading && 'spin')} />
+                    </button>
+                  </div>
+                  {fav ? (
+                    <div className="share-fav">
+                      <Heart size={13} fill="currentColor" /> {fav.name || 'The homeowner'} picked <b>{labelOf(fav.optionId)}</b>{' '}
+                      <span className="share-muted">{new Date(fav.createdAt).toLocaleDateString()}</span>
+                    </div>
+                  ) : (
+                    <div className="share-muted">No favorite picked yet.</div>
+                  )}
+                  {comments.length === 0 ? (
+                    <div className="share-muted">No comments yet.</div>
+                  ) : (
+                    <div className="share-comments">
+                      {comments.map((c) => (
+                        <div key={c.id} className="share-comment">
+                          <div className="share-comment-meta">
+                            <MessageSquare size={11} /> {c.name || 'Homeowner'} · {c.optionId ? labelOf(c.optionId) : 'Whole proposal'} ·{' '}
+                            {new Date(c.createdAt).toLocaleString()}
+                          </div>
+                          {c.text}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="share-muted" style={{ fontSize: 11.5 }}>
+                    Feedback is also added to each option’s activity log.
+                  </div>
+                </div>
+              )}
+
+              <div className="home-section-label">{share ? 'Update what the link shows' : 'What the link shows'}</div>
+              {options.length === 0 ? (
+                <div className="share-muted">This client has no designs yet.</div>
+              ) : (
+                <div className="share-options">
+                  {options.map((o) => (
+                    <label key={o.id} className="share-option">
+                      <input
+                        type="checkbox"
+                        checked={!!picked[o.id]}
+                        onChange={(e) => setPicked((p) => ({ ...p, [o.id]: e.target.checked }))}
+                      />
+                      <input
+                        className="share-option-label"
+                        value={labels[o.id] ?? ''}
+                        onChange={(e) => setLabels((l) => ({ ...l, [o.id]: e.target.value }))}
+                        aria-label={`Name shown for ${o.name}`}
+                      />
+                      <span className="share-muted share-option-src">{o.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <label className="share-field">
+                Message to the homeowner
+                <textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+              </label>
+              <Toggle value={showPrices} onChange={setShowPrices} label="Show each option’s estimated price" />
+              <div className="share-muted" style={{ fontSize: 11.5 }}>
+                The link gets a copy of each design for the 3D view. Your notes, activity log, unit prices and construction pages stay
+                private. Edits you make later show up after you press Update.
+              </div>
+            </>
+          )}
+          {error && <div className="share-error">{error}</div>}
+        </div>
+        {uid && (
+          <div className="modal-foot">
+            {share && (
+              <button className="btn" disabled={!!busy} onClick={() => void toggleRevoked()}>
+                {share.revoked ? <Eye size={13} /> : <EyeOff size={13} />} {share.revoked ? 'Turn link back on' : 'Turn link off'}
+              </button>
+            )}
+            <span className="grow share-muted">{busy}</span>
+            <button className="btn btn-primary" disabled={!!busy || loading || !chosen.length} onClick={() => void publish()}>
+              {busy ? <Loader2 size={13} className="spin" /> : <Link2 size={13} />} {share ? 'Update link' : 'Create link'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

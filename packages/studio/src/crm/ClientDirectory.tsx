@@ -32,6 +32,7 @@ import { store } from '../app/store';
 import { newProject } from '../model/defaults';
 import { fmtMoney } from '../lib/units';
 import { cx } from '../ui/kit';
+import { edition } from '@groundwork/edition';
 
 function clientProjects(c: ClientRecord, projects: ProjectMeta[]): ProjectMeta[] {
   const nl = c.name.trim().toLowerCase();
@@ -383,6 +384,11 @@ export function ClientDirectory({
             {/* Good / Better / Best Side-by-Side Option Comparison */}
             <div className="home-section-label" style={{ marginTop: 14 }}>
               <Layers size={12} /> Design Options &amp; Good / Better / Best Comparison ({linkedOptions.length})
+              {edition.ShareButton && linkedOptions.length > 0 && (
+                <span style={{ marginLeft: 'auto', textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>
+                  <edition.ShareButton client={activeClient} options={linkedOptions} onRefresh={onRefresh} />
+                </span>
+              )}
             </div>
 
             {linkedOptions.length === 0 ? (

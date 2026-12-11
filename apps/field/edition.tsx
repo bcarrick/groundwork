@@ -11,6 +11,7 @@ export const edition: Edition = {
   FieldSummariesList: null,
   AiDesignDialog: null,
   AccessDialog: null,
+  ShareButton: null,
   fieldApp: {
     url: '/field/',
     inboxUrl: (projectId) => `/field/inbox?project=${encodeURIComponent(projectId)}`,

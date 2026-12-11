@@ -12,6 +12,7 @@ import { AccessDialog } from '@groundwork/studio/ui/AccessDialog';
 import { FieldSummariesList } from '@groundwork/studio/ui/FieldSummaries';
 import { FieldVisitsInbox, newVisitCount } from '@groundwork/studio/ui/FieldVisits';
 import { AiDesignDialog } from '@groundwork/studio/ai/AiDesignDialog';
+import { ShareButton } from '@groundwork/studio/share/ShareButton';
 
 /** Sign in, then switch to the account's storage and merge with the cloud before showing the projects.
  *  A slow or offline connection doesn't block: after 12 s the app opens and sync carries on. */
@@ -69,5 +70,6 @@ export const edition: Edition = {
   FieldSummariesList,
   AiDesignDialog,
   AccessDialog,
+  ShareButton,
   fieldApp: null,
 };
