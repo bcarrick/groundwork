@@ -17,7 +17,7 @@ import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DDescription, orbit3DFileName, orbit3D
 import { metersPerPixel, toLocal } from './gis';
 import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
 import { projectFileText } from '../app/interop';
-import { closestOnSegment, polyArea, centroid } from '../geom/path';
+import { closestOnSegment, polyArea, centroid, ensureCCWPath } from '../geom/path';
 import type { Project, Vec2 } from '../model/types';
 import {
   fetchParcelAt,
@@ -646,465 +646,224 @@ export async function searchAddresses(query: string): Promise<AddressMatch[]> {
   }));
 }
 
-const isPaidImage = (im: CapturedImage) => /google/i.test(im.source);
+/** The plain-text copies of the two messages, next to context.md. */
+export const SURVEY_PROMPT_FILE = 'prompt-1-survey.txt';
+export const BUILD_PROMPT_FILE = 'prompt-2-build.txt';
+
+const FIELD_SOURCE = 'Groundwork Field';
 
 function captureSurveyYear(survey: string): number | undefined {
   const years = (survey.match(/(?:19|20)\d{2}/g) ?? []).map(Number).filter((y) => y >= 1995 && y <= 2100);
   return years.length ? Math.max(...years) : undefined;
 }
 
-function isCoarseTerrainSource(source?: string): boolean {
-  return !!source && /coarse|terrarium/i.test(source);
+function hasPlantIDs(report: PropertyReport): boolean {
+  return Boolean(report.lidar && (report.lidar.trees.length || report.lidar.shrubs?.length));
+}
+
+export interface CaptureWall {
+  index: number;
+  start: Vec2;
+  end: Vec2;
+  length: number;
+  facesDeg: number;
+  /** front, back or side, as seen from the street. */
+  side?: string;
+}
+
+/** The house's walls, numbered like the design's house edges (the footprint, counter-clockwise). */
+export function captureWalls(report: Pick<PropertyReport, 'footprint' | 'street'>): CaptureWall[] {
+  const fp = report.footprint;
+  if (!fp || fp.length < 3) return [];
+  const pts = ensureCCWPath(fp.map(([x, y]) => ({ x, y })));
+  const b = report.street ? (report.street.bearingDeg * Math.PI) / 180 : undefined;
+  const walls: CaptureWall[] = [];
+  pts.forEach((a, i) => {
+    const e = pts[(i + 1) % pts.length];
+    const length = Math.hypot(e.x - a.x, e.y - a.y);
+    if (length <= 0.05) return;
+    const n = { x: (e.y - a.y) / length, y: -(e.x - a.x) / length };
+    let side: string | undefined;
+    if (b !== undefined) {
+      const d = n.x * Math.sin(b) + n.y * Math.cos(b);
+      side = d > 0.45 ? 'front' : d < -0.45 ? 'back' : 'side';
+    }
+    walls.push({ index: i, start: { x: a.x, y: a.y }, end: { x: e.x, y: e.y }, length, facesDeg: bearingDeg({ x: 0, y: 0 }, n), side });
+  });
+  return walls;
 }
 
 /**
- * Adaptive Groundwork AI prompt built from what was actually captured, with a strict trust order
- * (field photos > Street View / paid imagery > public aerials, OSM, lidar, parcel) and exact file names.
+ * Message 1: Claude reads the photos and writes down the landscape, the yard and the house without
+ * touching the design, so the person can check it before anything is built.
  */
-export function buildCapturePrompt(report: PropertyReport): string {
-  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  const day = (iso?: string) => (iso ? iso.slice(0, 10) : '');
-  const imageLabel = (im: CapturedImage) => {
-    const d = day(im.date);
-    return d ? `${im.file} (${d})` : im.file;
-  };
-
-  const street = report.images.filter((im) => im.kind === 'street');
-  const orbit = report.images.filter((im) => im.kind === 'orbit');
-  const paidAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && isPaidImage(im));
-  const publicAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && !isPaidImage(im));
-  const sheets = report.images.filter((im) => im.kind === 'contact-sheet');
-
-  const hasStreet = street.length > 0;
-  const hasFootprint = (report.footprint?.length ?? 0) > 2;
-  const hasParcelLine = (report.parcelOutline?.length ?? 0) > 2;
-  const lidar = report.lidar;
-  const year = lidar ? captureSurveyYear(lidar.survey) : undefined;
-  const coarse = isCoarseTerrainSource(report.terrainSource);
-  const check = report.addressCheck;
-
-  const lines: string[] = [];
-  if (check?.verdict === 'mismatch') {
-    lines.push(
-      `WARNING: the address check found a mismatch: ${check.summary || 'the records and photos disagree on the house number'} Confirm this is the right property before designing; until then don't trust the parcel, outline or street views as this lot's.`,
-    );
+export function surveyCapturePrompt(report: PropertyReport): string {
+  const ids = hasPlantIDs(report);
+  const field = report.images.some((im) => im.source === FIELD_SOURCE);
+  const street = report.images.some((im) => im.kind === 'street' && im.source !== FIELD_SOURCE);
+  const orbit = report.images.some((im) => im.kind === 'orbit');
+  const year = report.lidar ? captureSurveyYear(report.lidar.survey) : undefined;
+  const p: string[] = [];
+  if (report.addressCheck?.verdict === 'mismatch') {
+    p.push(`First: the address check found a mismatch (${report.addressCheck.summary}). Tell me whether the photos show the right house before anything else.`);
+    p.push('');
   }
-
-  const when = day(report.createdAt);
-  lines.push(`Capture of ${report.resolvedAddress || report.address}${when ? `, ${when}` : ''}.`);
-  lines.push(
-    'Task: use Groundwork (via its MCP server tools) to build and render a 3D landscaping design for this property from the inputs below and the attached context.md and photos.',
+  p.push(
+    "Survey this property for a Groundwork design. Don't change the design yet: from the attached photos and the property context (context.md), write the survey below. Priority: the landscape first, then the yard, then the house. Mark anything you're guessing.",
   );
-  lines.push(
-    'Positions in context.md are meters from the house center (x east, y north), the design\'s own coordinates; give every length and position with a unit, like "4.2m", since the design may be in feet. Compare your work with each saved view named "Photo: …" using render_3d, and save_project when done.',
+  const trust = [
+    field ? 'Field photos taken on site outrank everything else.' : '',
+    street || orbit ? `Trust the Street View${orbit ? ' and Google 3D' : ''} photos for what is there.` : '',
+    `Use the aerial, lidar${year ? ` (flown ${year}; plants may have changed since)` : ''} and records for positions and sizes.`,
+  ].filter(Boolean);
+  p.push(trust.join(' '));
+  p.push('');
+  p.push(
+    '1. Plants. ' +
+      (ids
+        ? "A table of every tree (T1…) and shrub patch (S1…) in the Landscape section: ID, species (common and botanical name), confidence (high when a photo shows leaves or bark clearly, low when only the aerial does) and what you saw: leaves, needles, bark, form, flowers or fruit."
+        : "A table of every tree and shrub you can see: species (common and botanical name), confidence (high, medium, low), what you saw, x, y and rough height.") +
+      ' Then list plants lidar missed (perennials, groundcovers, small shrubs) with species and x, y.',
   );
-  lines.push(
-    lidar && lidar.trees.length
-      ? 'Priority: the existing landscape first, then the yard, then the house. 1) For each tree (T1…) and shrub patch (S1…) in the Landscape inventory, name the species from the photos with a confidence (high, medium, low), and swap the design\'s placeholder species (plants named "T1 (species to confirm)"…) for the closest catalog species, keeping their measured positions and sizes. 2) Trace beds, lawn, driveway, walks, patios and fences from the aerial. 3) Only then fix the house: place the windows, doors and garage doors you see in the street photos on the right walls, replacing the evenly spaced estimates.'
-      : 'Priority: the existing landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, fences), then the house (windows, doors and garage doors where the street photos show them).',
+  p.push(
+    `2. Yard. Each bed, lawn, driveway, walk, patio, fence and garden wall: kind, outline corners as x, y in meters (measure them on the aerial; it has a scale bar)${orbit ? ', using the Google 3D views (`3d-orbit/orbit_yard_*`) for the back and side yards' : ''}, material, edging, and what grows in each bed.`,
   );
-
-  const have: string[] = [];
-  if (hasStreet) have.push(plural(street.length, 'Street View photo'));
-  if (orbit.length) have.push(plural(orbit.length, 'Google 3D view'));
-  if (paidAerial.length) have.push(plural(paidAerial.length, 'Google satellite image'));
-  if (publicAerial.length) have.push(plural(publicAerial.length, 'public aerial/map image'));
-  if (hasFootprint) have.push('building outline');
-  if (hasParcelLine) have.push(`parcel outline${report.parcel?.source ? ` (${report.parcel.source})` : ''}`);
-  if (lidar) have.push(`lidar (${lidar.survey}${year ? `, ${year}` : ''}; ${plural(lidar.trees.length, 'tree')})`);
-  if (report.terrainSource) have.push(`terrain: ${report.terrainSource}`);
-  if (check?.verdict === 'confirmed') have.push('address confirmed');
-  lines.push(`Available: ${have.length ? have.join('; ') : 'nothing beyond the address'}.`);
-
-  const missing: string[] = ['field-visit photos'];
-  if (!hasStreet) missing.push('street views');
-  if (!publicAerial.length && !paidAerial.length) missing.push('aerial imagery');
-  if (!hasFootprint) missing.push('building outline');
-  if (!hasParcelLine) missing.push('parcel outline');
-  if (!lidar) missing.push('lidar');
-  if (!report.terrainSource) missing.push('terrain source');
-  lines.push(`Missing: ${missing.join(', ')}.`);
-
-  const flagged: string[] = [];
-  if (report.osmLookupError) flagged.push(`OpenStreetMap lookup failed (${report.osmLookupError})`);
-  if (coarse) flagged.push('terrain is the coarse fallback, not 1 m lidar bare earth');
-  if (check?.verdict === 'unverified') flagged.push(`address unverified${check.summary ? ` (${check.summary})` : ''}`);
-  if (flagged.length) lines.push(`Failed or flagged: ${flagged.join('; ')}.`);
-
-  lines.push('Trust order:');
-  lines.push('1) HIGHEST, field-visit photos taken on site: none in this capture (if the user attaches on-site photos, trust them over everything else).');
-  lines.push(
-    hasStreet || paidAerial.length || orbit.length
-      ? `2) HIGH, Street View${orbit.length ? ', Google 3D views' : ''} and other paid imagery (costly to reacquire): use for the facade, entries, the street-facing yard${orbit.length ? ', the back and side yards the street can\'t see' : ''} and anything field photos don't cover.`
-      : '2) HIGH, Street View and other paid imagery: none captured.',
+  p.push(
+    '3. House. For each wall the photos show (E numbers from the House section): every window, door and garage door with kind, offset from the wall\'s start corner, width, height and sill above the floor. Then the siding, trim and roof: materials and colors.',
   );
-  lines.push(
-    `3) LOW, cheap public backup (aerial tiles, OpenStreetMap, USGS 3DEP lidar and terrain, county parcel): use for geometry, positions, sizes, grades and lot lines. ${lidar ? (year ? `Lidar was flown in ${year}; plants may have grown or gone since.` : 'Lidar survey date unknown; plants may have changed since.') : ''} OpenStreetMap misses small things (beds, edging, shrubs, small trees, fences).`.replace(/\s+/g, ' '),
-  );
-
-  if (hasStreet) lines.push('No field photos: rely on the street views for landscaping detail and keep plant and bed changes conservative.');
-  else lines.push("No field photos or street views: rely on the aerial plus lidar and don't assume facade or planting details; keep plant and bed changes conservative.");
-  if (!lidar) lines.push('No lidar: treat building heights and tree sizes as estimates.');
-  if (!hasParcelLine) lines.push('No parcel outline: keep new work well inside the visible yard, clear of where the lot lines could be.');
-  if (coarse) lines.push('Coarse terrain: treat grades and slopes as approximate.');
-  if (report.osmLookupError) lines.push('OpenStreetMap failed: a missing outline or feature means unknown, not absent.');
-
-  if (hasStreet) lines.push(`Street View files: ${street.map(imageLabel).join('; ')}.`);
-  if (orbit.length) {
-    lines.push(
-      `Google 3D view files (photogrammetry mesh, landscape first; use them for where beds, lawn, hardscape and plant masses sit and how tall they are, not for species): ${orbit.map(imageLabel).join('; ')}.`,
-    );
-  }
-  const aerialFiles = [...paidAerial, ...publicAerial].map(imageLabel);
-  if (aerialFiles.length || sheets.length) {
-    lines.push(
-      `Aerial/map files: ${aerialFiles.join('; ') || 'none'}${sheets.length ? `. Contact sheets (overviews only): ${sheets.map((s) => s.file).join('; ')}` : ''}.`,
-    );
-  }
-  lines.push(
-    aerialFiles.length || hasStreet || orbit.length || sheets.length
-      ? 'Refer to images only by the file names above; do not invent others.'
-      : 'No image files were captured; do not refer to any image by name.',
-  );
-
-  return lines.join('\n');
+  p.push('4. Gaps. What no photo shows, and anything in context.md the photos contradict.');
+  return p.join('\n');
 }
 
+/** Message 2: build the surveyed property in the open Groundwork design through Groundwork's MCP tools. */
+export function buildCapturePrompt(report: PropertyReport): string {
+  const ids = hasPlantIDs(report);
+  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
+  const field = report.images.some((im) => im.source === FIELD_SOURCE);
+  const p: string[] = [];
+  p.push(
+    'Now build it with the Groundwork tools, from your survey and my corrections. Give every length and position with a unit, like "4.2m" (the design may be in feet); positions are x east, y north, in meters from the house center.',
+  );
+  p.push('');
+  p.push(
+    `0. Call \`get_design\`. It should be ${design}, which already has the terrain, the aerial photo, the lot lines, the house from its outline with estimated windows${ids ? ' and each measured tree and shrub as a placeholder named after its ID ("T1 (species to confirm)")' : ''}. If a different design is open, stop and ask me to open that file in Groundwork and connect Claude.`,
+  );
+  p.push(
+    '1. Plants. ' +
+      (ids
+        ? 'For each surveyed plant, `delete_objects` its placeholder, `place_plants` the species (its catalog id from `search_catalog`) at the same x, y with scale = measured height ÷ the species\' mature height, and `update_object` its name to "<ID> <common name> (<confidence>)". Then place the plants lidar missed.'
+        : (field ? 'Trees marked on the field visit are already placed as placeholders: `delete_objects` each and place its species at the same point. ' : '') +
+          '`place_plants` each surveyed plant at its x, y with a scale that matches its size.'),
+  );
+  p.push(
+    `2. Yard. ${field ? 'The field zones are already in the design; fix them to match the survey. ' : ''}\`add_object\` type hardscape for each surveyed area, kind bed, lawn, driveway, walkway, patio or gravel, with a matching material; fences and garden walls with type fence or wall.`,
+  );
+  p.push(
+    '3. House. Clear the estimated windows with `update_object` on the house and `properties: {"openings": []}`, then `add_opening` each surveyed window, door and garage door (house id, `edge` = the E number, offset, width, height, sill, kind: window, picture, door, french, slider or garage). Give walls no photo shows windows in the style of the others. Set the siding and roof materials with `update_object`.',
+  );
+  p.push(
+    `4. Check. \`render_3d\` each saved view named "${field ? 'Field photo · …' : 'Photo: …'}" and compare it with the photo of the same name, and \`render_plan\` against the aerial. Fix what differs: plants first, then beds, then the house.`,
+  );
+  p.push('5. `save_project`, then list what is still a guess.');
+  return p.join('\n');
+}
+
+const quote = (text: string) => text.split('\n').map((l) => (l ? `> ${l}` : '>'));
+
+/**
+ * context.md: only what helps the assistant build the model, landscape first. Everything else the
+ * capture found, including each photo's camera, stays in metadata.json.
+ */
 export function renderContextMarkdown(report: PropertyReport): string {
   const f = (v: number, digits = 1) => v.toFixed(digits);
   const md: string[] = [];
-  const date = report.createdAt.slice(0, 10);
   md.push(`# Property context: ${report.address}`);
   md.push('');
+  if (report.resolvedAddress !== report.address) {
+    md.push(`Matched as: ${report.resolvedAddress}.`);
+    md.push('');
+  }
   md.push(
-    `Collected by Groundwork on ${date} from public map sources, for building this property as it is today in Groundwork, through Groundwork's MCP tools. The images are in the folders next to this file; \`metadata.json\` holds the same information for scripts.`,
+    `Captured by Groundwork on ${report.createdAt.slice(0, 10)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
   );
   md.push('');
 
-  md.push('## Location');
-  md.push('');
-  md.push(`- Address: ${report.address}`);
-  if (report.resolvedAddress !== report.address) md.push(`- Matched as: ${report.resolvedAddress}`);
-  md.push(
-    `- Coordinates: ${f(report.lat, 6)}, ${f(report.lon, 6)}${report.footprint ? ' (center of the main building)' : ' (geocoded point; no building outline was found)'}`,
-  );
-  md.push(
-    `- 3D views to look around in (online; Google's terms don't allow exporting its 3D models, so use the lidar files for measurements): [Google Earth](https://earth.google.com/web/@${f(report.lat, 6)},${f(report.lon, 6)},${f((report.lidar?.groundZ ?? 100) + 10, 0)}a,150d,35y,0h,60t,0r) · [Google Maps 3D](https://www.google.com/maps/@${f(report.lat, 6)},${f(report.lon, 6)},120a,35y,0h,60t/data=!3m1!1e3) · [Apple Maps](https://maps.apple.com/?ll=${f(report.lat, 6)},${f(report.lon, 6)}&t=k&z=19)`,
-  );
-  md.push(
-    `- Maps: [Google Maps](https://www.google.com/maps/@${f(report.lat, 6)},${f(report.lon, 6)},40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=${f(report.lat, 6)}&mlon=${f(report.lon, 6)}#map=19/${f(report.lat, 6)}/${f(report.lon, 6)})`,
-  );
-  md.push('');
-
-  if (report.addressCheck) {
-    const c = report.addressCheck;
+  const check = report.addressCheck;
+  if (check && check.verdict !== 'confirmed') {
     md.push('## Address check');
     md.push('');
-    if (c.verdict === 'confirmed') {
-      md.push(`**Confirmed:** this is ${report.address}. ${c.summary}`);
-    } else if (c.verdict === 'mismatch') {
-      md.push(
-        `**Warning: this may not be ${report.address}.** ${c.summary} Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.`,
-      );
-    } else {
-      md.push(`**Not verified.** ${c.summary}`);
-    }
-    if (report.targetMethod) {
-      md.push('');
-      md.push(`Target building chosen by: ${report.targetMethod}.`);
-    }
-    if (c.sightings.length > 0) {
-      md.push('');
-      md.push('House numbers read in photos:');
-      md.push('');
-      for (const s of c.sightings.slice(0, 20)) {
-        const aim =
-          s.building === 'target' ? ' (aimed at this building)' : s.building ? ` (aimed at ${s.building})` : '';
-        md.push(`- \`${s.file}\`: ${s.numbers.join(', ')}${aim}`);
-      }
-    }
-    if (c.neighborAddresses.length > 0) {
-      md.push('');
-      md.push(`Neighboring buildings by record: ${c.neighborAddresses.join('; ')}.`);
-    }
+    md.push(
+      check.verdict === 'mismatch'
+        ? `**Warning: this may not be ${report.address}.** ${check.summary} Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.`
+        : `**Not verified.** ${check.summary}`,
+    );
     md.push('');
   }
 
-  md.push('## Coordinate system');
+  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
+  md.push('## How to use this file');
+  md.push('');
+  md.push(`Open ${design} in Groundwork and connect Claude (Assistants). Then, in one Claude chat:`);
   md.push('');
   md.push(
-    'All positions are in meters from the center of the main building\'s footprint at ground level: **x = east, y = north, z = up**. These are the Groundwork design\'s own coordinates, so a position here goes straight into a Groundwork tool call (add an `m` unit, as in "4.2m", since the design may be in feet). Headings are compass bearings (0° north, 90° east) of the direction the camera looks. "Look-down" is how far below the horizon the camera points (0° level, 90° straight down).',
+    `1. Attach this file and the images under "Images to attach", and paste the survey message (\`${SURVEY_PROMPT_FILE}\` holds it as plain text). Claude reads the photos and writes down what is there, without changing the design.`,
+  );
+  md.push(
+    `2. Check the survey and correct anything wrong in a reply. Then paste the build message (\`${BUILD_PROMPT_FILE}\`): Claude builds the design from the survey with the Groundwork tools.`,
   );
   md.push('');
-
-  md.push('## Main building');
+  md.push('### Message 1: survey');
   md.push('');
-  if (report.stats) {
-    const s = report.stats;
-    const isPureUsaStructures = Boolean(report.buildingRecord) && Object.keys(report.buildingTags).length === 0;
-    md.push(
-      isPureUsaStructures
-        ? 'From the USA Structures outline (traced from recent aerial imagery; usually within about a meter, but check it against the images):'
-        : 'From the mapped outline (traced from aerial imagery; usually within about a meter, but check it against the images):',
-    );
-    md.push('');
-    md.push(`- Footprint area: ${f(s.areaM2, 0)} m² (${f(s.areaM2 * 10.7639, 0)} sq ft)`);
-    md.push(
-      `- Overall size: ${f(s.lengthM)} m × ${f(s.widthM)} m (${f(s.lengthM * 3.28084, 0)} ft × ${f(s.widthM * 3.28084, 0)} ft), smallest enclosing rectangle`,
-    );
-    md.push(
-      `- Long side runs ${f(s.longAxisBearingDeg, 0)}° / ${f(s.longAxisBearingDeg + 180, 0)}° (${compass(s.longAxisBearingDeg)}–${compass(s.longAxisBearingDeg + 180)})`,
-    );
-    md.push(`- Perimeter: ${f(s.perimeterM)} m, ${s.vertexCount} corners`);
-  } else {
-    md.push(
-      report.osmLookupError && !report.buildingRecord
-        ? 'The OpenStreetMap lookup failed during this capture, so there is no building outline (it may exist in OpenStreetMap - try capturing again later). Estimate the size from `aerial/` and `maps/` (the annotated Esri image has a scale bar).'
-        : 'No building outline was found at this address. Estimate the size from `aerial/` (the annotated Esri image has a scale bar).',
-    );
-  }
-
-  const interesting = [
-    'building',
-    'building:levels',
-    'roof:levels',
-    'height',
-    'roof:height',
-    'roof:shape',
-    'roof:orientation',
-    'roof:material',
-    'roof:colour',
-    'building:material',
-    'building:colour',
-    'building:facade:material',
-    'start_date',
-    'building:architecture',
-  ];
-  const tagLines = interesting.filter((k) => report.buildingTags[k]).map((k) => `- \`${k}\`: ${report.buildingTags[k]}`);
-  if (tagLines.length) {
-    md.push('');
-    md.push('OpenStreetMap tags on the building:');
-    md.push('');
-    md.push(...tagLines);
-  }
-  const lidarBld = report.lidar?.building;
-  const rawHeight = report.buildingTags['height'] ? parseFloat(report.buildingTags['height']) : NaN;
-  const rawLevels = report.buildingTags['building:levels'] ? parseFloat(report.buildingTags['building:levels']) : NaN;
-  const levels = Number.isFinite(rawLevels) ? rawLevels : (report.parcel?.stories ?? NaN);
-  if (lidarBld && report.lidar) {
-    md.push('');
-    const eavePart =
-      lidarBld.eaveM != null
-        ? `, eaves about ${f(lidarBld.eaveM)} m (${f(lidarBld.eaveM * 3.28084, 0)} ft)`
-        : '';
-    md.push(
-      `Measured by USGS lidar (${report.lidar.survey}): roof ridge ${f(lidarBld.ridgeM)} m (${f(lidarBld.ridgeM * 3.28084, 0)} ft) above the ground at the house${eavePart}. See "Lidar measurements" below for the roof planes.`,
-    );
-  } else if (Number.isFinite(rawHeight)) {
-    md.push('');
-    md.push(`Mapped height: ${f(rawHeight)} m to the top of the roof.`);
-  } else if (Number.isFinite(levels)) {
-    md.push('');
-    md.push(
-      `No height is mapped. With ${f(levels, 0)} level${levels === 1 ? '' : 's'}, expect about ${f(levels * 3)} m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street views.`,
-    );
-  } else {
-    md.push('');
-    md.push('No height or floor count is mapped: count floors in the street-level views and allow about 2.7–3 m per floor.');
-  }
-
-  if (report.footprint && report.footprint.length) {
-    md.push('');
-    md.push('Footprint outline (x, y in meters, counter-clockwise):');
-    md.push('');
-    md.push('```');
-    md.push(report.footprint.map(([x, y]) => `(${f(x, 2)}, ${f(y, 2)})`).join(', '));
-    md.push('```');
-  }
+  md.push(...quote(surveyCapturePrompt(report)));
+  md.push('');
+  md.push('### Message 2: build');
+  md.push('');
+  md.push(...quote(buildCapturePrompt(report)));
   md.push('');
 
-  if (report.parcel) {
-    const p = report.parcel;
-    md.push('## Lot and assessor record');
+  const keys = startImages(report);
+  if (keys.length) {
+    md.push('## Images to attach');
     md.push('');
-    md.push(
-      `From ${p.source}${p.parcelID ? `, parcel ${p.parcelID}` : ''}. Assessor data can lag behind renovations; trust the photos for what you see.`,
-    );
+    md.push('In this order: the landscape first, then the yard, then the house.');
     md.push('');
-    const facts: string[] = [];
-    if (p.address) facts.push(`Parcel address: ${p.address}`);
-    if (p.acres !== undefined) {
-      facts.push(`Lot: ${f(p.acres, 2)} acres (${f(p.acres * 4046.86, 0)} m², ${f(p.acres * 43560, 0)} sq ft)`);
-    }
-    if (p.frontageFt !== undefined && p.depthFt !== undefined) {
-      facts.push(`Frontage × depth: ${f(p.frontageFt, 0)} ft × ${f(p.depthFt, 0)} ft`);
-    }
-    if (p.yearBuilt !== undefined) facts.push(`Year built: ${p.yearBuilt}`);
-    if (p.style) facts.push(`Style: ${p.style}`);
-    if (p.stories !== undefined) {
-      facts.push(`Stories: ${f(p.stories, p.stories === Math.round(p.stories) ? 0 : 1)}`);
-    }
-    if (p.livingAreaSqFt !== undefined) {
-      facts.push(`Living area: ${f(p.livingAreaSqFt, 0)} sq ft (${f(p.livingAreaSqFt / 10.7639, 0)} m²)`);
-    }
-    if (p.exteriorWall) facts.push(`Exterior walls: ${p.exteriorWall}`);
-    if (p.bedrooms !== undefined) facts.push(`Bedrooms: ${p.bedrooms}`);
-    if (p.fullBaths !== undefined || p.halfBaths !== undefined) {
-      facts.push(`Bathrooms: ${p.fullBaths ?? 0} full, ${p.halfBaths ?? 0} half`);
-    }
-    if (p.basement) facts.push(`Basement: ${p.basement}`);
-    if (p.propertyClass) facts.push(`Property class: ${p.propertyClass}`);
-    if (p.lotDescription) facts.push(`Recorded as: ${p.lotDescription}`);
-    for (const fact of facts) md.push(`- ${fact}`);
-    if (report.parcelOutline && report.parcelOutline.length > 2) {
-      md.push('');
-      md.push(
-        `Lot lines (x, y in meters from the building center, ${report.parcelOutline.length} points; curved fronts have many points):`,
-      );
-      md.push('');
-      md.push('```');
-      md.push(report.parcelOutline.map(([x, y]) => `(${f(x, 1)}, ${f(y, 1)})`).join(', '));
-      md.push('```');
-    }
+    for (const im of keys) md.push(`- \`${im.file}\`: ${im.description}`);
     md.push('');
   }
 
-  md.push('## Site');
-  md.push('');
-  if (report.street) {
-    md.push(
-      `- Nearest street: ${report.street.name ?? 'unnamed'}, ${f(report.street.distanceM, 0)} m to the ${compass(report.street.bearingDeg)} (bearing ${f(report.street.bearingDeg, 0)}°). The front of the house most likely faces ${compass(report.street.bearingDeg)}; confirm with the street-level images.`,
-    );
-  }
-  if (report.slope) {
-    const terrainLabel = report.terrainSource ?? 'public elevation data';
-    if (report.slope.downhillBearingDeg !== undefined) {
-      md.push(
-        `- Terrain: about ${f(report.slope.gradePercent)} % average grade falling toward the ${compass(report.slope.downhillBearingDeg)}, ${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square (${terrainLabel}).`,
-      );
-    } else {
-      md.push(
-        `- Terrain: essentially flat (${f(report.slope.rangeM)} m of relief over ${f(report.slope.sampledSizeM, 0)} m square, ${terrainLabel}).`,
-      );
-    }
-  }
-  if (report.neighbors && report.neighbors.length > 0) {
-    md.push('- Nearby buildings (center x, y from this building; outlines are in `metadata.json`):');
-    for (const n of report.neighbors.slice(0, 12)) {
-      const dist = Math.hypot(n.center[0], n.center[1]);
-      const dir = compass(bearingDeg({ x: 0, y: 0 }, { x: n.center[0], y: n.center[1] }));
-      const areaSuffix = n.areaM2 !== undefined ? `, ${f(n.areaM2, 0)} m² footprint` : '';
-      md.push(
-        `  - ${n.address ?? 'unaddressed building'}: (${f(n.center[0], 0)}, ${f(n.center[1], 0)}), ${f(dist, 0)} m ${dir}${areaSuffix}`,
-      );
-    }
-  } else if (report.nearbyBuildings > 0) {
-    md.push(`- Other buildings within 60 m: ${report.nearbyBuildings}`);
-  }
-  if (report.features.length) {
-    md.push('- Mapped features nearby (OpenStreetMap; small things like trees and fences are often missing):');
-    for (const ft of report.features.slice(0, 25)) {
-      md.push(`  - ${ft.kind}${ft.name ? ` "${ft.name}"` : ''}: ${f(ft.distanceM, 0)} m ${compass(ft.bearingDeg)}`);
-    }
-  }
-  if (!report.street && !report.slope && !report.features.length && report.nearbyBuildings === 0 && !report.neighbors?.length) {
-    md.push('No site information was collected.');
-  }
-  md.push('');
-
-  if (report.lidar) {
-    const l = report.lidar;
-    md.push('## Lidar measurements');
+  // Landscape
+  const l = report.lidar;
+  const osmTrees = report.features.filter((ft) => ft.kind.startsWith('tree'));
+  if (l || osmTrees.length) {
+    md.push('## Landscape');
     md.push('');
-    md.push(
-      `USGS 3DEP lidar, survey ${l.survey}: ${l.pointCount} points within ${f(l.radiusM, 0)} m. Heights are above the ground at the house; positions use this file's coordinates. Lidar shows the property as it was on the survey date, so newer trees and additions won't be in it.`,
-    );
-    for (const n of l.notes ?? []) {
-      md.push('');
-      md.push(n);
-    }
-    md.push('');
-    if (l.building) {
-      const b = l.building;
-      const eaveTxt = b.eaveM != null ? `; eaves about ${f(b.eaveM)} m (${f(b.eaveM * 3.28084, 0)} ft)` : '';
+    if (l) {
       md.push(
-        `- Roof ridge: ${f(b.ridgeM)} m (${f(b.ridgeM * 3.28084, 0)} ft); average roof surface ${f(b.meanRoofM)} m${eaveTxt}`,
+        `Lidar (USGS 3DEP, survey ${l.survey}) measured where each plant is, how tall and how wide; it can't tell species, and plants may have grown or gone since. Every tree has an ID (T1…) and every shrub patch one (S1…); the design holds each one as a placeholder named "T1 (species to confirm)".`,
       );
-      if (b.roofPlanes.length > 0) {
-        md.push(`- Roof planes (the faces of the roof, from ${b.roofPoints} roof points):`);
+      for (const n of l.notes ?? []) {
         md.push('');
-        md.push('| Faces | Pitch | Rise per 12 | Area |');
-        md.push('|---|---|---|---|');
-        for (const p of b.roofPlanes) {
-          const faces = p.facesDeg != null ? `${f(p.facesDeg, 0)}° ${compass(p.facesDeg)}` : 'flat';
-          const rise = p.pitch12 != null ? `${f(p.pitch12, 1)}/12` : '';
-          md.push(`| ${faces} | ${f(p.pitchDeg, 0)}° | ${rise} | ${f(p.areaM2, 0)} m² |`);
-        }
-        md.push('');
-        md.push(
-          '  Large planes facing opposite directions mark a gable or hip ridge running between them; four similar planes facing all sides mean a hip roof.',
-        );
-      }
-    }
-    md.push(`- Ground: ${f(l.terrainRangeM)} m of relief within ${f(l.radiusM, 0)} m; the bare-earth mesh is \`lidar/terrain_1m.obj\`.`);
-    if (l.trees.length > 0) {
-      const near = l.trees
-        .filter((t) => Math.hypot(t.x, t.y) < 35)
-        .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
-      const tallest = Math.max(...l.trees.map((t) => t.heightM));
-      md.push(`- Trees: ${l.trees.length} treetops found (tallest ${f(tallest)} m). Nearest the house:`);
-      md.push('');
-      md.push('| x, y (m) | Height | Crown radius |');
-      md.push('|---|---|---|');
-      for (const t of near.slice(0, 25)) {
-        md.push(`| (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m | ${f(t.crownRadiusM)} m |`);
+        md.push(n);
       }
       md.push('');
-      md.push('  All trees are in `metadata.json` under `lidar.trees`.');
-    }
-    md.push(
-      "- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.",
-    );
-    md.push('');
-  }
-
-  const hasOsmTrees = report.features.some((ft) => ft.kind.startsWith('tree'));
-  const hasCloseups = report.images.some((im) => im.file.includes('/closeups/'));
-  if (report.lidar || hasOsmTrees || hasCloseups) {
-    md.push('## Landscape inventory');
-    md.push('');
-    md.push(
-      "The landscape matters most in this model, so start here. Lidar measured each plant's position, height and spread; it can't tell species. Every tree has an ID (T1…) and every shrub patch an ID (S1…); use them when naming species.",
-    );
-    md.push('');
-    if (report.lidar) {
-      const l = report.lidar;
-      if (l.canopyOnLotPercent != null) {
-        md.push(`- Tree canopy covers about ${f(l.canopyOnLotPercent, 0)} % of the lot.`);
-      }
       // Already in ID order (on the lot, then nearest); older captures without IDs sort by distance.
       const lotTrees = l.trees
         .filter((t) => t.onLot ?? Math.hypot(t.x, t.y) < 30)
         .sort((a, b) => (a.id && b.id ? 0 : Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)));
-      if (lotTrees.length > 0) {
-        const whereHdr = l.trees[0]?.onLot !== undefined ? 'on the lot' : 'within 30 m';
-        md.push(`- Trees ${whereHdr} (${lotTrees.length}), nearest first:`);
+      if (lotTrees.length) {
+        md.push(`Trees ${l.trees[0]?.onLot !== undefined ? 'on the lot' : 'within 30 m'}:`);
         md.push('');
-        md.push('| ID | Where | x, y (m) | Height | Crown spread |');
+        md.push('| ID | Where | x, y | Height | Crown spread |');
         md.push('|---|---|---|---|---|');
         for (const t of lotTrees.slice(0, 30)) {
-          md.push(
-            `| ${t.id ?? ''} | ${yardDescription(report, t.x, t.y)} | (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m (${f(t.heightM * 3.28084, 0)} ft) | ${f(t.crownRadiusM * 2)} m |`,
-          );
+          md.push(`| ${t.id ?? ''} | ${yardDescription(report, t.x, t.y)} | (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m | ${f(t.crownRadiusM * 2)} m |`);
         }
         md.push('');
       }
-      if (l.shrubs && l.shrubs.length > 0) {
-        md.push(
-          "- Low plantings (0.5–3 m tall: shrubs, hedges, bed plantings; lidar can't tell these from fences or parked cars, so check the photos):",
-        );
+      if (l.shrubs?.length) {
+        md.push("Shrubs, hedges and bed plantings 0.5–3 m tall (lidar can't tell these from fences or parked cars, so check the photos):");
         md.push('');
-        md.push('| ID | Where | x, y (m) | Height | Size |');
+        md.push('| ID | Where | x, y | Height | Size |');
         md.push('|---|---|---|---|---|');
         for (const sh of l.shrubs.slice(0, 25)) {
           md.push(
@@ -1113,148 +872,124 @@ export function renderContextMarkdown(report: PropertyReport): string {
         }
         md.push('');
       }
+    } else {
+      md.push(`Trees mapped in OpenStreetMap: ${osmTrees.slice(0, 10).map((t) => `${t.kind}, ${f(t.distanceM, 0)} m ${compass(t.bearingDeg)}`).join('; ')}.`);
+      md.push('');
     }
-    const osmTrees = report.features.filter((ft) => ft.kind.startsWith('tree'));
-    if (osmTrees.length > 0) {
-      md.push(
-        `- Trees mapped in OpenStreetMap: ${osmTrees
-          .slice(0, 10)
-          .map((t) => `${t.kind}, ${f(t.distanceM, 0)} m ${compass(t.bearingDeg)}`)
-          .join('; ')}.`,
-      );
-    }
-    const closeups = report.images.filter((im) => im.file.includes('/closeups/'));
-    if (closeups.length > 0) {
-      md.push('- Photos for identifying plants and beds:');
-      for (const im of closeups) {
-        if (im.file.includes('beds') || im.file.includes('yard') || im.file.includes('side') || im.file.endsWith('front.jpg')) {
-          md.push(`  - \`${im.file}\`: ${im.description}`);
-        }
-      }
-    }
-    md.push('');
+  }
+
+  // Yard
+  md.push('## Yard');
+  md.push('');
+  if (report.street) {
     md.push(
-      'For each tree and shrub, name the species from the photos (leaf shape, needles, bark, branching, form, flowers or fruit, fall color), with a confidence: high when a photo shows leaves or bark clearly, low when only the aerial shows it. Then describe each bed (outline, edging, mulch, what grows in it), the lawn, hedges and hardscape.',
+      `- Street: ${report.street.name ?? 'unnamed'}, ${f(report.street.distanceM, 0)} m to the ${compass(report.street.bearingDeg)}. The front of the house most likely faces ${compass(report.street.bearingDeg)}; confirm with the street-level photos.`,
+    );
+  }
+  if (report.slope) {
+    const s = report.slope;
+    md.push(
+      s.downhillBearingDeg !== undefined
+        ? `- Terrain: about ${f(s.gradePercent)} % grade falling toward the ${compass(s.downhillBearingDeg)}, ${f(s.rangeM)} m of relief (already in the design${report.terrainSource && /coarse|terrarium/i.test(report.terrainSource) ? '; coarse data, so approximate' : ''}).`
+        : `- Terrain: essentially flat, ${f(s.rangeM)} m of relief.`,
+    );
+  }
+  const p = report.parcel;
+  if (p?.acres !== undefined) md.push(`- Lot: ${f(p.acres, 2)} acres (${f(p.acres * 4046.86, 0)} m²)${p.parcelID ? `, parcel ${p.parcelID}` : ''}.`);
+  if (report.parcelOutline && report.parcelOutline.length > 2) {
+    md.push('- Lot lines (x, y), already in the design:');
+    md.push('');
+    md.push('```');
+    md.push(report.parcelOutline.map(([x, y]) => `(${f(x)}, ${f(y)})`).join(', '));
+    md.push('```');
+  } else {
+    md.push('- No lot lines were found: keep new work well inside the visible yard.');
+  }
+  md.push('');
+
+  // House
+  md.push('## House');
+  md.push('');
+  const facts: string[] = [];
+  if (report.stats) {
+    const s = report.stats;
+    facts.push(
+      `Footprint: ${f(s.areaM2, 0)} m², ${f(s.lengthM)} m × ${f(s.widthM)} m, long side running ${compass(s.longAxisBearingDeg)}–${compass(s.longAxisBearingDeg + 180)} (traced from aerial imagery; usually within about a meter)`,
+    );
+  } else {
+    facts.push(
+      report.osmLookupError && !report.buildingRecord
+        ? 'No building outline: the OpenStreetMap lookup failed, so estimate the size from the aerial (it has a scale bar)'
+        : 'No building outline was found: estimate the size from the aerial (it has a scale bar)',
+    );
+  }
+  const tags = report.buildingTags;
+  const rawLevels = tags['building:levels'] ? parseFloat(tags['building:levels']) : NaN;
+  const levels = Number.isFinite(rawLevels) ? rawLevels : p?.stories;
+  const rawHeight = tags['height'] ? parseFloat(tags['height']) : NaN;
+  const bld = l?.building;
+  if (bld) facts.push(`Height (lidar): roof ridge ${f(bld.ridgeM)} m${bld.eaveM != null ? `, eaves about ${f(bld.eaveM)} m` : ''} above the ground`);
+  else if (Number.isFinite(rawHeight)) facts.push(`Height (mapped): ${f(rawHeight)} m to the top of the roof`);
+  else if (levels !== undefined) facts.push(`Height: none measured. With ${f(levels, 0)} level${levels === 1 ? '' : 's'}, expect about ${f(levels * 3)} m to the eaves plus the roof`);
+  else facts.push('Height: none measured; count floors in the photos and allow about 2.7–3 m per floor');
+  const record: string[] = [];
+  if (levels !== undefined) record.push(`${f(levels, levels === Math.round(levels) ? 0 : 1)} stor${levels === 1 ? 'y' : 'ies'}`);
+  if (p?.style) record.push(p.style);
+  if (p?.yearBuilt !== undefined) record.push(`built ${p.yearBuilt}`);
+  if (p?.exteriorWall) record.push(`${p.exteriorWall} walls`);
+  for (const [k, label] of [['roof:shape', 'roof'], ['roof:material', 'roof material'], ['building:material', 'wall material'], ['building:colour', 'wall color']]) {
+    if (tags[k]) record.push(`${label} ${tags[k]}`);
+  }
+  if (record.length) facts.push(`On record: ${record.join(', ')} (records can lag behind renovations; trust the photos)`);
+  for (const fact of facts) md.push(`- ${fact}.`);
+  if (bld?.roofPlanes.length) {
+    md.push('');
+    md.push('Roof planes from lidar (opposite planes mark a gable or hip ridge between them; four similar planes facing all sides mean a hip roof):');
+    md.push('');
+    md.push('| Faces | Pitch | Area |');
+    md.push('|---|---|---|');
+    for (const rp of bld.roofPlanes) {
+      const faces = rp.facesDeg != null ? `${f(rp.facesDeg, 0)}° ${compass(rp.facesDeg)}` : 'flat';
+      md.push(`| ${faces} | ${f(rp.pitchDeg, 0)}°${rp.pitch12 != null ? ` (${f(rp.pitch12, 1)}/12)` : ''} | ${f(rp.areaM2, 0)} m² |`);
+    }
+  }
+  md.push('');
+  const walls = captureWalls(report);
+  if (walls.length) {
+    md.push(
+      "Walls, numbered as Groundwork numbers the house's edges. An opening sits at an **offset**: meters from the wall's start corner to the opening's center. The floor is about 0.3 m above the ground, and sills are measured from the floor.",
     );
     md.push('');
-  }
-
-  if (report.designFile) {
-    md.push('## Groundwork design');
-    md.push('');
-    const lidarHouse = report.lidar?.building ? ' and lidar heights' : '';
-    const lidarPlants = report.lidar ? ', trees and shrubs at their measured positions and sizes (species are placeholders)' : '';
-    md.push(
-      `\`${report.designFile}\` in this folder opens in Groundwork on Windows and Mac with the aerial photo and terrain, the house from its outline${lidarHouse}, the lot lines, neighboring buildings${lidarPlants}, and a saved view matching each Street View photo.`,
-    );
-    md.push('');
-  }
-
-  const keys = startImages(report);
-  if (keys.length) {
-    md.push('## Start with these images');
-    md.push('');
-    md.push('Attach this file plus these, in this order: the landscape first, then the yard, then the house.');
-    md.push('');
-    for (const im of keys) md.push(`- \`${im.file}\`: ${im.description}`);
-    md.push('');
-  }
-
-  md.push('## Image index');
-  md.push('');
-  const groups: Array<[CapturedImage['kind'], string]> = [
-    ['aerial', 'Top-down aerial'],
-    ['map', 'Maps'],
-    ['street', 'Street level'],
-    ['orbit', '3D views (landscape, yard, then house)'],
-    ['contact-sheet', 'Contact sheets'],
-  ];
-  for (const [kind, title] of groups) {
-    const list = report.images.filter((im) => im.kind === kind);
-    if (!list.length) continue;
-    md.push(`### ${title} (${list.length})`);
-    md.push('');
-    md.push('| File | Source | Heading | Look-down | Distance | Camera (x, y, z) | Notes |');
-    md.push('|---|---|---|---|---|---|---|');
-    for (const im of list) {
-      const cam = im.camera ? `(${im.camera.map((n) => f(n)).join(', ')})` : '';
-      const heading = im.headingDeg !== undefined ? `${f(im.headingDeg, 0)}° ${compass(im.headingDeg)}` : '';
-      const look = im.lookDownDeg !== undefined ? `${f(im.lookDownDeg, 0)}°` : '';
-      const dist = im.distanceM !== undefined ? `${f(im.distanceM, 0)} m` : '';
-      const fovTxt = im.fovDeg !== undefined ? `; ${f(im.fovDeg, 0)}° field of view` : '';
-      md.push(
-        `| \`${im.file}\` | ${im.source} | ${heading} | ${look} | ${dist} | ${cam} | ${im.description}${fovTxt}${im.date ? ` (${im.date})` : ''} |`,
-      );
+    md.push('| Wall | Start (x, y) | End (x, y) | Length | Faces | Seen as |');
+    md.push('|---|---|---|---|---|---|');
+    for (const w of walls) {
+      md.push(`| E${w.index} | (${f(w.start.x)}, ${f(w.start.y)}) | (${f(w.end.x)}, ${f(w.end.y)}) | ${f(w.length)} m | ${f(w.facesDeg, 0)}° ${compass(w.facesDeg)} | ${w.side ?? ''} |`);
     }
     md.push('');
   }
-  if (!report.images.length) {
-    md.push('No images were captured.');
-    md.push('');
-  }
 
-  md.push('## Prompt to build the model');
-  md.push('');
-  md.push(`Open ${report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design"} in Groundwork, connect Claude (Assistants), then attach this file and the images under "Start with these images" and paste:`);
-  md.push('');
-  for (const line of buildCapturePrompt(report).split('\n')) {
-    md.push(`> ${line}`);
-  }
-  md.push('');
-
-  if (report.notes.length) {
+  const notes = [...report.notes];
+  if (report.osmLookupError) notes.push(`The OpenStreetMap lookup failed (${report.osmLookupError}): a missing outline or feature means unknown, not absent.`);
+  if (notes.length) {
     md.push('## Notes from the capture');
     md.push('');
-    for (const n of report.notes) md.push(`- ${n}`);
+    for (const n of notes) md.push(`- ${n}`);
     md.push('');
   }
 
-  md.push('## Sources and terms');
+  md.push('## Sources');
   md.push('');
-  for (const s of report.sources) md.push(`- ${s}`);
-  md.push("- Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.");
+  md.push(`${report.sources.length ? `${report.sources.join('; ')}. ` : ''}Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.`);
   md.push('');
-  return landscapeFirst(md).join('\n');
+  return md.join('\n');
 }
 
-const SECTION_ORDER = [
-  'Address check',
-  'Prompt to build the model',
-  'Start with these images',
-  'Coordinate system',
-  'Landscape inventory',
-  'Site',
-  'Lot and assessor record',
-  'Main building',
-  'Lidar measurements',
-  'Location',
-  'Groundwork design',
-  'Image index',
-  'Notes from the capture',
-  'Sources and terms',
-];
-
-/** Puts context.md's sections in the order they matter: what to attach, then the landscape, the yard and the house, with reference material last (as Groundwork Native does). */
-export function landscapeFirst(lines: string[]): string[] {
-  const head: string[] = [];
-  const sections: Array<{ title: string; lines: string[] }> = [];
-  for (const line of lines) {
-    if (line.startsWith('## ')) sections.push({ title: line.slice(3), lines: [line] });
-    else if (!sections.length) head.push(line);
-    else sections[sections.length - 1].lines.push(line);
-  }
-  const rank = (t: string) => {
-    const i = SECTION_ORDER.indexOf(t);
-    return i < 0 ? SECTION_ORDER.length : i;
-  };
-  const ranked = sections.map((sec, i) => ({ sec, i })).sort((a, b) => rank(a.sec.title) - rank(b.sec.title) || a.i - b.i);
-  return [...head, ...ranked.flatMap((r) => r.sec.lines)];
-}
-
-/** Images to attach, most useful for the landscape first, at most 15 (one Claude message holds about 20). */
+/** Images to attach, most useful for the landscape first, at most 19 (a claude.ai message takes 20 files, counting context.md). */
 export function startImages(report: PropertyReport): CapturedImage[] {
   const rank = (im: CapturedImage): number | undefined => {
     const file = im.file;
+    // Photos taken on site outrank every map source.
+    if (im.source === FIELD_SOURCE) return 1;
     if (file.includes('/closeups/') && (file.includes('beds') || file.includes('yard') || file.includes('-side'))) return 2;
     if (file.includes('/closeups/') && file.endsWith('_front.jpg') && im.key) return 4;
     if (!im.key) return undefined;
@@ -1269,7 +1004,7 @@ export function startImages(report: PropertyReport): CapturedImage[] {
     .map((im, i) => ({ im, i, r: rank(im) }))
     .filter((e): e is { im: CapturedImage; i: number; r: number } => e.r !== undefined)
     .sort((a, b) => a.r - b.r || a.i - b.i)
-    .slice(0, 15)
+    .slice(0, 19)
     .map((e) => e.im);
 }
 
@@ -1343,6 +1078,9 @@ export async function runPropertyCapture(params: {
   const writeReportFiles = async () => {
     await writeCaptureFileNative(folder, 'metadata.json', { text: JSON.stringify(report, null, 2) });
     await writeCaptureFileNative(folder, 'context.md', { text: renderContextMarkdown(report) });
+    // The two messages as plain text, to paste into Claude without the quote marks.
+    await writeCaptureFileNative(folder, SURVEY_PROMPT_FILE, { text: surveyCapturePrompt(report) });
+    await writeCaptureFileNative(folder, BUILD_PROMPT_FILE, { text: buildCapturePrompt(report) });
   };
 
   let buildingSize: number | undefined;

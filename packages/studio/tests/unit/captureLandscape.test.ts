@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assignPlantIDs, type LidarSummary } from '../../src/gis/lidar';
-import { buildCapturePrompt, landscapeFirst, renderContextMarkdown, startImages, type PropertyReport } from '../../src/gis/propertyCapture';
+import { buildCapturePrompt, captureWalls, renderContextMarkdown, startImages, surveyCapturePrompt, type PropertyReport } from '../../src/gis/propertyCapture';
 
 const lidar: LidarSummary = assignPlantIDs({
   survey: 'T',
@@ -55,19 +55,47 @@ test('context.md reads landscape, yard, then house, with plant IDs', () => {
   } as unknown as PropertyReport;
   const md = renderContextMarkdown(report);
   const at = (s: string) => md.indexOf(s);
-  assert.ok(at('## Prompt to build the model') > 0);
-  assert.ok(at('## Prompt to build the model') < at('## Start with these images'));
-  assert.ok(at('## Start with these images') < at('## Landscape inventory'));
-  assert.ok(at('## Landscape inventory') < at('## Main building'));
-  assert.ok(at('## Main building') < at('## Image index'));
+  assert.ok(at('### Message 1: survey') > 0);
+  assert.ok(at('### Message 1: survey') < at('### Message 2: build'));
+  assert.ok(at('### Message 2: build') < at('## Images to attach'));
+  assert.ok(at('## Images to attach') < at('## Landscape'));
+  assert.ok(at('## Landscape') < at('## Yard'));
+  assert.ok(at('## Yard') < at('## House'));
   assert.ok(md.includes('| T2 | front yard'));
   assert.ok(md.includes('| S1 |'));
+  assert.ok(md.includes('| E0 | (-10.0, -6.0) | (10.0, -6.0) | 20.0 m | 180° south | front |'));
+  // Only what helps the build: no map links, camera tables or neighbor lists.
+  assert.ok(!md.includes('## Image index') && !md.includes('Google Earth') && !md.includes('| Camera'));
+  assert.ok(!/blender/i.test(md));
   assert.deepEqual(startImages(report).map((im) => im.file), ['aerial/esri_top_down_annotated.jpg', 'street-level/streetview_01.jpg']);
-  const prompt = buildCapturePrompt(report);
-  assert.ok(prompt.indexOf('T1') < prompt.indexOf('windows'));
+  const survey = surveyCapturePrompt(report);
+  assert.ok(survey.includes("Don't change the design yet"));
+  assert.ok(survey.indexOf('T1') < survey.indexOf('window'));
+  assert.ok(!survey.includes('`place_plants`'));
+  const build = buildCapturePrompt(report);
+  assert.ok(build.indexOf('`place_plants`') < build.indexOf('`add_opening`'));
+  assert.ok(build.includes('`save_project`') && build.includes('"Photo: …"'));
 });
 
-test('sections without a known place keep their order after the known ones', () => {
-  const out = landscapeFirst(['# T', '', '## Other', 'x', '## Main building', 'y', '## Landscape inventory', 'z']);
-  assert.deepEqual(out, ['# T', '', '## Landscape inventory', 'z', '## Main building', 'y', '## Other', 'x']);
+test('walls follow the design house edges, counter-clockwise', () => {
+  const walls = captureWalls({ footprint: [[-10, 6], [10, 6], [10, -6], [-10, -6]], street: { kind: 'street', distanceM: 20, bearingDeg: 180 } });
+  assert.equal(walls.length, 4);
+  // A clockwise outline is reversed, as the design does, so E0 faces outward the same way.
+  assert.deepEqual(walls.map((w) => [Math.round(w.facesDeg), w.side]), [[180, 'front'], [90, 'side'], [0, 'back'], [270, 'side']]);
+});
+
+test('field photos lead the images and the trust order', () => {
+  const report = {
+    address: 'Visit', resolvedAddress: 'Visit', lat: 0, lon: 0, geocodedLat: 0, geocodedLon: 0, createdAt: '2026-12-10T00:00:00Z',
+    buildingTags: {}, nearbyBuildings: 0, features: [], notes: [], sources: [],
+    images: [
+      { file: 'aerial/esri_top_down_annotated.jpg', source: 'Esri', kind: 'aerial', description: 'annotated', key: true },
+      { file: 'street-level/streetview_01.jpg', source: 'Google Street View', kind: 'street', description: 'street', key: true },
+      { file: 'photos/a.jpg', source: 'Groundwork Field', kind: 'street', description: 'Front bed', key: true },
+    ],
+  } as unknown as PropertyReport;
+  // The annotated aerial stays the overview; site photos come before Street View.
+  assert.deepEqual(startImages(report).map((im) => im.file), ['aerial/esri_top_down_annotated.jpg', 'photos/a.jpg', 'street-level/streetview_01.jpg']);
+  assert.match(surveyCapturePrompt(report), /Field photos taken on site outrank everything else/);
+  assert.match(buildCapturePrompt(report), /Field photo · …/);
 });

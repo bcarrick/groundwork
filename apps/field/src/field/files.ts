@@ -108,7 +108,7 @@ function fieldSummary(visit: Visit, report: PropertyReport) {
       return `- [${oneLine(report.images[i].description)}](${report.images[i].file}) · ${geo} · ${heading} · ${tilt}`;
     }), '',
     '### Groundwork field visit instructions', '',
-    '> Build the property in Groundwork through its MCP tools, landscape first, then the yard, then the house. Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.', '',
+    'Paste the two messages under "How to use this file" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
   ].join('\n');
 }
 
