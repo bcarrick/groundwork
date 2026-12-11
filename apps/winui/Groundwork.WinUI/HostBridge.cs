@@ -39,6 +39,15 @@ internal sealed class HostBridge
             case "menu-state":
                 if (msg["payload"] is JsonObject state) _window.OnMenuState(state);
                 break;
+            case "open-capture":
+                _window.OpenCaptureWindow();
+                break;
+            case "capture-event":
+                if (msg["payload"] is JsonObject ev) _window.Capture?.OnEvent(ev);
+                break;
+            case "capture-done":
+                if (msg["payload"] is JsonObject done) _window.OnCaptureDone(done);
+                break;
             case "page-result":
                 if (msg["payload"] is JsonObject result) CompletePageCall(result);
                 break;

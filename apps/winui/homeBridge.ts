@@ -15,6 +15,7 @@ import {
 import { stageMeta } from '@groundwork/studio/crm/types';
 import { buildDemoProject } from '@groundwork/studio/demo/demo';
 import { notifyHost, onHostEvent } from './host';
+import { captureMethods } from './captureBridge';
 
 /** A project card on the native Home. */
 export interface HomeProject {
@@ -87,9 +88,7 @@ const methods: Record<string, (args: any) => Promise<unknown>> = {
   async openSample() {
     store.loadProject(buildDemoProject());
   },
-  async showCapture() {
-    store.set({ capture: { minimized: false } });
-  },
+  ...captureMethods,
 };
 
 export function installHomeBridge(): void {
