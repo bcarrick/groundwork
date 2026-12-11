@@ -67,7 +67,8 @@ test('the prompt and context.md use the 3D views, still building in Groundwork o
   } as unknown as PropertyReport;
   const survey = surveyCapturePrompt(report);
   assert.match(survey, /3d-orbit\/orbit_yard_\*/);
-  assert.match(survey, /Trust the Street View and Google 3D photos/);
+  // Only the sources this capture has are named: no Street View here.
+  assert.match(survey, /Trust the Google 3D photos for what is there/);
   assert.match(buildCapturePrompt(report), /Groundwork tools/);
   assert.doesNotMatch(survey + buildCapturePrompt(report), /blender/i);
   const md = renderContextMarkdown(report);

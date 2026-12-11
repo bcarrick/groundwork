@@ -254,7 +254,8 @@ import Testing
         let md = r.contextMarkdown()
         #expect(md.contains("roof ridge 9.5 m, eaves about 4.9 m"))
         #expect(md.contains("| 90° east | 43° (11.1/12) | 24 m² |"))
-        #expect(md.contains("| (6.5, -5.5) | 6.6 m | 3.2 m | aerial only |"))
+        // No tree photos in this capture, so no Photos column (the shared text adds it only when there are some).
+        #expect(md.contains("| (6.5, -5.5) | 6.6 m | 3.2 m |\n"))
         #expect(md.contains("## Landscape"))
     }
 
