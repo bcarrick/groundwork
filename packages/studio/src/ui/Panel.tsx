@@ -1,6 +1,7 @@
 // Right Mac-style Inspector: Project Settings (Site | Scene | Analysis | Details), Selection Properties, or Present/Construction/Data panels.
 // Only the most-used section of each tab starts open; the rest collapse to a one-line summary and remember
 // whether you opened them, so the panel stays short.
+import { useFeature } from '../app/featureState';
 import React, { useMemo, useState } from 'react';
 import {
   SlidersHorizontal,
@@ -54,7 +55,9 @@ export function Panel() {
   const stage = useStore((s) => s.stage);
   const selCount = useStore((s) => s.selection.length);
   const tool = useStore((s) => s.tool);
-  const [tab, setTabState] = useState<InspectorTab>(() => (localStorage.getItem(TAB_KEY) as InspectorTab) || 'site');
+  const [savedTab, setTabState] = useState<InspectorTab>(() => (localStorage.getItem(TAB_KEY) as InspectorTab) || 'site');
+  const analysis = useFeature('analysis');
+  const tab: InspectorTab = savedTab === 'analysis' && !analysis ? 'site' : savedTab;
   const setTab = (t: InspectorTab) => {
     setTabState(t);
     try {
@@ -158,7 +161,7 @@ export function Panel() {
               options={[
                 { value: 'site', label: 'Site', title: 'Lot size, imports and terrain' },
                 { value: 'env', label: 'Scene', title: 'Time of day, lighting, sky and season' },
-                { value: 'analysis', label: 'Analysis', title: 'Setbacks, sun hours and drainage' },
+                ...(analysis ? [{ value: 'analysis' as const, label: 'Analysis', title: 'Setbacks, sun hours and drainage' }] : []),
                 { value: 'details', label: 'Details', title: 'Client, pipeline and the list of objects' },
               ]}
             />
@@ -636,6 +639,8 @@ function EnvironmentTab() {
 // ------------------------------------------------------------------ Details Tab (Client Info + Design Objects List)
 function DetailsTab() {
   const p = useStore((s) => s.project);
+  const estimates = useFeature('estimates');
+  const fieldVisits = useFeature('fieldVisits');
   const objects = p.objects;
   const selection = useStore((s) => s.selection);
   const [query, setQuery] = React.useState('');
@@ -670,8 +675,8 @@ function DetailsTab() {
           <TextInput multiline value={p.info.notes} onChange={(v) => up((d) => void (d.info.notes = v))} />
         </Row>
       </Section>
-      <ProjectCrmSection />
-      {edition.FieldSummariesList && (
+      {estimates && <ProjectCrmSection />}
+      {fieldVisits && edition.FieldSummariesList && (
         <Section id="details-field-summaries" title="Reviewed field summaries">
           <edition.FieldSummariesList />
         </Section>
