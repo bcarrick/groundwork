@@ -691,6 +691,9 @@ export function buildCapturePrompt(report: PropertyReport): string {
     'Task: use Groundwork (via its MCP server tools) to build and render a 3D landscaping design for this property from the inputs below and the attached context.md and photos.',
   );
   lines.push(
+    'Positions in context.md are meters from the house center (x east, y north), the design\'s own coordinates; give every length and position with a unit, like "4.2m", since the design may be in feet. Compare your work with each saved view named "Photo: …" using render_3d, and save_project when done.',
+  );
+  lines.push(
     lidar && lidar.trees.length
       ? 'Priority: the existing landscape first, then the yard, then the house. 1) For each tree (T1…) and shrub patch (S1…) in the Landscape inventory, name the species from the photos with a confidence (high, medium, low), and swap the design\'s placeholder species (plants named "T1 (species to confirm)"…) for the closest catalog species, keeping their measured positions and sizes. 2) Trace beds, lawn, driveway, walks, patios and fences from the aerial. 3) Only then fix the house: place the windows, doors and garage doors you see in the street photos on the right walls, replacing the evenly spaced estimates.'
       : 'Priority: the existing landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, fences), then the house (windows, doors and garage doors where the street photos show them).',
@@ -763,7 +766,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push(`# Property context: ${report.address}`);
   md.push('');
   md.push(
-    `Collected by Groundwork on ${date} from public map sources, for building a 3D model of this property in Blender or another 3D app. The images are in the folders next to this file; \`metadata.json\` holds the same information for scripts.`,
+    `Collected by Groundwork on ${date} from public map sources, for building this property as it is today in Groundwork, through Groundwork's MCP tools. The images are in the folders next to this file; \`metadata.json\` holds the same information for scripts.`,
   );
   md.push('');
 
@@ -819,7 +822,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push('## Coordinate system');
   md.push('');
   md.push(
-    'All positions are in meters from the center of the main building\'s footprint at ground level: **x = east, y = north, z = up**. That matches Blender\'s axes (Z up, −Y is south), so a coordinate here can be used in Blender unchanged with north along +Y. Headings are compass bearings (0° north, 90° east) of the direction the camera looks. "Look-down" is how far below the horizon the camera points (0° level, 90° straight down).',
+    'All positions are in meters from the center of the main building\'s footprint at ground level: **x = east, y = north, z = up**. These are the Groundwork design\'s own coordinates, so a position here goes straight into a Groundwork tool call (add an `m` unit, as in "4.2m", since the design may be in feet). Headings are compass bearings (0° north, 90° east) of the direction the camera looks. "Look-down" is how far below the horizon the camera points (0° level, 90° straight down).',
   );
   md.push('');
 
@@ -1049,7 +1052,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
       md.push('  All trees are in `metadata.json` under `lidar.trees`.');
     }
     md.push(
-      "- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green; import in Blender with File > Import > Stanford PLY) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.",
+      "- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.",
     );
     md.push('');
   }
@@ -1180,7 +1183,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
 
   md.push('## Prompt to build the model');
   md.push('');
-  md.push('Paste this to a frontier model along with this file and the key images:');
+  md.push(`Open ${report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design"} in Groundwork, connect Claude (Assistants), then attach this file and the images under "Start with these images" and paste:`);
   md.push('');
   for (const line of buildCapturePrompt(report).split('\n')) {
     md.push(`> ${line}`);

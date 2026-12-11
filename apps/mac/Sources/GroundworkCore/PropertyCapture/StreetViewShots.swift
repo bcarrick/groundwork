@@ -234,7 +234,7 @@ extension PropertyCaptureEngine {
                 _ = try await streetViewShot(pano, heading: s.h, pitch: s.pitch, fov: s.fov, file: file, description: desc, key: key, isKey: s.key)
             }
         }
-        report.notes.append("Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json, so a Blender camera can be placed to match each one.")
+        report.notes.append("Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Groundwork design has a saved view matching each one (\"Photo: <file name>\").")
     }
 
     /// Reads house numbers in every street-level photo already taken (Look Around and Street View).

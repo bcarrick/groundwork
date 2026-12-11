@@ -4,7 +4,7 @@
 // - 1 m bare-earth terrain from the USGS 3DEP elevation service, read here (US only).
 // - The lidar point cloud, through lidar_analyze.py in a Python environment the app sets up on first
 //   use (laspy, numpy, pyproj): building heights and roof planes, trees with heights and crowns,
-//   and a point cloud and terrain mesh for Blender. The point data is public domain (USGS).
+//   and a point cloud and terrain mesh. The point data is public domain (USGS).
 
 import Foundation
 

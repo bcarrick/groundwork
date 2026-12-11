@@ -82,11 +82,23 @@ import Testing
         #expect(md.contains("| T2 | front yard"))
         #expect(md.contains("`street-level/trees/T2_whole.jpg`"))
         #expect(md.contains("| E0 | (-10.0, -6.0) | (10.0, -6.0) | 20.0 m (66 ft) | 180° south | front | `street-level/closeups/pano1_front_ruler.jpg` |"))
-        #expect(md.contains("survey.json"))
+        #expect(md.contains("Walls E0 start with no windows or doors"))
+        #expect(md.contains("`place_plants`") && !md.contains("Blender"))
         #expect(md.contains("`red-maple` (Acer rubrum)"))
         let start = r.startImages().map(\.file)
         #expect(start.prefix(3) == ["aerial/plants_numbered.jpg", "street-level/trees/T2_whole.jpg", "street-level/closeups/pano1_front_ruler.jpg"])
         #expect(start.contains("3d-orbit/a.jpg"))
+    }
+
+    @Test func ruledWallsStartBareForTheAssistant() throws {
+        var r = report()
+        var ruler = CapturedImage(file: "street-level/closeups/pano1_front_ruler.jpg", source: "Google Street View", kind: "street", description: "ruler")
+        ruler.walls = [0]
+        r.images = [ruler]
+        let p = try CaptureImport.project(from: r)
+        guard case .house(let h)? = p.objects.first(where: { if case .house = $0 { return true } else { return false } }) else { Issue.record("No house"); return }
+        #expect(!h.openings.contains { $0.edge == 0 })
+        #expect(h.openings.contains { $0.edge == 2 })
     }
 
     @Test func surveyMatchesSpeciesByNameAndKeepsUnsurveyedWalls() throws {
