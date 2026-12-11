@@ -683,7 +683,7 @@ final class FieldStore: ObservableObject {
             do {
                 let outURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("\(FieldExport.captureFolderName(visit.title)).groundwork.zip")
-                let zipURL = try FieldExport.exportVisitZip(
+                let zipURL = try await FieldExport.exportVisitZip(
                     visit: visit,
                     pack: activePack,
                     mediaURL: { rel in try self.mediaURL(visitId: visit.id, relative: rel) },
@@ -854,7 +854,7 @@ final class FieldStore: ObservableObject {
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sync-\(visit.id)-\(visit.revision).zip")
                 defer { try? FileManager.default.removeItem(at: tmp) }
                 do {
-                    _ = try FieldExport.exportVisitZip(
+                    _ = try await FieldExport.exportVisitZip(
                         visit: visit,
                         pack: loadPack(visitId: visit.id),
                         mediaURL: { rel in try self.mediaURL(visitId: visit.id, relative: rel) },
@@ -948,7 +948,7 @@ final class FieldStore: ObservableObject {
                 let zip = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-\(UUID()).zip")
                 defer { try? FileManager.default.removeItem(at: zip) }
                 do {
-                    _ = try FieldExport.exportVisitZip(
+                    _ = try await FieldExport.exportVisitZip(
                         visit: visit, pack: loadPack(visitId: visit.id),
                         mediaURL: { try self.mediaURL(visitId: visit.id, relative: $0) }, outURL: zip
                     )

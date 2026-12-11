@@ -5,13 +5,20 @@
 // window.gwGoogle3D.start(request) and gets one message per view back; it writes the JPEGs into the visit.
 //
 // Messages go to window.webkit.messageHandlers.gw (iOS) or window.GWAndroid.post (Android).
+//
+// It is also the phones' copy of the shared visit-package writer: window.gwFieldPackage(visitJson, packJson)
+// returns the package's text files (metadata.json, context.md, zones.geojson, the design, elevation.json) as
+// JSON, from the same code as this web app's export (src/field/files.ts visitPackageText), so the iPhone and
+// Android packages match the web one. The app adds the photos, memos and 3D views it lists.
 
 import { captureGoogle3DViews } from '@groundwork/studio/gis/google3dStudio';
+import { visitPackageText, type PackagePack, type PackageVisit } from '../files';
 import { describeView3D, google3DNotes, planGoogle3D, type View3DRequest, type View3DMessage } from './plan';
 
 declare global {
   interface Window {
     gwGoogle3D?: { start: (req: View3DRequest) => void; cancel: () => void };
+    gwFieldPackage?: (visit: string, pack: string | null) => string;
     webkit?: { messageHandlers?: { gw?: { postMessage: (m: unknown) => void } } };
     GWAndroid?: { post: (json: string) => void };
   }
@@ -93,5 +100,14 @@ async function start(req: View3DRequest) {
 window.gwGoogle3D = {
   start: (req) => void start(req),
   cancel: () => controller?.abort(),
+};
+/** `{ folder, files, media }` as JSON, or `{ error }` when the visit can't be written. */
+window.gwFieldPackage = (visit, pack) => {
+  try {
+    const parsed = JSON.parse(pack ?? 'null') as PackagePack | null;
+    return JSON.stringify(visitPackageText(JSON.parse(visit) as PackageVisit, parsed ?? undefined));
+  } catch (e) {
+    return JSON.stringify({ error: `Couldn't write the visit package: ${e instanceof Error ? e.message : String(e)}` });
+  }
 };
 post({ type: 'ready' });
