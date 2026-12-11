@@ -1,13 +1,30 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+// Studio's UI kit is swapped for inspectorKit.tsx, which renders Studio's own controls everywhere except inside the
+// off-screen inspector that the native inspector reads (see inspectorBridge.ts).
+const studioKit = here('../../packages/studio/src/ui/kit.tsx');
+const inspectorKit = here('./inspectorKit.tsx');
+function inspectorKitPlugin(): Plugin {
+  return {
+    name: 'groundwork-inspector-kit',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (!importer || importer === inspectorKit || !/(^|\/)kit(\.tsx)?$/.test(source)) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved?.id === studioKit ? inspectorKit : null;
+    },
+  };
+}
 
 // The page that the WinUI 3 app (Groundwork.WinUI) shows in its WebView2. `npm run build` writes dist/, which the
 // C# project copies next to Groundwork.exe as Web\ and serves as http://tauri.localhost (see MainWindow.cs).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [inspectorKitPlugin(), react()],
   base: './',
   resolve: {
     alias: {

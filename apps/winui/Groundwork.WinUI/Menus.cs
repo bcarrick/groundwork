@@ -22,7 +22,7 @@ internal sealed class Menus
         "file.save", "file.export", "file.loadLot",
         "edit.cut", "edit.copy", "edit.paste", "edit.duplicate", "edit.delete", "edit.selectAll", "edit.selectMatching",
         "edit.group", "edit.ungroup", "edit.rotateLeft", "edit.rotateRight", "edit.mirrorX", "edit.mirrorY", "edit.unhideAll",
-        "view.2d", "view.3d", "view.split", "view.fit", "view.grid", "view.snapGrid", "view.leftPanel", "view.rightPanel",
+        "view.2d", "view.3d", "view.split", "view.fit", "view.grid", "view.snapGrid", "view.leftPanel", "view.rightPanel", "view.nativeInspector",
         "view.walk", "view.fly", "view.fastEdit", "view.present", "view.media",
         "drawer.presentation", "drawer.construction", "drawer.data", "design.library", "design.autoPopulate", "design.proposal",
         "tools.aiProposals", "tools.aiEdit",
@@ -123,6 +123,7 @@ internal sealed class Menus
         view.Items.Add(new MenuFlyoutSeparator());
         Add(view, Toggle("view.leftPanel", "Library sidebar"));
         Add(view, Toggle("view.rightPanel", "Inspector sidebar"));
+        Add(view, Toggle("view.nativeInspector", "Windows inspector"));
         view.Items.Add(new MenuFlyoutSeparator());
         Add(view, Toggle("view.walk", "Walk", "Ctrl+W"));
         Add(view, Toggle("view.fly", "Fly", "Ctrl+F"));
@@ -215,6 +216,7 @@ internal sealed class Menus
         SetChecked("view.snapGrid", B("snapToGrid"));
         SetChecked("view.leftPanel", B("leftPanel"));
         SetChecked("view.rightPanel", B("rightPanel"));
+        SetChecked("view.nativeInspector", B("nativeInspector"));
         SetChecked("view.walk", S("walk") == "walk");
         SetChecked("view.fly", S("walk") == "fly");
         SetChecked("view.fastEdit", B("fastEdit"));

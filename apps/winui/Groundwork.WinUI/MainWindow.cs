@@ -26,6 +26,8 @@ public sealed class MainWindow : Window
     private readonly ColumnDefinition _captionColumn;
     private readonly MenuBar _menuBar;
     private readonly WebView2 _webView;
+    private readonly Grid _editorArea;
+    internal InspectorPane Inspector { get; }
     private readonly Grid _loading;
     private readonly TextBlock _loadingText;
     private readonly InfoBar _infoBar;
@@ -101,9 +103,17 @@ public sealed class MainWindow : Window
         Grid.SetRow(_infoBar, 1);
         _root.Children.Add(_infoBar);
 
+        // The design view, with the native inspector (InspectorPane.cs) beside it while a design is open.
+        _editorArea = new Grid();
+        _editorArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _editorArea.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _webView = new WebView2 { DefaultBackgroundColor = Color.FromArgb(255, 0x14, 0x17, 0x15) };
-        Grid.SetRow(_webView, 2);
-        _root.Children.Add(_webView);
+        _editorArea.Children.Add(_webView);
+        Inspector = new InspectorPane(() => _bridge);
+        Grid.SetColumn(Inspector, 1);
+        _editorArea.Children.Add(Inspector);
+        Grid.SetRow(_editorArea, 2);
+        _root.Children.Add(_editorArea);
 
         _home = new HomePage(this, () => _bridge) { Visibility = Visibility.Collapsed };
         Grid.SetRow(_home, 2);
@@ -306,7 +316,7 @@ public sealed class MainWindow : Window
         if (show == _homeShown) return;
         _homeShown = show;
         _home.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        _webView.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        _editorArea.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         if (show) _ = _home.RefreshProjectsAsync();
         else _webView.Focus(FocusState.Programmatic);
     }
