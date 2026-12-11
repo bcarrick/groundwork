@@ -6,7 +6,7 @@
 //
 // Messages go to window.webkit.messageHandlers.gw (iOS) or window.GWAndroid.post (Android).
 
-import { captureGoogle3DViews } from '@groundwork/studio/gis/google3dTiles';
+import { captureGoogle3DViews } from '@groundwork/studio/gis/google3dStudio';
 import { describeView3D, google3DNotes, planGoogle3D, type View3DRequest, type View3DMessage } from './plan';
 
 declare global {

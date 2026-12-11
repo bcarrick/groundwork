@@ -1354,7 +1354,7 @@ export async function runPropertyCapture(params: {
     emit('Loading Google 3D tiles…');
     let saved = 0;
     try {
-      const { captureGoogle3DViews } = await import('./google3dTiles');
+      const { captureGoogle3DViews } = await import('./google3dStudio');
       const res = await captureGoogle3DViews({
         apiKey: googleKey,
         lat: report.lat,
