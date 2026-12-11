@@ -122,6 +122,7 @@ public sealed class MainWindow : Window
         ApplyTheme("dark");
 
         AppWindow.Closing += OnClosing;
+        Closed += (_, _) => Capture?.Shutdown();
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange) UpdateCaptionInset();
@@ -317,6 +318,35 @@ public sealed class MainWindow : Window
         SetHomeVisible(false);
     }
 
+    // ------------------------------------------------------------------ Property Capture window
+
+    internal CaptureWindow? Capture { get; private set; }
+
+    /// <summary>Opens (or brings back) the Property Capture window.</summary>
+    internal void OpenCaptureWindow()
+    {
+        if (!_pageReady)
+        {
+            ShowInfo(InfoBarSeverity.Informational, "Groundwork is still starting", "Try that again in a moment.", null, null);
+            return;
+        }
+        if (Capture == null)
+        {
+            Capture = new CaptureWindow(this, () => _bridge);
+            Capture.Closed += (_, _) => Capture = null;
+        }
+        Capture.Present(null);
+    }
+
+    internal void OnCaptureDone(JsonObject done)
+    {
+        if (Capture != null) Capture.OnDone(done);
+    }
+
+    /// <summary>A capture finished while Groundwork's main window was minimized or behind.</summary>
+    internal void NotifyCaptureFinished(string address) =>
+        ShowInfo(InfoBarSeverity.Success, "Property capture finished", address, "Show", OpenCaptureWindow);
+
     /// <summary>Runs a menu command (also used by the native Home's buttons).</summary>
     internal void RunCommand(string id) => RunMenuCommand(id);
 
@@ -410,6 +440,10 @@ public sealed class MainWindow : Window
                 _studioHome = false;
                 SetHomeVisible(true);
                 _home.ShowProjects();
+                return;
+            case "file.capture":
+            case "file.capture.show":
+                OpenCaptureWindow();
                 return;
             case "file.recent.clear":
                 Services.RecentFiles.Clear();
