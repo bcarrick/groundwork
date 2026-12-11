@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { buildStamp } from '../../scripts/build-stamp.mjs';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 function fieldOffline(): Plugin {
@@ -63,6 +64,8 @@ export default defineConfig(({ mode }) => mode === 'google3d' ? {
 } : ({
   // The shared Studio code imports this app's edition and platform layer by these names. Field's Studio runs in a
   // browser or WebView, so it uses the web app's browser platform layer.
+  // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
+  define: buildStamp('Groundwork Field', here('./package.json')),
   resolve: {
     alias: {
       '@groundwork/edition': here('./edition.tsx'),

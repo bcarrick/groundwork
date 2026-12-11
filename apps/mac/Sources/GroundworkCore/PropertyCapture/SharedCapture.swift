@@ -33,7 +33,9 @@ public final class SharedCapture: NSObject, WKURLSchemeHandler, WKScriptMessageH
     }
 
     nonisolated static var resourceDir: URL? {
-        Bundle.module.url(forResource: "Resources/capture/index", withExtension: "html")?.deletingLastPathComponent()
+        // The app bundle's copy (scripts/build-app.sh), else SwiftPM's resource bundle (swift run, tests).
+        (Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "capture")
+            ?? Bundle.module.url(forResource: "Resources/capture/index", withExtension: "html"))?.deletingLastPathComponent()
     }
 
     /// Runs a capture into a new `<address>.groundwork` folder inside `baseFolder`, and returns that folder.
@@ -91,6 +93,7 @@ public final class SharedCapture: NSObject, WKURLSchemeHandler, WKScriptMessageH
         var args: [String: Any] = [
             "match": ["id": match.id, "lat": match.lat, "lon": match.lon, "label": match.label, "source": match.source],
             "address": address, "options": Self.engineOptions(options), "baseFolder": baseFolder.path, "sources": sources,
+            "generator": BuildInfo.generator,
         ]
         if let key = googleKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { args["googleKey"] = key }
         let task = Task { @MainActor in

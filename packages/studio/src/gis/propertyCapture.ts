@@ -23,6 +23,8 @@ import {
 } from './captureExtras';
 import { drawPlantAerial, drawTreeMarker, drawWallRulers, drawZoneBoard } from './captureDrawing';
 import { captureWalls, yardDescription } from './captureReport';
+import type { CaptureGenerator } from './captureReport';
+import { appBuild } from '../app/buildInfo';
 import { wallHeight } from './captureDesign';
 import {
   bearingDeg,
@@ -627,6 +629,8 @@ export async function runPropertyCapture(params: {
   onFolder?: (folder: string) => void;
   /** The hosting app's own sources and abilities (the Mac: Apple Flyover, Look Around, Vision). */
   host?: CaptureHost;
+  /** The app and build capturing; defaults to this web build's stamp. Written into context.md and metadata.json. */
+  generator?: CaptureGenerator;
 }): Promise<{ folder: string; report: PropertyReport; design?: Project }> {
   const { match, address, options, baseFolder, signal, onEvent, host } = params;
   const googleKey = params.googleKey?.trim() || '';
@@ -642,6 +646,7 @@ export async function runPropertyCapture(params: {
     geocodedLat: match.lat,
     geocodedLon: match.lon,
     createdAt: new Date().toISOString(),
+    generator: params.generator ?? appBuild(),
     buildingTags: {},
     nearbyBuildings: 0,
     features: [],

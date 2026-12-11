@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { buildStamp } from '../../scripts/build-stamp.mjs';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -9,6 +10,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
+  define: buildStamp('Groundwork Windows', here('./package.json')),
   resolve: {
     alias: {
       '@groundwork/edition': here('./edition.tsx'),

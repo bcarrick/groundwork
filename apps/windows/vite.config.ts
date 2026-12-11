@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { buildStamp } from '../../scripts/build-stamp.mjs';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -8,6 +9,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig(({ mode }) => ({
   plugins: mode === 'single' ? [react(), viteSingleFile()] : [react()],
   // The shared Studio code imports this app's edition and platform layer by these names.
+  // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
+  define: buildStamp('Groundwork Windows (Tauri)', here('./package.json')),
   resolve: {
     alias: {
       '@groundwork/edition': here('./edition.tsx'),

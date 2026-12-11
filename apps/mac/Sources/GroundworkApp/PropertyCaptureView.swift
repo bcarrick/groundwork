@@ -191,7 +191,13 @@ struct PropertyCaptureView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WorkspaceHeader(title: "Capture Property", symbol: "camera.viewfinder") { EmptyView() }
+            WorkspaceHeader(title: "Capture Property", symbol: "camera.viewfinder") {
+                // Which build is capturing: also written at the top of each capture's context.md.
+                Text("Groundwork Native \(BuildInfo.short)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             Group {
                 if model.phase == .setup { setup } else { progressView }
             }
