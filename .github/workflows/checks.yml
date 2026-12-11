@@ -1,18 +1,31 @@
 name: Checks
 
+# Runs on Linux (the cheapest runner). Markdown-only changes skip it, and a newer push to a pull request cancels the
+# run still going for the older one. These checks also keep the Mac app's generated files in sync with the shared
+# code, so they run for apps/mac changes too.
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: Typecheck, test and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
