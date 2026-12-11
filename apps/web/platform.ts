@@ -174,6 +174,15 @@ export async function getMcpHelperPathNative(): Promise<string> {
   return '';
 }
 
+/** Groundwork for Windows (WinUI) can write its connector into Claude Desktop's config itself; this build can't. */
+export function canAddClaudeDesktopConnector(): boolean {
+  return false;
+}
+
+export async function addClaudeDesktopConnectorNative(): Promise<{ ok: boolean; message: string }> {
+  throw new Error('Adding the connector to Claude Desktop is only built into Groundwork for Windows.');
+}
+
 export interface QuickFolder {
   id: string;
   name: string;

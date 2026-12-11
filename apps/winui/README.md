@@ -40,6 +40,10 @@ For live page edits, run `npm run dev -w @groundwork/winui` and start Groundwork
 
 The app's log is at `%LOCALAPPDATA%\Groundwork\groundwork.log` (Help → Show log file).
 
+## Claude Desktop
+
+The installer's **Add Groundwork to Claude Desktop** option (on by default), **Tools → Add Groundwork to Claude Desktop**, and the button in **Assistants → Set Up Assistants…** all add `groundwork-mcp.exe` to Claude Desktop's `claude_desktop_config.json` as `groundwork-windows`. Every other setting in that file is kept, the old file is saved next to it as `claude_desktop_config.json.groundwork-backup-<time>`, and a file that isn't valid JSON is left alone. It writes to `%APPDATA%\Claude` and to the Microsoft Store build's copy under `%LOCALAPPDATA%\Packages\*Claude*\LocalCache\Roaming\Claude`, whichever exist. Quit Claude from the tray and reopen it afterwards. `Groundwork.exe --add-claude-connector` does the same without opening a window (`Services/ClaudeDesktop.cs`).
+
 ## Releases
 
 The **Release · Windows (WinUI)** workflow builds the installer and a portable zip on every `main` push that touches this app or Studio, and publishes a GitHub Release for `winui-v*` tags. Both are unsigned, so SmartScreen asks once (**More info → Run anyway**). The Checks workflow compiles the C# on Linux: the UI is built in code rather than XAML so it can.
