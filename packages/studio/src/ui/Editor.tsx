@@ -85,8 +85,11 @@ import { ContextMenu, type CtxState } from './ContextMenu';
 import { PageEditor } from '../construction/PageEditor';
 import { PresentationOverlay } from '../presentation/PresentationOverlay';
 import { AssistantsButton } from '../agent/AssistantsMenu';
+import { useFeature } from '../app/featureState';
 
 export function Editor() {
+  const camera = useFeature('camera');
+  const precision = useFeature('precision');
   const view = useStore((s) => s.view);
   const stage = useStore((s) => s.stage);
   const presentation = useStore((s) => s.presentation);
@@ -168,7 +171,7 @@ export function Editor() {
               <MapIcon size={13} />
               <span>Site plan</span>
               <div className="grow" />
-              <PlanLayersButton />
+              {precision && <PlanLayersButton />}
               <IconButton label="Zoom out" onClick={() => plan.current?.zoomBy(0.8)}>
                 <Minus size={13} />
               </IconButton>
@@ -191,8 +194,10 @@ export function Editor() {
               <div className="pane-head">
                 <Box size={13} />
                 <span>3D preview</span>
-                <QuickLightingBar />
+                {camera && <QuickLightingBar />}
                 <div className="grow" />
+                {camera && (
+                <>
                 <div className="pane-seg">
                   <button
                     className={cx(!walk && 'active')}
@@ -236,6 +241,8 @@ export function Editor() {
                 >
                   <Maximize size={13} />
                 </IconButton>
+                </>
+                )}
               </div>
             )}
             <div ref={vpHost} className="pane-canvas">
@@ -274,6 +281,13 @@ function AppBar() {
   const fast = useStore((s) => s.fastEdit);
   const leftOpen = useStore((s) => s.panel.left);
   const rightOpen = useStore((s) => s.panel.right);
+  const assistants = useFeature('assistants');
+  const fieldVisits = useFeature('fieldVisits');
+  const estimates = useFeature('estimates');
+  const capture = useFeature('propertyCapture');
+  const present = useFeature('presentation');
+  const construction = useFeature('construction');
+  const camera = useFeature('camera');
 
   const toggleDrawer = (target: StageId) => {
     if (stage === target && rightOpen) {
@@ -307,7 +321,7 @@ function AppBar() {
 
       <div className="sep" />
 
-      <AssistantsButton dark align="left" />
+      {assistants && <AssistantsButton dark align="left" />}
       {isTouchDevice() && (
         <button className="toolbar-pill" title="Back to the touch-friendly viewer" onClick={() => setLayoutOverride(null)}>
           <Smartphone size={13} /> Mobile view
@@ -335,7 +349,7 @@ function AppBar() {
       <IconButton label="Download a copy (.gwnative — opens in Groundwork on the web, Mac and Windows)" onClick={exportFlow}>
         <Download size={15} />
       </IconButton>
-      {edition.fieldApp && (
+      {fieldVisits && edition.fieldApp && (
         <IconButton label="Field visit inbox for this project" onClick={() => {
           window.open(edition.fieldApp!.inboxUrl(store.get().project.id), '_blank', 'noopener');
         }}>
@@ -368,15 +382,18 @@ function AppBar() {
       <div className="grow" />
 
       {/* Right Mac-style studio actions */}
-      <LiveBudgetGauge onOpenData={() => toggleDrawer('data')} />
+      {estimates && <LiveBudgetGauge onOpenData={() => toggleDrawer('data')} />}
 
-      <IconButton
-        label="Capture Property from Address…"
-        onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
-      >
-        <Camera size={16} />
-      </IconButton>
+      {capture && (
+        <IconButton
+          label="Capture Property from Address…"
+          onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
+        >
+          <Camera size={16} />
+        </IconButton>
+      )}
 
+      {present && (
       <button
         className={cx('toolbar-pill', stage === 'presentation' && rightOpen && 'active')}
         onClick={() => toggleDrawer('presentation')}
@@ -384,7 +401,9 @@ function AppBar() {
       >
         <Sparkles size={13} /> Present
       </button>
+      )}
 
+      {construction && (
       <button
         className={cx('toolbar-pill', stage === 'construction' && rightOpen && 'active')}
         onClick={() => toggleDrawer('construction')}
@@ -392,7 +411,9 @@ function AppBar() {
       >
         <FileText size={13} /> Plans
       </button>
+      )}
 
+      {estimates && (
       <button
         className={cx('toolbar-pill', stage === 'data' && rightOpen && 'active')}
         onClick={() => toggleDrawer('data')}
@@ -400,18 +421,25 @@ function AppBar() {
       >
         <Calculator size={13} /> Data
       </button>
+      )}
 
       <div className="sep" />
 
-      <IconButton label="Client full-screen walkthrough" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
-        <Play size={15} />
-      </IconButton>
-      <IconButton label="Media viewer" onClick={() => store.set({ dialog: { kind: 'media' } })}>
-        <Images size={15} />
-      </IconButton>
-      <IconButton label="Fast edit mode (disables shadows)" active={fast} onClick={() => store.set({ fastEdit: !fast })}>
-        <Zap size={15} />
-      </IconButton>
+      {present && (
+        <>
+          <IconButton label="Client full-screen walkthrough" onClick={() => store.set({ presentation: true, view: '3d', selection: [] })}>
+            <Play size={15} />
+          </IconButton>
+          <IconButton label="Media viewer" onClick={() => store.set({ dialog: { kind: 'media' } })}>
+            <Images size={15} />
+          </IconButton>
+        </>
+      )}
+      {camera && (
+        <IconButton label="Fast edit mode (disables shadows)" active={fast} onClick={() => store.set({ fastEdit: !fast })}>
+          <Zap size={15} />
+        </IconButton>
+      )}
       <IconButton label="Settings (F7)" onClick={() => store.set({ dialog: { kind: 'config' } })}>
         <Settings size={15} />
       </IconButton>
@@ -704,8 +732,9 @@ function OverlapStackHUD() {
   const selection = useStore((s) => s.selection);
   const objects = useStore((s) => s.project.objects);
   const [expanded, setExpanded] = useState(false);
+  const precision = useFeature('precision');
 
-  if (!stack || stack.ids.length < 2) return null;
+  if (!precision || !stack || stack.ids.length < 2) return null;
   const validIds = stack.ids.filter((id) => objects.some((o) => o.id === id));
   if (validIds.length < 2) return null;
   const activeId = selection.length === 1 && validIds.includes(selection[0]) ? selection[0] : validIds[Math.min(stack.index, validIds.length - 1)];
@@ -1011,6 +1040,7 @@ function SelectionActionBar() {
   const tool = useStore((s) => s.tool);
   const brush = useStore((s) => s.materialBrush);
   const stack = useStore((s) => s.overlapStack);
+  const precision = useFeature('precision');
   useStore((s) => s.project);
   if (selection.length === 0 || tool !== 'select' || brush) return null;
   const objs = selectedObjects();
@@ -1053,7 +1083,7 @@ function SelectionActionBar() {
           <span>Space Along</span>
         </button>
       )}
-      {stack && stack.ids.length > 1 && (
+      {precision && stack && stack.ids.length > 1 && (
         <button className="sel-bar-btn" onClick={() => tools.cycleOverlap(1)} title="Switch to next overlapping object (C)">
           <Layers size={13} />
           <span>Next layer</span>
@@ -1122,6 +1152,8 @@ function StatusBar() {
   const setbacks = useStore((s) => s.showSetbacks);
   const drainage = useStore((s) => s.showDrainage);
   const sunMap = useStore((s) => s.showSunMap);
+  const precision = useFeature('precision');
+  const analysis = useFeature('analysis');
   const [cur, setCur] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const f = (e: Event) => setCur((e as CustomEvent).detail);
@@ -1135,7 +1167,7 @@ function StatusBar() {
       <span style={{ minWidth: 215, color: 'var(--text-2)' }}>
         {cur ? `X ${fmtLen(cur.x)}  ·  Y ${fmtLen(cur.y)}  ·  Elev ${fmtLen(h)}` : 'Select a shape in the library to start drawing.'}
       </span>
-      {(['grid', 'endpoint', 'midpoint', 'edge', 'angle'] as const).map((k) => (
+      {precision && (['grid', 'endpoint', 'midpoint', 'edge', 'angle'] as const).map((k) => (
         <button key={k} className={cx('snap', snaps[k] && 'on')} onClick={() => toggle(k)}>
           {k}
         </button>
@@ -1147,6 +1179,8 @@ function StatusBar() {
       <button className={cx('snap', contours && 'on')} onClick={() => store.set({ showContours: !contours })}>
         contours
       </button>
+      {analysis && (
+      <>
       <button className={cx('snap', slope && 'on')} onClick={() => store.set({ slopeMap: !slope })}>
         slope map
       </button>
@@ -1159,6 +1193,8 @@ function StatusBar() {
       <button className={cx('snap', sunMap && 'on')} onClick={() => store.set({ showSunMap: !sunMap })} title="Toggle solar sun-hours heatmap & plant sun validation">
         sun map
       </button>
+      </>
+      )}
       <span style={{ color: 'var(--text-2)' }}>
         {sel ? `${sel} selected · ` : ''}
         {count} objects

@@ -7,6 +7,7 @@ import type { ClientRecord } from '../crm/types';
 import { currentUser } from '../cloud/auth';
 import { findShareForClient, listFeedback } from './shareCloud';
 import { ShareDialog } from './ShareDialog';
+import { useFeature } from '../app/featureState';
 
 const seenKey = (clientId: string) => `groundwork.share.seen.${clientId}`;
 
@@ -14,11 +15,13 @@ export function ShareButton({ client, options, onRefresh }: { client: ClientReco
   const [open, setOpen] = useState(false);
   const [unseen, setUnseen] = useState(0);
   const uid = currentUser()?.uid;
+  // Part of Settings → Features → Estimates & proposals.
+  const on = useFeature('estimates');
 
   useEffect(() => {
     let live = true;
     setUnseen(0);
-    if (!uid || open) return;
+    if (!uid || open || !on) return;
     void (async () => {
       try {
         const s = await findShareForClient(uid, client.id);
@@ -33,9 +36,9 @@ export function ShareButton({ client, options, onRefresh }: { client: ClientReco
     return () => {
       live = false;
     };
-  }, [uid, client.id, open]);
+  }, [uid, client.id, open, on]);
 
-  if (!uid) return null;
+  if (!uid || !on) return null;
   return (
     <>
       <button

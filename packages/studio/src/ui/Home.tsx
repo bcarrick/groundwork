@@ -47,6 +47,7 @@ import {
 } from '@groundwork/platform';
 import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
+import { useFeature } from '../app/featureState';
 import { AssistantsButton } from '../agent/AssistantsMenu';
 import { edition } from '@groundwork/edition';
 import { useMobileLayout } from './device';
@@ -98,6 +99,7 @@ const PROJECT_FILE = /\.(gwnative|json)$/i;
 
 /** First-run welcome: shown instead of an empty project list. */
 function Welcome() {
+  const capture = useFeature('propertyCapture');
   const mobile = useMobileLayout();
   return (
     <div className="welcome">
@@ -134,9 +136,11 @@ function Welcome() {
             <FilePlus2 size={16} /> New project
           </button>
         )}
-        <button className="btn btn-lg" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
-          <Camera size={16} /> Start from an address
-        </button>
+        {capture && (
+          <button className="btn btn-lg" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+            <Camera size={16} /> Start from an address
+          </button>
+        )}
         <button className="btn btn-lg" onClick={() => store.loadProject(buildDemoProject())}>
           <Sparkles size={16} /> Explore the sample
         </button>
@@ -160,7 +164,14 @@ export function Home() {
   const dragDepth = useRef(0);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quickFolders, setQuickFolders] = useState<QuickFolder[]>([]);
-  const [activeNav, setActiveNav] = useState<'recents' | 'clients' | 'field-visits' | string>('recents');
+  const [chosenNav, setActiveNav] = useState<'recents' | 'clients' | 'field-visits' | string>('recents');
+  const capture = useFeature('propertyCapture');
+  const estimates = useFeature('estimates');
+  const fieldVisitsOn = useFeature('fieldVisits');
+  const assistants = useFeature('assistants');
+  // A view whose feature was just switched off in Settings falls back to the project list.
+  const activeNav =
+    (chosenNav === 'clients' && !estimates) || (chosenNav === 'field-visits' && !fieldVisitsOn) ? 'recents' : chosenNav;
   // A constant per app, so the hook is always called (or never) in the same order.
   const fieldInbox = edition.fieldVisits?.useInbox(recents) ?? null;
   const newVisits = fieldInbox?.newCount ?? 0;
@@ -348,6 +359,7 @@ export function Home() {
           {recents.length > 0 && <span className="nav-count">{recents.length}</span>}
         </button>
 
+        {estimates && (
         <button
           className={cx('home-nav-item', activeNav === 'clients' && 'active')}
           onClick={() => {
@@ -361,8 +373,9 @@ export function Home() {
           <span className="grow" style={{ textAlign: 'left' }}>Clients</span>
           {clients.length > 0 && <span className="nav-count">{clients.length}</span>}
         </button>
+        )}
 
-        {fieldInbox && (
+        {fieldVisitsOn && fieldInbox && (
           <button
             className={cx('home-nav-item', activeNav === 'field-visits' && 'active')}
             onClick={() => {
@@ -397,10 +410,12 @@ export function Home() {
 
         <div className="home-side-tools">
         <div className="home-side-group">Tools</div>
-        <button className="home-nav-item" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
-          <Camera size={15} />
-          Start from an address…
-        </button>
+        {capture && (
+          <button className="home-nav-item" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+            <Camera size={15} />
+            Start from an address…
+          </button>
+        )}
         <button className="home-nav-item" onClick={() => store.loadProject(buildDemoProject())}>
           <Sparkles size={15} />
           Explore the sample
@@ -414,7 +429,7 @@ export function Home() {
         <div className="home-side-foot">
           {AccountChip && <AccountChip />}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {!mobile && <AssistantsButton dark align="left" dropUp />}
+            {!mobile && assistants && <AssistantsButton dark align="left" dropUp />}
             <IconButton label="Settings" onClick={() => store.set({ dialog: { kind: 'config' } })}>
               <Settings size={15} />
             </IconButton>
@@ -486,6 +501,7 @@ export function Home() {
                   </div>
                 </button>
                 )}
+                {capture && (
                 <button
                   className="home-quick-card"
                   onClick={() => store.set({ dialog: { kind: 'property-capture' } })}
@@ -498,7 +514,8 @@ export function Home() {
                     <p>Aerials, the house outline, terrain and Street View, ready to design on.</p>
                   </div>
                 </button>
-                {edition.fieldApp && (
+                )}
+                {fieldVisitsOn && edition.fieldApp && (
                   <a className="home-quick-card" href={edition.fieldApp.url} style={{ textDecoration: 'none' }}>
                     <div className="home-quick-ic"><Camera size={18} /></div>
                     <div><h3>Field Visits</h3><p>Map and document a site visit, or open a synced visit ZIP.</p></div>
@@ -643,9 +660,11 @@ export function Home() {
           <button className="btn btn-primary" onClick={newProjectFlow}>
             <FilePlus2 size={14} /> New Document
           </button>
-          <button className="btn" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
-            <Camera size={14} /> Capture Property…
-          </button>
+          {capture && (
+            <button className="btn" onClick={() => store.set({ dialog: { kind: 'property-capture' } })}>
+              <Camera size={14} /> Capture Property…
+            </button>
+          )}
           <div className="grow" />
           <button
             className="btn"

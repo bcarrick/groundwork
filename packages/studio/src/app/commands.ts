@@ -1,4 +1,5 @@
 // High-level editing commands and keyboard shortcuts.
+import { isFeatureOn } from './featureState';
 import type { AnyObject, Project } from '../model/types';
 import { store, selectedObjects, deleteObjects, addObjects, select, setStage } from './store';
 import { tools } from './tools';
@@ -320,10 +321,10 @@ export function installShortcuts() {
     } else if (mod && k === 'o') {
       ev.preventDefault();
       goHomeFlow();
-    } else if (mod && k === 'w') {
+    } else if (mod && k === 'w' && isFeatureOn('camera')) {
       ev.preventDefault();
       store.set({ view: '3d', walk: s.walk === 'walk' ? null : 'walk' });
-    } else if (mod && k === 'f') {
+    } else if (mod && k === 'f' && isFeatureOn('camera')) {
       ev.preventDefault();
       store.set({ view: '3d', walk: s.walk === 'fly' ? null : 'fly' });
     } else if (k === 'delete' || k === 'backspace') {
@@ -343,7 +344,7 @@ export function installShortcuts() {
     else if (k === 'g' && !mod) store.set({ snaps: { ...s.snaps, grid: !s.snaps.grid } });
     else if (k === 'f' && !mod) window.dispatchEvent(new CustomEvent('gw-fit'));
     else if (k === 'm' && !mod) store.set({ tool: 'measure', create: null });
-    else if (k === 'c' && !mod) {
+    else if (k === 'c' && !mod && isFeatureOn('precision')) {
       if (tools.cycleOverlap(ev.shiftKey ? -1 : 1)) ev.preventDefault();
     }
     else if (k.startsWith('arrow') && s.selection.length) {

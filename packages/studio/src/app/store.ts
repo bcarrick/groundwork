@@ -1,5 +1,6 @@
 // Global application store: project document (with undo/redo), UI state, selection and tools.
 import { produce, setAutoFreeze, type Draft } from 'immer';
+import type { FeatureFlags } from './features';
 import { useSyncExternalStore, useRef } from 'react';
 import type { AnyObject, Project, StageId, Units } from '../model/types';
 import { newProject } from '../model/defaults';
@@ -73,6 +74,8 @@ export interface Config {
   designer: string;
   logo: string;
   theme: 'light' | 'dark';
+  /** Settings → Features: which feature groups are shown. Missing entries use the defaults in features.ts. */
+  features?: FeatureFlags;
 }
 
 /** What a drawing tool will create when a shape is finished. */
