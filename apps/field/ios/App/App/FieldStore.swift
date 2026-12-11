@@ -126,6 +126,10 @@ final class FieldStore: ObservableObject {
             }
             .store(in: &cancellables)
 
+        audio.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         location.start()
     }
 
