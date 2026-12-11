@@ -151,10 +151,12 @@ function detailFacade(house: HouseObj, r: PropertyReport) {
     });
   }
 
+  // Walls with a `_ruler` photo start bare: the assistant places their openings from the photo.
+  const ruled = new Set(r.images.flatMap((im) => im.walls ?? []));
   ring.forEach((a, edge) => {
     const b = ring[(edge + 1) % ring.length];
     const length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (length < 2.2) return;
+    if (length < 2.2 || ruled.has(edge)) return;
     const bays = Math.max(1, Math.min(12, Math.round(length / 3)));
     for (let story = 0; story < stories; story++) {
       for (let bay = 0; bay < bays; bay++) {
