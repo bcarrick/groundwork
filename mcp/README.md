@@ -97,6 +97,29 @@ Add this to Antigravity's `mcp_config.json`, then choose **Connect Gemini** in G
 
 Claude works best when you give it real measurements. It can estimate layout and style from photos, but not exact sizes.
 
+## Status and troubleshooting
+
+The Assistants button in the top bar shows how each assistant is doing, and its menu explains it in plain words:
+
+| Dot | Means | What to do |
+|---|---|---|
+| Grey | Off | Turn the assistant on in the Assistants menu. |
+| Yellow, "looking…" | Groundwork is checking for the connector (it checks every few seconds). | Wait a moment. |
+| Green, "connected" | Connected; the menu names the assistant app (for example Claude Desktop) and its last action. | Ask it to design. |
+| Blue, "working…" | The assistant is running a step, with how long it has taken. | Large renders and address lookups can take a minute or two. |
+| Red, "needs attention" | Not found after 10 s, the connection dropped (the menu says why), or the last action failed (the menu shows the reason). | Follow the fix in the menu, or press **Retry now**. |
+
+No Assistants button? Turn on **Settings → Features → AI assistants**.
+
+What the connector does when something goes wrong:
+
+- A tool call made while the app isn't connected waits up to 12 s for it (so turning the assistant on right after asking works), then tells the assistant exactly what to ask the user to do.
+- If the app disconnects during a call (tab closed or reloaded, window replaced), the call fails at once with the reason instead of waiting for the timeout.
+- A connection that stops answering (laptop asleep, frozen tab) is dropped after about 30 s so the status stays honest.
+- When the assistant quits or the chat ends, the app is told, and shows "Claude closed its Groundwork connector" instead of a bare disconnect.
+- A second Groundwork tab or window takes over the connection; the first one says so.
+- Slow steps (renders, address lookups, exports) get up to 90 to 120 s; the app answers a little before the connector gives up, so the assistant gets the real reason.
+
 ## Tools
 
 | Tool | What it does |
