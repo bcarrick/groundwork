@@ -6,7 +6,7 @@ This connector lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design in Gr
 
 1. The assistant starts this MCP server (`server.mjs`) on your computer.
 2. The server serves the Groundwork app at http://localhost:7520 and waits for it to connect.
-3. In Groundwork, open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
+3. In Groundwork, turn on AI assistants under **Settings → Features** if the top bar has no **Assistants** menu, then open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
 
 Each assistant gets its own port, matching Groundwork Windows and Groundwork Native, so several can be set up at once:
 
@@ -26,7 +26,7 @@ Use http://localhost:7520. The hosted sites also work in Chrome if you allow the
 
 ## Install
 
-Requires Node.js 18 or later. Build the app once, then install the connector:
+Requires Node.js 18 or later (the rest of the monorepo uses 22). From the top of the monorepo, build the web app once (it goes to `apps/web/dist`, which the connector serves), then install the connector:
 
 ```bash
 npm install
@@ -35,7 +35,7 @@ cd mcp
 npm install
 ```
 
-Rebuild with `npm run build` after changing the app.
+Rebuild with `npm run build` at the top after changing the app. To serve a different build, set `GROUNDWORK_DIST` to its folder.
 
 ### Claude Desktop
 
@@ -96,6 +96,29 @@ Add this to Antigravity's `mcp_config.json`, then choose **Connect Gemini** in G
    - "Load the lot at [address], trace the existing driveway, then add a curved walkway to the front door." (This sends the address to OpenStreetMap.)
 
 Claude works best when you give it real measurements. It can estimate layout and style from photos, but not exact sizes.
+
+## Status and troubleshooting
+
+The Assistants button in the top bar shows how each assistant is doing, and its menu explains it in plain words:
+
+| Dot | Means | What to do |
+|---|---|---|
+| Grey | Off | Turn the assistant on in the Assistants menu. |
+| Yellow, "looking…" | Groundwork is checking for the connector (it checks every few seconds). | Wait a moment. |
+| Green, "connected" | Connected; the menu names the assistant app (for example Claude Desktop) and its last action. | Ask it to design. |
+| Blue, "working…" | The assistant is running a step, with how long it has taken. | Large renders and address lookups can take a minute or two. |
+| Red, "needs attention" | Not found after 10 s, the connection dropped (the menu says why), or the last action failed (the menu shows the reason). | Follow the fix in the menu, or press **Retry now**. |
+
+No Assistants button? Turn on **Settings → Features → AI assistants**.
+
+What the connector does when something goes wrong:
+
+- A tool call made while the app isn't connected waits up to 12 s for it (so turning the assistant on right after asking works), then tells the assistant exactly what to ask the user to do.
+- If the app disconnects during a call (tab closed or reloaded, window replaced), the call fails at once with the reason instead of waiting for the timeout.
+- A connection that stops answering (laptop asleep, frozen tab) is dropped after about 30 s so the status stays honest.
+- When the assistant quits or the chat ends, the app is told, and shows "Claude closed its Groundwork connector" instead of a bare disconnect.
+- A second Groundwork tab or window takes over the connection; the first one says so.
+- Slow steps (renders, address lookups, exports) get up to 90 to 120 s; the app answers a little before the connector gives up, so the assistant gets the real reason.
 
 ## Tools
 

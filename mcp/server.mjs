@@ -39,7 +39,7 @@ const CLIENT = CLIENTS[clientArg];
 // the connector moves to the next free one. An explicit GROUNDWORK_PORT is used as-is.
 const FIXED_PORT = process.env.GROUNDWORK_PORT ? Number(process.env.GROUNDWORK_PORT) : null;
 let PORT = FIXED_PORT ?? CLIENT.port;
-const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
+const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'web', 'dist'));
 // Any connector may serve the app, so a page from one connector's port can reach another's socket.
 const APP_PORTS = new Set([PORT, ...Object.values(CLIENTS).flatMap((c) => [0, 1, 2, 3, 4].map((i) => c.port + i))]);
 const ALLOWED_ORIGINS = new Set([
@@ -58,6 +58,13 @@ const log = (...a) => console.error('[groundwork-mcp]', ...a); // stdout is rese
 // ------------------------------------------------------------------ app connection
 let app = null; // the connected browser tab
 const pending = new Map();
+const VERSION = '0.2.0';
+// How long a tool call waits for the app to connect before giving up. The app retries every few
+// seconds, so a call made right after the user turns the assistant on still goes through.
+const CONNECT_GRACE_MS = 12000;
+const HEARTBEAT_MS = 15000;
+let everConnected = false;
+let lastDisconnect = null; // { at, reason }
 
 // The connector also serves the built Groundwork app at http://localhost:<port>, so the page and
 // the WebSocket share one local origin (no browser local-network permission needed).
@@ -104,17 +111,48 @@ const wss = new WebSocketServer({
     const origin = info.origin || info.req.headers.origin;
     if (ALLOWED_ORIGINS.has(origin)) cb(true);
     else {
-      log(`rejected connection from origin ${origin}`);
+      log(`rejected connection from origin ${origin}. Open Groundwork at http://localhost:${PORT} instead, or add the origin to GROUNDWORK_ALLOWED_ORIGINS.`);
       cb(false, 403, 'Origin not allowed');
     }
   },
 });
 wss.on('error', (e) => e.code !== 'EADDRINUSE' && log(`WebSocket server error: ${e.message}`)); // port clashes are handled above
+
+/** Who is on the other end of MCP (e.g. "Claude Desktop"), once the assistant has introduced itself. */
+function mcpClientName() {
+  const info = server?.server?.getClientVersion?.();
+  if (!info?.name) return null;
+  const n = String(info.name);
+  const pretty = /claude-ai|claude desktop/i.test(n) ? 'Claude Desktop' : /claude-code/i.test(n) ? 'Claude Code' : /codex/i.test(n) ? 'Codex' : /antigravity|gemini/i.test(n) ? 'Antigravity' : n;
+  return info.version ? `${pretty} ${info.version}` : pretty;
+}
+
+function sendWelcome(sock) {
+  try {
+    sock.send(JSON.stringify({ type: 'welcome', connector: 'groundwork-mcp', version: VERSION, client: clientArg, clientLabel: CLIENT.label, mcpClient: mcpClientName(), port: PORT }));
+  } catch {
+    /* the socket closed already */
+  }
+}
+
+function rejectPending(message) {
+  for (const [id, p] of pending) {
+    clearTimeout(p.timer);
+    p.reject(new Error(message));
+    pending.delete(id);
+  }
+}
+
 wss.on('connection', (sock) => {
-  if (app) app.close(4000, 'replaced by a newer Groundwork tab');
+  if (app) app.close(4000, 'Another Groundwork window connected to this assistant');
   app = sock;
+  everConnected = true;
+  sock.isAlive = true;
   log('Groundwork app connected');
+  sendWelcome(sock);
+  sock.on('pong', () => (sock.isAlive = true));
   sock.on('message', (raw) => {
+    sock.isAlive = true;
     let msg;
     try {
       msg = JSON.parse(String(raw));
@@ -126,32 +164,77 @@ wss.on('connection', (sock) => {
       const p = pending.get(msg.id);
       pending.delete(msg.id);
       clearTimeout(p.timer);
-      msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || 'Tool failed in the app'));
+      msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || `${p.tool} failed in the Groundwork app (no reason given).`));
     }
   });
-  sock.on('close', () => {
-    if (app === sock) app = null;
-    log('Groundwork app disconnected');
+  sock.on('close', (code, reason) => {
+    if (app !== sock) return;
+    app = null;
+    const why = code === 4000 ? 'another Groundwork window took over' : code === 1001 ? 'the Groundwork tab was closed or reloaded' : 'the Groundwork app went away';
+    lastDisconnect = { at: Date.now(), reason: why };
+    log(`Groundwork app disconnected (${why}${reason?.length ? `: ${reason}` : ''})`);
+    // Fail calls now instead of letting them sit until their timeout.
+    rejectPending(`Groundwork disconnected while working (${why}). Nothing after the last finished step was applied. Ask the user to check that Groundwork is open with ${CLIENT.label} turned on, then try again.`);
   });
 });
 
-function callApp(tool, args, timeoutMs = 60000) {
-  return new Promise((resolve, reject) => {
-    if (!app || app.readyState !== 1) {
-      reject(
-        new Error(
-          `The Groundwork app is not connected. Ask the user to open Groundwork (http://localhost:7520, or the hosted app) and choose "${CLIENT.menu}" in the Assistants menu in the top bar.`,
-        ),
-      );
-      return;
+// Drop connections that stopped answering (laptop slept, tab frozen), so status and errors stay honest.
+const heartbeat = setInterval(() => {
+  for (const sock of wss.clients) {
+    if (sock.isAlive === false) {
+      log('Groundwork app stopped responding; closing the connection');
+      sock.terminate();
+      continue;
     }
+    sock.isAlive = false;
+    try {
+      sock.ping();
+    } catch {
+      /* closing */
+    }
+  }
+}, HEARTBEAT_MS);
+heartbeat.unref?.();
+
+function notConnectedMessage() {
+  const where = `http://localhost:${PORT}`;
+  const steps = `1) Open Groundwork (${where} works best). 2) In the top bar, open Assistants and choose "${CLIENT.menu}" (no Assistants button? turn on Settings > Features > AI assistants). The dot turns green when it is connected. Then try again.`;
+  if (lastDisconnect && Date.now() - lastDisconnect.at < 10 * 60000) {
+    return `The Groundwork app disconnected ${Math.round((Date.now() - lastDisconnect.at) / 1000)} s ago (${lastDisconnect.reason}) and has not come back. Ask the user to: ${steps}`;
+  }
+  if (everConnected) return `The Groundwork app is not connected right now. Ask the user to: ${steps}`;
+  return `The Groundwork app has not connected to this ${CLIENT.label} connector yet (it is listening on port ${PORT}). Ask the user to: ${steps} If Groundwork shows "Not found", the app and this connector may be using different ports; see Assistants > Set Up Assistants.`;
+}
+
+async function waitForApp(ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (app && app.readyState === 1) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return !!(app && app.readyState === 1);
+}
+
+async function callApp(tool, args, timeoutMs = 60000) {
+  if (!(app && app.readyState === 1) && !(await waitForApp(CONNECT_GRACE_MS))) throw new Error(notConnectedMessage());
+  return new Promise((resolve, reject) => {
     const id = randomUUID();
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error(`The app did not answer ${tool} within ${Math.round(timeoutMs / 1000)} s.`));
+      reject(
+        new Error(
+          `Groundwork did not finish ${tool} within ${Math.round(timeoutMs / 1000)} s. The app may still be busy (large renders and address lookups are slow) or its tab may be in the background. Call get_design to see what was applied before retrying, and ask the user to keep the Groundwork tab visible.`,
+        ),
+      );
     }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    app.send(JSON.stringify({ type: 'call', id, tool, args }));
+    pending.set(id, { resolve, reject, timer, tool });
+    try {
+      app.send(JSON.stringify({ type: 'call', id, tool, args, timeoutMs }));
+    } catch (e) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(new Error(`Could not send ${tool} to Groundwork (${e.message}). ${notConnectedMessage()}`));
+    }
   });
 }
 
@@ -175,7 +258,7 @@ Recommended workflow
 
 Every change is one undo step in the app; the user can see and adjust everything you do.`;
 
-const server = new McpServer({ name: 'groundwork', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+const server = new McpServer({ name: 'groundwork', version: VERSION }, { instructions: INSTRUCTIONS });
 
 const len = z.union([z.number(), z.string()]).describe('number in project units, or a string with units like "12\'6\\"" or "3.5m"');
 const point = z.array(z.union([z.number(), z.string()])).min(2).max(4).describe('[x, y] or [x, y, bulge]');
@@ -378,10 +461,21 @@ tool('undo', 'Undo the last change(s) in the app.', { steps: z.number().optional
 
 // ------------------------------------------------------------------ start
 const transport = new StdioServerTransport();
+server.server.oninitialized = () => {
+  log(`assistant connected over MCP: ${mcpClientName() ?? 'unknown client'}`);
+  if (app && app.readyState === 1) sendWelcome(app);
+};
 await server.connect(transport);
 log('MCP server ready (stdio)');
 
 const shutdown = () => {
+  clearInterval(heartbeat);
+  // Tell the app why it is losing the connection, so it can say "Claude closed" instead of a bare disconnect.
+  try {
+    app?.close(4001, `${CLIENT.label} closed the Groundwork connector`);
+  } catch {
+    /* ignore */
+  }
   wss.close();
   http.close();
   process.exit(0);

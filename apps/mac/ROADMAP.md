@@ -6,7 +6,7 @@ Groundwork Native is a full rewrite of Groundwork as a Mac app in Swift, SwiftUI
 
 | Topic | Decision |
 |---|---|
-| Repository | This repo, separate from the web app |
+| Repository | `apps/mac` in the groundwork monorepo (Dec 2026), its own Swift package next to the shared TypeScript code; it started as the separate groundwork-native repo |
 | Platforms | macOS 15 and later, Apple silicon and Intel |
 | UI | SwiftUI, with AppKit views where SwiftUI falls short (the 2D plan canvas) |
 | 3D | RealityKit (`RealityView`), custom meshes built from the project model |
@@ -116,4 +116,4 @@ Rough sizes are relative, not dates.
 - Paths use DXF bulges (`b` = tan(sweep/4)) exactly as in the web app's `src/geom/path.ts`.
 - Fields the native app doesn't use yet (pages, storyboard, cameras, markup and so on) are kept as raw JSON so saving never drops data.
 - The Claude connector's tools (`Sources/GroundworkConnector/ToolSchemas.swift`) match the web connector's except for the differences listed in `scripts/check-tool-schemas.mjs`; run it after either changes. `AgentToolSchemaTests` checks that the Mac code reads every option the list offers.
-- Catalog JSON in `Sources/GroundworkCore/Resources` (plants, items, materials, wall presets) is generated from the web app's TypeScript catalogs: don't edit it here. After a catalog changes there, run `npm run catalogs:native` in the web repo (`-- --check` only compares).
+- Catalog JSON in `Sources/GroundworkCore/Resources` (plants, items, materials, wall presets) is generated from the web app's TypeScript catalogs: don't edit it here. After a catalog changes there, run `npm run catalogs:native` at the top of the monorepo (`-- --check` only compares).

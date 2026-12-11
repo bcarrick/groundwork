@@ -131,6 +131,13 @@ enum AssistantClient {
     }
 }
 
+/// A tool call that failed in Groundwork, kept for the Assistants menu.
+struct AssistantFailure: Equatable {
+    let tool: String
+    let message: String
+    let at: Date
+}
+
 @MainActor
 @Observable
 final class AssistantBridge {
@@ -150,8 +157,26 @@ final class AssistantBridge {
     /// Ports with a connected connector.
     private(set) var connectedPorts: Set<Int> = []
     private(set) var lastTool: String?
+    private(set) var lastToolAt: Date?
+    /// The tool running now, and since when.
+    private(set) var busyTool: String?
+    private(set) var busySince: Date?
+    /// The last tool that failed, with Groundwork's reason.
+    private(set) var lastFailure: AssistantFailure?
+    /// When Groundwork started looking for the connector without finding it.
+    private(set) var searchingSince: Date?
+    /// Set when a working connection dropped, until it comes back.
+    private(set) var droppedAt: Date?
 
     var status: Status { !enabled ? .off : connectedPorts.isEmpty ? .connecting : .connected }
+    var displayName: String { client.name }
+    var kind: AssistantClient { client }
+
+    /// Looks for the connector again right away (the menu's Retry Now).
+    func retryNow() {
+        guard enabled else { return }
+        connect()
+    }
     var sharedProjectName: String? { enabled ? sharedEditor?.project().name : nil }
 
     private var sharedEditor: EditorHandle?
@@ -221,10 +246,15 @@ final class AssistantBridge {
         for task in callsInFlight.values { task.cancel() }
         callsInFlight = [:]
         connectedPorts = []
+        busyTool = nil
+        busySince = nil
+        searchingSince = nil
+        droppedAt = nil
     }
 
     private func connect() {
         disconnect()
+        searchingSince = .now
         let gen = generation
         let first = Self.basePort + client.portOffset
         for port in first..<(first + 10) { link(port, gen) }
@@ -243,6 +273,8 @@ final class AssistantBridge {
                 try await t.send(.string(String(decoding: try JSONSerialization.data(withJSONObject: hello), as: UTF8.self)))
                 guard gen == generation else { return }
                 connectedPorts.insert(port)
+                searchingSince = nil
+                droppedAt = nil
                 while gen == generation {
                     let msg = try await t.receive()
                     if case .string(let s) = msg { handle(s, on: t, generation: gen) }
@@ -250,7 +282,13 @@ final class AssistantBridge {
             } catch {
                 t.cancel()
                 guard gen == generation else { return }
-                connectedPorts.remove(port)
+                if connectedPorts.remove(port) != nil, connectedPorts.isEmpty {
+                    // A working connection dropped: the chat ended, the assistant quit, or the helper crashed.
+                    droppedAt = .now
+                    searchingSince = .now
+                    busyTool = nil
+                    busySince = nil
+                }
                 try? await Task.sleep(for: .seconds(2.5))
                 link(port, gen)
             }
@@ -262,9 +300,19 @@ final class AssistantBridge {
               let msg = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), msg["type"]?.stringValue == "call",
               let id = msg["id"]?.stringValue, let tool = msg["tool"]?.stringValue else { return }
         lastTool = tool
+        lastToolAt = .now
+        busyTool = tool
+        busySince = .now
         let request = UUID()
         callsInFlight[request] = Task {
-            defer { callsInFlight.removeValue(forKey: request) }
+            defer {
+                callsInFlight.removeValue(forKey: request)
+                if callsInFlight.isEmpty {
+                    busyTool = nil
+                    busySince = nil
+                }
+                lastToolAt = .now
+            }
             var reply: [String: Any] = ["type": "result", "id": id]
             do {
                 try Task.checkCancellation()
@@ -278,6 +326,9 @@ final class AssistantBridge {
             } catch {
                 reply["ok"] = false
                 reply["error"] = error.localizedDescription
+                if !(error is CancellationError) {
+                    lastFailure = AssistantFailure(tool: tool, message: error.localizedDescription, at: .now)
+                }
             }
             if enabled, gen == generation, let data = try? JSONSerialization.data(withJSONObject: reply) {
                 try? await t.send(.string(String(decoding: data, as: UTF8.self)))
@@ -293,6 +344,36 @@ enum ClaudeDesktopSetup {
     static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-mcp") }
     static var configURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
+    }
+
+    enum InstallState: Equatable {
+        case noClaudeDesktop
+        case notAdded
+        case added
+        /// The config points at another copy of Groundwork (for example one still in Downloads).
+        case otherCopy(String)
+    }
+
+    private static var cached: (state: InstallState, at: Date)?
+
+    /// Whether Claude Desktop's config starts this copy's connector. Re-read at most every few seconds.
+    static var installState: InstallState {
+        if let c = cached, Date.now.timeIntervalSince(c.at) < 5 { return c.state }
+        let state = readInstallState()
+        cached = (state, .now)
+        return state
+    }
+
+    private static func readInstallState() -> InstallState {
+        guard let data = try? Data(contentsOf: configURL) else {
+            let appInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") != nil
+            return appInstalled ? .notAdded : .noClaudeDesktop
+        }
+        guard let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let servers = config["mcpServers"] as? [String: Any],
+              let entry = servers["groundwork-native"] as? [String: Any],
+              let command = entry["command"] as? String else { return .notAdded }
+        return command == helperURL.path ? .added : .otherCopy(command)
     }
 
     /// Adds the connector to Claude Desktop's config after asking. Keeps a backup of the old config.
@@ -316,9 +397,11 @@ enum ClaudeDesktopSetup {
             config["mcpServers"] = servers
             let out = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
             try out.write(to: configURL, options: .atomic)
+            cached = nil
+            AssistantBridge.claude.setClaudeEnabled(true)
             let done = NSAlert()
             done.messageText = "Connector added"
-            done.informativeText = "Restart Claude Desktop. In Groundwork, open Assistants and choose Connect Claude."
+            done.informativeText = "Quit and reopen Claude Desktop, then start a chat. Claude connection is turned on in Groundwork, and the Assistants menu shows when Claude is connected."
             done.runModal()
         } catch {
             NSAlert(error: error).runModal()
@@ -365,4 +448,120 @@ enum AntigravitySetup {
             NSAlert(error: error).runModal()
         }
     }
+}
+
+// MARK: - Plain-language status
+
+/// What the Assistants menu says about one connection: a title, a short detail, and what to do.
+struct AssistantStatusSummary {
+    enum Tone { case off, searching, ok, busy, problem }
+    let tone: Tone
+    let title: String
+    let detail: String?
+    let fix: String?
+}
+
+extension AssistantBridge {
+    /// How long Groundwork looks before it says "not found" instead of "looking".
+    static let notFoundAfter: TimeInterval = 10
+    /// How long a failed action stays in the menu.
+    static let failureVisibleFor: TimeInterval = 90
+
+    static func toolLabel(_ tool: String) -> String {
+        switch tool {
+        case "get_design": "reading the design"
+        case "search_catalog": "searching the catalog"
+        case "new_project": "starting a project"
+        case "set_site": "setting up the lot"
+        case "load_lot_from_address": "loading the lot"
+        case "add_object": "adding an element"
+        case "add_opening": "adding a door or window"
+        case "place_plants": "placing plants"
+        case "place_items": "placing objects"
+        case "update_object": "editing"
+        case "delete_objects": "deleting"
+        case "set_terrain": "shaping terrain"
+        case "set_environment": "changing lighting"
+        case "render_3d": "rendering 3D"
+        case "render_plan": "checking the plan"
+        case "get_quantities": "reading quantities"
+        case "save_project": "saving"
+        case "export_ar": "exporting"
+        case "undo": "undoing"
+        default: tool.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
+    private var setupFix: String {
+        switch kind {
+        case .claude:
+            switch ClaudeDesktopSetup.installState {
+            case .noClaudeDesktop:
+                return "Install Claude Desktop, or add the connector to Claude Code, then open a chat."
+            case .notAdded:
+                return "Claude Desktop doesn't have the Groundwork connector yet. Choose Add Groundwork to Claude Desktop…, then reopen Claude."
+            case .otherCopy:
+                return "Claude Desktop starts another copy of Groundwork. Choose Add Groundwork to Claude Desktop… to point it here, then reopen Claude."
+            case .added:
+                return "Open Claude Desktop and start a chat; Claude starts the connector and Groundwork finds it."
+            }
+        case .chatGPT:
+            return "Start Codex or the tunnel with the Groundwork connector (see ChatGPT…)."
+        case .gemini:
+            return "Open Antigravity with the Groundwork connector (Groundwork menu > Add Connector to Antigravity…)."
+        }
+    }
+
+    func summary(now: Date = .now) -> AssistantStatusSummary {
+        let name = displayName
+        switch status {
+        case .off:
+            return AssistantStatusSummary(tone: .off, title: "\(name) is off", detail: nil, fix: nil)
+        case .connected:
+            if let tool = busyTool {
+                let secs = Int(now.timeIntervalSince(busySince ?? now))
+                return AssistantStatusSummary(
+                    tone: .busy, title: "\(name) is \(Self.toolLabel(tool))…",
+                    detail: secs >= 3 ? "Working for \(secs) s" : nil,
+                    fix: secs >= 45 ? "Large renders and address lookups can take a minute or two." : nil)
+            }
+            if let f = lastFailure, now.timeIntervalSince(f.at) < Self.failureVisibleFor {
+                return AssistantStatusSummary(
+                    tone: .problem, title: "\(name)'s last action failed",
+                    detail: "\(Self.toolLabel(f.tool).capitalizedFirst): \(f.message)",
+                    fix: "\(name) was told why and can try again.")
+            }
+            let last = lastTool.map { tool in
+                "Last: \(Self.toolLabel(tool)), \(Self.ago(now.timeIntervalSince(lastToolAt ?? now)))"
+            }
+            return AssistantStatusSummary(tone: .ok, title: "\(name) connected", detail: last ?? "Ask \(name) to design something.", fix: nil)
+        case .connecting:
+            if droppedAt != nil {
+                return AssistantStatusSummary(
+                    tone: .problem, title: "\(name) disconnected",
+                    detail: "The chat may have ended or \(name) quit. Groundwork reconnects when it's back.",
+                    fix: setupFix)
+            }
+            let waited = now.timeIntervalSince(searchingSince ?? now)
+            if waited < Self.notFoundAfter {
+                return AssistantStatusSummary(tone: .searching, title: "Looking for \(name)…", detail: nil, fix: nil)
+            }
+            return AssistantStatusSummary(
+                tone: .problem, title: "\(name) not found",
+                detail: "No \(name) connector is running on this Mac. Groundwork keeps checking.",
+                fix: setupFix)
+        }
+    }
+
+    static func ago(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds)
+        if s < 5 { return "just now" }
+        if s < 60 { return "\(s) s ago" }
+        if s < 3600 { return "\(s / 60) min ago" }
+        return "\(s / 3600) h ago"
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

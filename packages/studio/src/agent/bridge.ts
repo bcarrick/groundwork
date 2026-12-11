@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { runAgentTool, AGENT_TOOL_NAMES } from './agentTools';
 import { edition } from '@groundwork/edition';
 import { store } from '../app/store';
+import { toolLabel } from './assistantStatus';
 
 export const DEFAULT_PORT = 7521;
 const CLAUDE_PORTS = [7521, 7520, 7522, 7523, 7524, 7525];
@@ -20,8 +21,50 @@ export interface BridgeState {
   lastTool: string | null;
   lastAt: number | null;
   calls: number;
+  /** Why the connection dropped, in plain words (null while connected or never connected). */
   error: string | null;
   sharedProjectName?: string | null;
+  /** The tool running now, if any. */
+  busy: { tool: string; since: number } | null;
+  /** The last tool that failed, shown in the menu for a while. */
+  lastError: { tool: string | null; message: string; at: number } | null;
+  /** What the connector said about itself when it connected (newer connectors only). */
+  connector: { version?: string; mcpClient?: string | null } | null;
+  /** When the app started looking without finding a connector. */
+  searchingSince: number | null;
+}
+
+/** A tool call the connector gave up on still finishes in the app; this is how long the app waits by default. */
+const DEFAULT_TOOL_TIMEOUT_MS = 120000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, tool: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `Groundwork took longer than ${Math.round(ms / 1000)} s ${toolLabel(tool)}. It may still finish in the app; call get_design to see what was applied before trying again.`,
+          ),
+        ),
+      ms,
+    );
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+function closeReason(code: number, name: string): string | null {
+  if (code === 4000) return `Another Groundwork window or tab took over ${name}. Turn ${name} off there, or close it, to use ${name} here.`;
+  if (code === 4001) return `${name} closed its Groundwork connector (the chat ended or ${name} quit). Open ${name} again to reconnect.`;
+  return null;
 }
 
 export interface AssistantsState {
@@ -31,6 +74,7 @@ export interface AssistantsState {
 }
 
 class AssistantChannel {
+  private readonly name: string;
   private readonly ports: number[];
   private readonly persistKey: string | null;
   state: BridgeState;
@@ -38,7 +82,8 @@ class AssistantChannel {
   private retryTimer: number | null = null;
   private onChange: () => void;
 
-  constructor(ports: number[], persistKey: string | null, onChange: () => void) {
+  constructor(name: string, ports: number[], persistKey: string | null, onChange: () => void) {
+    this.name = name;
     this.ports = ports;
     this.persistKey = persistKey;
     this.onChange = onChange;
@@ -62,6 +107,10 @@ class AssistantChannel {
       calls: 0,
       error: null,
       sharedProjectName: null,
+      busy: null,
+      lastError: null,
+      connector: null,
+      searchingSince: null,
     };
   }
 
@@ -91,12 +140,14 @@ class AssistantChannel {
         }
       }
       this.sockets.clear();
-      this.setState({ enabled: false, status: 'off', error: null, sharedProjectName: null });
+      this.setState({ enabled: false, status: 'off', error: null, sharedProjectName: null, busy: null, searchingSince: null, connector: null });
       return;
     }
+    const open = [...this.sockets.values()].some((s) => s.readyState === WebSocket.OPEN);
     this.setState({
       enabled: true,
-      status: this.sockets.size ? 'connected' : 'connecting',
+      status: open ? 'connected' : 'connecting',
+      searchingSince: open ? null : (this.state.searchingSince ?? Date.now()),
       error: null,
       sharedProjectName: sharedProjectName ?? (store.get().screen === 'editor' ? store.get().project.name : null),
     });
@@ -109,6 +160,17 @@ class AssistantChannel {
       this.setEnabled(false);
       this.setEnabled(true);
     }
+  }
+
+  /** Look for the connector now instead of waiting for the next scheduled check. */
+  retryNow() {
+    if (!this.state.enabled) return;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.setState({ searchingSince: this.state.status === 'connected' ? null : Date.now(), error: null });
+    this.probe();
   }
 
   private probe() {
@@ -127,7 +189,9 @@ class AssistantChannel {
       }
       this.sockets.set(port, sock);
       sock.onopen = () => {
-        this.setState({ status: 'connected', port, error: null });
+        const wasConnected = this.state.status === 'connected';
+        this.setState({ status: 'connected', port, error: null, searchingSince: null });
+        if (!wasConnected) store.toast(`${this.name} connected to Groundwork`, 'success');
         sock.send(
           JSON.stringify({
             type: 'hello',
@@ -145,24 +209,47 @@ class AssistantChannel {
         } catch {
           return;
         }
+        if (msg?.type === 'welcome') {
+          this.setState({ connector: { version: typeof msg.version === 'string' ? msg.version : undefined, mcpClient: typeof msg.mcpClient === 'string' ? msg.mcpClient : null } });
+          return;
+        }
         if (msg?.type !== 'call' || typeof msg.id !== 'string' || typeof msg.tool !== 'string') return;
-        this.setState({ lastTool: msg.tool, lastAt: Date.now(), calls: this.state.calls + 1 });
+        const tool: string = msg.tool;
+        this.setState({ lastTool: tool, lastAt: Date.now(), calls: this.state.calls + 1, busy: { tool, since: Date.now() } });
+        // Answer a little before the connector gives up, so the assistant gets our reason, not a bare timeout.
+        const limit = typeof msg.timeoutMs === 'number' && msg.timeoutMs > 5000 ? msg.timeoutMs - 2000 : DEFAULT_TOOL_TIMEOUT_MS;
+        let reply: Record<string, unknown>;
         try {
           const blocked = edition.cloud?.assistantBlockedReason();
           if (blocked) throw new Error(blocked);
-          const result = await runAgentTool(msg.tool, msg.args);
-          sock.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result }));
+          const result = await withTimeout(runAgentTool(tool, msg.args), limit, tool);
+          reply = { type: 'result', id: msg.id, ok: true, result };
+          this.setState({ busy: null, lastAt: Date.now() });
         } catch (e) {
-          sock.send(JSON.stringify({ type: 'result', id: msg.id, ok: false, error: (e as Error).message }));
+          const message = (e as Error)?.message || String(e) || 'Unknown error';
+          reply = { type: 'result', id: msg.id, ok: false, error: message };
+          this.setState({ busy: null, lastAt: Date.now(), lastError: { tool, message, at: Date.now() } });
+        }
+        try {
+          sock.send(JSON.stringify(reply));
+        } catch {
+          // The connector went away mid-call; onclose reports it.
         }
       };
-      sock.onclose = () => {
+      sock.onclose = (ev) => {
         if (this.sockets.get(port) === sock) this.sockets.delete(port);
         const anyOpen = [...this.sockets.values()].some((s) => s.readyState === WebSocket.OPEN);
         if (!this.state.enabled) {
           this.setState({ status: 'off' });
         } else if (!anyOpen) {
-          this.setState({ status: 'waiting' });
+          const wasConnected = this.state.status === 'connected' && this.state.port === port;
+          if (wasConnected) {
+            const reason = closeReason(ev.code, this.name) ?? `${this.name}'s connector stopped (the chat may have ended or ${this.name} quit). Groundwork will reconnect when it comes back.`;
+            store.toast(`${this.name} disconnected. ${reason}`, 'info');
+            this.setState({ status: 'waiting', busy: null, error: reason, searchingSince: Date.now(), connector: null });
+          } else if (this.state.status !== 'waiting' || this.state.searchingSince == null) {
+            this.setState({ status: 'waiting', searchingSince: this.state.searchingSince ?? Date.now() });
+          }
           this.scheduleRetry();
         }
       };
@@ -190,9 +277,9 @@ function notify() {
   listeners.forEach((l) => l());
 }
 
-const claudeChannel = new AssistantChannel(CLAUDE_PORTS, KEY, notify);
-const chatgptChannel = new AssistantChannel(CHATGPT_PORTS, null, notify);
-const geminiChannel = new AssistantChannel(GEMINI_PORTS, GEMINI_KEY, notify);
+const claudeChannel = new AssistantChannel('Claude', CLAUDE_PORTS, KEY, notify);
+const chatgptChannel = new AssistantChannel('ChatGPT', CHATGPT_PORTS, null, notify);
+const geminiChannel = new AssistantChannel('Gemini', GEMINI_PORTS, GEMINI_KEY, notify);
 snapshot = { claude: claudeChannel.state, chatgpt: chatgptChannel.state, gemini: geminiChannel.state };
 
 export function useAssistants(): AssistantsState {
@@ -228,6 +315,11 @@ export function stopSharingWithChatGPT() {
 
 export function setGeminiEnabled(on: boolean) {
   geminiChannel.setEnabled(on);
+}
+
+/** Look for an assistant's connector right away (the "Retry now" button). */
+export function retryAssistant(which: keyof AssistantsState) {
+  ({ claude: claudeChannel, chatgpt: chatgptChannel, gemini: geminiChannel })[which].retryNow();
 }
 
 export function startBridgeIfEnabled() {
