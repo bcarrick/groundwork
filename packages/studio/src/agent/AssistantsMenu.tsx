@@ -2,21 +2,90 @@
 // assistant runs its own copy of the connector on its own port; the app connects to the ones the user turns on here.
 // The web app's connector is mcp/server.mjs (run with Node); Groundwork Windows bundles it as groundwork-mcp.exe.
 import { useEffect, useRef, useState } from 'react';
-import { MessageSquare, Sparkles, Wand2, Check, Copy, ExternalLink, Share2, Square, X, Settings2 } from 'lucide-react';
+import { MessageSquare, Sparkles, Wand2, Check, Copy, ExternalLink, Share2, Square, X, Settings2, RefreshCw } from 'lucide-react';
 import {
   useAssistants,
   setBridgeEnabled,
   setGeminiEnabled,
   shareProjectWithChatGPT,
   stopSharingWithChatGPT,
+  retryAssistant,
+  type AssistantsState,
+  type BridgeState,
 } from './bridge';
+import { describeAssistant, TONE_COLORS, type AssistantStatus, type AssistantTone } from './assistantStatus';
 import { store, useStore } from '../app/store';
 import { getMcpHelperPathNative, isTauri } from '@groundwork/platform';
 import { edition } from '@groundwork/edition';
 import { Button, TextInput } from '../ui/kit';
 
+const NAMES: Record<keyof AssistantsState, string> = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+
+function statusContext() {
+  const hostedPage = typeof location !== 'undefined' && location.protocol === 'https:' && !isTauri();
+  return { now: Date.now(), host: isTauri() ? ('windows' as const) : ('web' as const), hostedPage };
+}
+
+export function describe(st: BridgeState, which: keyof AssistantsState): AssistantStatus {
+  return describeAssistant(st, NAMES[which], statusContext());
+}
+
+/** Re-renders every second while an assistant is on, so "working for 12 s" and "not found" stay current. */
+function useTicker(on: boolean) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+}
+
+const TONE_RANK: Record<AssistantTone, number> = { busy: 4, error: 3, ok: 2, searching: 1, off: 0 };
+
+/** Status block for one assistant: what is happening, and what to do about it. */
+export function AssistantStatusBlock(p: { which: keyof AssistantsState; st: BridgeState; onSetUp?: () => void; compact?: boolean }) {
+  const d = describe(p.st, p.which);
+  // Retry and setup help only when the link itself is the problem, not when a connected assistant's action failed.
+  const showActions = p.st.status !== 'connected' && (d.tone === 'error' || d.tone === 'searching');
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 3,
+        padding: p.compact ? '4px 8px 6px 30px' : '8px 10px',
+        borderRadius: 6,
+        fontSize: 12,
+        background: p.compact ? undefined : d.tone === 'error' ? 'rgba(255,107,107,0.10)' : 'rgba(134,142,150,0.08)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+        <span style={{ width: 8, height: 8, borderRadius: 4, background: TONE_COLORS[d.tone], display: 'inline-block', flex: 'none' }} />
+        {d.title}
+      </div>
+      <div style={{ opacity: 0.8, lineHeight: 1.35 }}>{d.detail}</div>
+      {d.fix && <div style={{ opacity: 0.8, lineHeight: 1.35 }}>{d.fix}</div>}
+      {showActions && (
+        <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+          <button className="btn btn-sm btn-ghost" style={{ color: 'inherit', padding: '2px 6px' }} onClick={() => retryAssistant(p.which)}>
+            <RefreshCw size={12} /> Retry now
+          </button>
+          {p.onSetUp && (
+            <button className="btn btn-sm btn-ghost" style={{ color: 'inherit', padding: '2px 6px' }} onClick={p.onSetUp}>
+              <Settings2 size={12} /> Set Up…
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; dropUp?: boolean }) {
-  const { claude, chatgpt, gemini } = useAssistants();
+  const all = useAssistants();
+  const { claude, chatgpt, gemini } = all;
   const inEditor = useStore((s) => s.screen === 'editor' && !s.viewOnly);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -32,20 +101,21 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
 
   const anyConnected = claude.status === 'connected' || chatgpt.status === 'connected' || gemini.status === 'connected';
   const anyEnabled = claude.enabled || chatgpt.enabled || gemini.enabled;
-  const dotColor = anyConnected ? '#51cf66' : anyEnabled ? '#fab005' : '#868e96';
-  const label = gemini.enabled
-    ? gemini.status === 'connected'
-      ? 'Gemini live'
-      : 'Gemini waiting…'
-    : chatgpt.enabled
-      ? chatgpt.status === 'connected'
-        ? 'ChatGPT live'
-        : 'ChatGPT waiting…'
-      : claude.enabled
-        ? claude.status === 'connected'
-          ? 'Claude connected'
-          : 'Claude waiting…'
-        : 'Assistants';
+  useTicker(anyEnabled);
+  // The toolbar shows the assistant that most needs attention: working, then failing, then connected.
+  const order: (keyof AssistantsState)[] = ['claude', 'chatgpt', 'gemini'];
+  const lead = order
+    .filter((k) => all[k].enabled)
+    .map((k) => ({ k, d: describe(all[k], k) }))
+    .sort((a, b) => TONE_RANK[b.d.tone] - TONE_RANK[a.d.tone])[0];
+  const dotColor = lead ? TONE_COLORS[lead.d.tone] : TONE_COLORS.off;
+  const short: Record<AssistantTone, string> = { busy: 'working…', error: 'needs attention', ok: 'connected', searching: 'looking…', off: 'off' };
+  // Problems and work in progress say what is happening ("Gemini not found", "Claude is rendering 3D…").
+  const label = !lead ? 'Assistants' : lead.d.tone === 'error' || lead.d.tone === 'busy' ? lead.d.title : `${NAMES[lead.k]} ${short[lead.d.tone]}`;
+  const openSetup = () => {
+    setOpen(false);
+    store.set({ dialog: { kind: 'chatgpt' } });
+  };
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
@@ -61,7 +131,8 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             : undefined
         }
         onClick={() => setOpen((v) => !v)}
-        title="Connect ChatGPT or Claude to design in Groundwork"
+        title={lead ? `${lead.d.title}. ${lead.d.detail}` : 'Connect ChatGPT or Claude to design in Groundwork'}
+        aria-label={lead ? `Assistants: ${lead.d.title}` : 'Assistants'}
       >
         <MessageSquare size={14} />
         <span style={{ width: 8, height: 8, borderRadius: 4, background: dotColor, display: 'inline-block' }} />
@@ -75,6 +146,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             ...(p.align === 'left' ? { left: 0 } : { right: 0 }),
             ...(p.dropUp ? { bottom: 'calc(100% + 6px)' } : { top: 'calc(100% + 6px)' }),
             minWidth: 230,
+            maxWidth: 340,
             background: '#1e2228',
             color: '#f1f3f5',
             border: '1px solid rgba(255,255,255,0.14)',
@@ -127,6 +199,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             {claude.enabled ? 'Disconnect Claude' : 'Connect Claude'}
             {claude.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Live</span>}
           </button>
+          {claude.enabled && <AssistantStatusBlock which="claude" st={claude} onSetUp={openSetup} compact />}
 
           <button
             className="btn btn-sm btn-ghost"
@@ -140,6 +213,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             {gemini.enabled ? 'Disconnect Gemini (Antigravity)' : 'Connect Gemini (Antigravity)'}
             {gemini.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Live</span>}
           </button>
+          {gemini.enabled && <AssistantStatusBlock which="gemini" st={gemini} onSetUp={openSetup} compact />}
 
           {chatgpt.enabled && (
             <button
@@ -154,16 +228,14 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
               Stop Sharing with ChatGPT
             </button>
           )}
+          {chatgpt.enabled && <AssistantStatusBlock which="chatgpt" st={chatgpt} onSetUp={openSetup} compact />}
 
           <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 4px' }} />
 
           <button
             className="btn btn-sm btn-ghost"
             style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
-            onClick={() => {
-              setOpen(false);
-              store.set({ dialog: { kind: 'chatgpt' } });
-            }}
+            onClick={openSetup}
           >
             <Settings2 size={14} />
             Set Up Assistants…
@@ -178,10 +250,6 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
 const PATH_KEY = 'groundwork.connectorPath.v1';
 type CopyKey = 'claude-desktop' | 'claude-code' | 'codex' | 'gemini';
 
-function statusText(st: { enabled: boolean; status: string }, name: string, port: number) {
-  if (!st.enabled) return `${name} is off`;
-  return st.status === 'connected' ? `${name} connected (port ${port})` : `Waiting for ${name}'s connector on port ${port}…`;
-}
 
 export function ChatGPTDialog({ onClose }: { onClose: () => void }) {
   return isTauri() ? <WindowsConnectorSetup onClose={onClose} /> : <NodeConnectorSetup onClose={onClose} />;
@@ -191,6 +259,7 @@ export function ChatGPTDialog({ onClose }: { onClose: () => void }) {
 function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
   const projectName = useStore((s) => s.project.name);
   const { claude, chatgpt, gemini } = useAssistants();
+  useTicker(claude.enabled || chatgpt.enabled || gemini.enabled);
   const [path, setPath] = useState(() => {
     try {
       return localStorage.getItem(PATH_KEY) || '';
@@ -239,9 +308,6 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
   const card = { border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column' as const, gap: 8 };
   const head = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 };
   const note = { fontSize: 12, opacity: 0.85 };
-  const dot = (st: { enabled: boolean; status: string }) => (
-    <span style={{ width: 8, height: 8, borderRadius: 4, display: 'inline-block', marginRight: 6, background: st.status === 'connected' ? '#51cf66' : st.enabled ? '#fab005' : '#868e96' }} />
-  );
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -274,10 +340,7 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
                 {claude.enabled ? 'Disconnect Claude' : 'Connect Claude'}
               </Button>
             </div>
-            <div style={note}>
-              {dot(claude)}
-              {statusText(claude, 'Claude', claude.port)}
-            </div>
+            <AssistantStatusBlock which="claude" st={claude} />
             <div style={note}>
               Claude Desktop: <b>Settings → Developer → Edit Config</b>, add this to <code>mcpServers</code>, and restart Claude.
             </div>
@@ -303,10 +366,7 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
                 </Button>
               )}
             </div>
-            <div style={note}>
-              {dot(chatgpt)}
-              {chatgpt.enabled ? statusText(chatgpt, 'ChatGPT', chatgpt.port) : `Not sharing "${projectName}" with ChatGPT`}
-            </div>
+            {chatgpt.enabled ? <AssistantStatusBlock which="chatgpt" st={chatgpt} /> : <div style={note}>Not sharing &quot;{projectName}&quot; with ChatGPT</div>}
             <div style={note}>
               Add the connector to Codex in <code>~/.codex/config.toml</code> (used by the Codex CLI, IDE extension and app), or as a STDIO server with command{' '}
               <code>node</code> and these arguments in ChatGPT&apos;s MCP settings.
@@ -324,10 +384,7 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
                 {gemini.enabled ? 'Disconnect Gemini' : 'Connect Gemini'}
               </Button>
             </div>
-            <div style={note}>
-              {dot(gemini)}
-              {statusText(gemini, 'Gemini', gemini.port)}
-            </div>
+            <AssistantStatusBlock which="gemini" st={gemini} />
             <div style={note}>
               Add this to Antigravity&apos;s <code>mcp_config.json</code> (MCP servers → Manage → View raw config).
             </div>
@@ -356,7 +413,8 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
 /** Setup for Groundwork Windows: the connector is the groundwork-mcp.exe helper the installer bundles. */
 function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
   const projectName = useStore((s) => s.project.name);
-  const { chatgpt, gemini } = useAssistants();
+  const { claude, chatgpt, gemini } = useAssistants();
+  useTicker(claude.enabled || chatgpt.enabled || gemini.enabled);
   const [helperPath, setHelperPath] = useState('%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe');
   const [copied, setCopied] = useState<'tunnel' | 'path' | 'claude' | 'gemini' | null>(null);
 
@@ -424,13 +482,7 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
             }}
           >
             <div style={{ fontSize: 13 }}>
-              <strong>
-                {chatgpt.enabled
-                  ? chatgpt.status === 'connected'
-                    ? `Sharing "${projectName}" with ChatGPT (connected on port ${chatgpt.port})`
-                    : `Sharing "${projectName}" — waiting for tunnel / Codex on port ${chatgpt.port}…`
-                  : `Not currently sharing "${projectName}" with ChatGPT`}
-              </strong>
+              <strong>{chatgpt.enabled ? `Sharing "${projectName}" with ChatGPT` : `Not currently sharing "${projectName}" with ChatGPT`}</strong>
               <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
                 ChatGPT can inspect, edit (with full undo history), and render the shared project.
               </div>
@@ -444,6 +496,20 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
                 Share This Project
               </Button>
             )}
+          </div>
+          {chatgpt.enabled && <AssistantStatusBlock which="chatgpt" st={chatgpt} />}
+
+          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 13 }}>Claude (Desktop or Code)</strong>
+              <Button small variant={claude.enabled ? 'default' : 'primary'} onClick={() => setBridgeEnabled(!claude.enabled)}>
+                {claude.enabled ? 'Disconnect Claude' : 'Connect Claude'}
+              </Button>
+            </div>
+            <AssistantStatusBlock which="claude" st={claude} />
+            <div style={{ fontSize: 12, opacity: 0.85 }}>
+              Claude Code: copy the setup command below and run it once. Claude Desktop: add the helper path below as an MCP server under Settings → Developer → Edit Config.
+            </div>
           </div>
 
           <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -501,6 +567,7 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
             <pre style={{ margin: 0, padding: 8, borderRadius: 6, background: '#14171c', color: '#dbe4ee', fontSize: 11, overflowX: 'auto' }}>
               {antigravityConfig}
             </pre>
+            <AssistantStatusBlock which="gemini" st={gemini} />
             <div className="btn-row">
               <Button small icon={copied === 'gemini' ? <Check size={13} /> : <Copy size={13} />} onClick={() => void copyText(antigravityConfig, 'gemini')}>
                 {copied === 'gemini' ? 'Copied Antigravity Config' : 'Copy Antigravity mcp_config.json'}
