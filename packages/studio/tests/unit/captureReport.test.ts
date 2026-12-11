@@ -9,6 +9,7 @@ import { wallHeight } from '../../src/gis/captureDesign';
 import { dataUrlText, googleFailureNote } from '../../src/gis/googleSetup';
 import {
   buildCapturePrompt,
+  contactSheetDescription,
   eaveEstimate,
   inlineText,
   renderContextMarkdown,
@@ -199,4 +200,56 @@ test('Google refusals say what to change in the Cloud console', () => {
   assert.ok(sat.includes('enable Maps Static API'));
   assert.equal(dataUrlText('data:image/png;base64,AAAA'), '');
   assert.ok(googleFailureNote('the Google Satellite view', 'Maps Static API', undefined).includes('network error'));
+});
+
+// A Windows 0.3.0 capture of 1144 Amberwood (commit 413ab74): the saved-views note lost its "<file name>",
+// the Google Satellite reason stopped mid-URL, "Matched as" was gone, and the street contact sheet said
+// "all 30 images" to a reader who counted 27 photos.
+test('our own <placeholders> survive; only real HTML tags are dropped', () => {
+  const r = report([]);
+  r.notes = ['Each close-up has a saved view ("Photo: <file name>") and each tree photo starts with <ID>.', '<html><body><h1>Error</h1><p>busy</p></body></html>'];
+  const md = renderContextMarkdown(r);
+  assert.ok(md.includes('("Photo: <file name>")') && md.includes('starts with <ID>.'));
+  assert.ok(md.includes('- Error busy'));
+});
+
+test('a long error is cut between words, never inside a URL', () => {
+  const text = 'You must enable Billing on the Google Cloud Project at https://console.cloud.google.com/project/_/billing/enable Learn more at https://developers.google.com/maps/gmp-get-started';
+  const cut = inlineText(text, 100);
+  assert.ok(cut.length <= 100 && cut.endsWith('at…'), cut);
+  assert.ok(!cut.includes('https://console'));
+  assert.equal(inlineText(text, 400), text);
+  const sat = googleFailureNote('the Google Satellite view', 'Maps Static API', 403, text);
+  assert.ok(sat.includes('https://developers.google.com/maps/gmp-get-started)'));
+});
+
+test('"Matched as" is always in About this capture', () => {
+  const md = renderContextMarkdown(report([]));
+  assert.ok(md.includes('Matched as: 1 Test Lane (43.200000, -77.500000).'));
+});
+
+test('the street contact sheet counts its photos by kind', () => {
+  const sv = 'Google Street View';
+  const ims = [
+    ...[1, 2].map((n) => img(`street-level/streetview_0${n}_h010_fov75.jpg`, sv, 'street')),
+    ...[1, 2, 3].map((n) => img(`street-level/closeups/pano${n}_front.jpg`, sv, 'street')),
+    img('street-level/closeups/pano1_front_ruler.jpg', sv, 'street'),
+    img('street-level/trees/T1_whole.jpg', sv, 'street'),
+  ];
+  assert.equal(
+    contactSheetDescription('Street level', ims),
+    'Street level: 7 images on one page (1 `_ruler` overlay, 1 tree photo, 3 close-ups and 2 wide street shots), labeled with their file names',
+  );
+  assert.equal(contactSheetDescription('3D views', [img('3d-orbit/a.jpg', 'G', 'orbit'), img('3d-orbit/b.jpg', 'G', 'orbit')]), '3D views: 2 images on one page, labeled with their file names');
+});
+
+test('the survey says which photos to use, to stop after it, and to stick to this property', () => {
+  const r = report([img('street-level/closeups/pano1_front_ruler.jpg', 'Google Street View', 'street', { walls: [0] })]);
+  const survey = surveyCapturePrompt(r);
+  assert.ok(survey.includes("Read offsets and sizes only from the `_ruler` photos' meter ticks"));
+  assert.ok(survey.includes('any other image in the capture folder'));
+  assert.ok(survey.includes('Walls with no `_ruler` photo keep their estimated windows'));
+  assert.ok(survey.includes('Stop when the survey is written'));
+  assert.ok(survey.includes("ignore any other capture you've seen"));
+  assert.ok(!/blender/i.test(survey + buildCapturePrompt(r)));
 });

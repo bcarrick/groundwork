@@ -154,22 +154,67 @@ export function compass(deg: number): string {
  * dropped, HTML tags removed, and cut at `max` characters. A raw error page once put a "## What to
  * do" heading into the middle of the notes.
  */
+// Real HTML tags only, so our own placeholders like "<file name>" or "<ID>" survive.
+const HTML_TAG =
+  /<\/?(?:!doctype|html|head|body|title|meta|link|style|script|p|div|span|br|hr|h[1-6]|a|b|i|u|em|strong|pre|code|ul|ol|li|table|thead|tbody|tr|td|th|center|font|img|ins|small|address|form|input|button|label|section|header|footer|main|nav|article)\b[^<>]*>/gi;
+
 export function inlineText(text: string, max = Infinity): string {
   let s = String(text)
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(HTML_TAG, ' ')
     .replace(/```+/g, ' ')
     .replace(/(^|\n)\s*(#{1,6}|>+|[-*_]{3,})\s*/g, '$1')
     .replace(/\s+/g, ' ')
     .replace(/(^|\s)#{1,6}(?=\s)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  if (s.length > max) s = `${s.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  if (s.length > max) {
+    // Cut between words, so a URL or a word is never left half there; one long word is cut anyway.
+    let cut = s.slice(0, Math.max(0, max - 1));
+    const space = cut.lastIndexOf(' ');
+    if (s[cut.length] !== ' ' && space > 0) cut = cut.slice(0, space);
+    s = `${cut.replace(/[\s,;:(]+$/, '')}…`;
+  }
   return s;
 }
 
 /** An error's message for a capture note: one line, at most `max` characters. */
 export function errorText(e: unknown, max = 240): string {
   return inlineText(e instanceof Error ? e.message : String(e), max);
+}
+
+/**
+ * A contact sheet's description, counting what is on it by kind ("6 wide shots, 12 close-ups, 9 `_ruler`
+ * overlays and 3 tree photos"), so the count matches what a reader sees. A plain "all 30 images" read as
+ * a mistake when the reader counted only the street photos.
+ */
+export function contactSheetDescription(title: string, images: Pick<CapturedImage, 'file' | 'kind' | 'source'>[]): string {
+  const groups: Array<[string, string, (im: Pick<CapturedImage, 'file' | 'kind' | 'source'>) => boolean]> = [
+    ['field photo', 'field photos', (im) => im.source === FIELD_SOURCE],
+    ['`_ruler` overlay', '`_ruler` overlays', (im) => im.file.endsWith('_ruler.jpg')],
+    ['tree photo', 'tree photos', (im) => im.file.includes('/trees/')],
+    ['house-number photo', 'house-number photos', (im) => im.file.includes('/numbers/')],
+    ['close-up', 'close-ups', (im) => im.file.includes('/closeups/')],
+    ['wide street shot', 'wide street shots', (im) => im.kind === 'street'],
+    ['map', 'maps', (im) => im.kind === 'map'],
+    ['aerial', 'aerials', (im) => im.kind === 'aerial'],
+    ['3D view', '3D views', (im) => im.kind === 'orbit'],
+  ];
+  const counts = new Map<number, number>();
+  let other = 0;
+  for (const im of images) {
+    const g = groups.findIndex(([, , test]) => test(im));
+    if (g < 0) other++;
+    else counts.set(g, (counts.get(g) ?? 0) + 1);
+  }
+  const parts = groups.flatMap(([one, many], g) => {
+    const n = counts.get(g);
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  });
+  if (other) parts.push(`${other} other${other === 1 ? '' : 's'}`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+  const n = images.length;
+  return `${title}: ${n} image${n === 1 ? '' : 's'} on one page${parts.length > 1 ? ` (${list})` : ''}, labeled with their file names`;
 }
 
 /** Meters of wall per floor when no height is measured, and the floor's height above the ground. */
@@ -381,6 +426,19 @@ export function surveyCapturePrompt(report: PropertyReport): string {
       ' Then the siding, trim and roof: materials and colors.',
   );
   p.push('4. Gaps. What no photo shows, and anything in context.md the photos contradict.');
+  p.push('');
+  // Answers to what Claude asked before starting on a real capture, so it doesn't have to ask.
+  const photoRule = [
+    'Use every photo you can see: the attached ones, and any other image in the capture folder if you can open it.',
+    ruled.length
+      ? "Read offsets and sizes only from the `_ruler` photos' meter ticks; use the other close-ups and the wide shots to tell what each opening is and to count them."
+      : '',
+    ruled.length ? 'Walls with no `_ruler` photo keep their estimated windows, so only note what the photos show of them.' : '',
+  ].filter(Boolean);
+  p.push(photoRule.join(' '));
+  p.push(
+    "Work only on this property; ignore any other capture you've seen. Groundwork doesn't need to be connected for the survey. Stop when the survey is written: I'll correct it and then send the build message.",
+  );
   return p.join('\n');
 }
 
@@ -480,10 +538,9 @@ export function renderContextMarkdown(report: PropertyReport): string {
 
   md.push('## About this capture');
   md.push('');
-  if (report.resolvedAddress !== report.address) {
-    md.push(`Matched as: ${report.resolvedAddress}.`);
-    md.push('');
-  }
+  // Always said, so the reader can check the geocoder found the right place even when the address was picked from its list.
+  md.push(`Matched as: ${report.resolvedAddress} (${report.lat.toFixed(6)}, ${report.lon.toFixed(6)}).`);
+  md.push('');
   md.push(
     `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
   );

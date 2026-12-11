@@ -13,9 +13,9 @@ export function googleReason(body: string): string {
   try {
     const j = JSON.parse(text) as { error?: { message?: string } | string; error_message?: string };
     const m = typeof j.error === 'string' ? j.error : (j.error?.message ?? j.error_message ?? '');
-    return inlineText(m, 200);
+    return inlineText(m, 400);
   } catch {
-    return inlineText(text, 200);
+    return inlineText(text, 400);
   }
 }
 
