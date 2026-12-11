@@ -150,9 +150,7 @@ final class PropertyCaptureModel: ObservableObject {
     func cancel() { task?.cancel() }
 
     static func loadReport(_ folder: URL) -> PropertyReport? {
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: folder.appendingPathComponent("metadata.json"))).flatMap { try? dec.decode(PropertyReport.self, from: $0) }
+        (try? Data(contentsOf: folder.appendingPathComponent("metadata.json"))).flatMap(PropertyReport.read)
     }
 
     func reset() {

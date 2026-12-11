@@ -8,6 +8,7 @@
 import { queryOverpass } from './overpass';
 import {
   boardPhotos,
+  houseNumberShots,
   closeupProbePoints,
   closeupShots,
   isRulerSource,
@@ -572,6 +573,48 @@ export async function searchAddresses(query: string): Promise<AddressMatch[]> {
 }
 
 /** The plain-text copies of the two messages, next to context.md. */
+/** What a platform source (Apple Flyover, Look Around, Apple satellite on the Mac) adds to a capture. */
+export interface CaptureSourceResult {
+  images: CapturedImage[];
+  notes?: string[];
+  sources?: string[];
+  /** A sharper north-up aerial the source saved, for the numbered plant aerial and the zone boards. */
+  plantBase?: { file: string; mpp: number; source: string };
+}
+
+/**
+ * A capture source only one platform has, which the app hosting the shared engine plugs in. It writes
+ * its own files into the capture folder and reports them; the engine does the rest (text, design,
+ * plant aerial, boards) the same as for every other source.
+ */
+export interface CaptureSource {
+  id: string;
+  /** When it runs: after the top-down imagery, after the Google 3D views, or before Google Street View. */
+  stage: 'aerial' | 'views3d' | 'streetLevel';
+  /** About how many progress steps it takes, for the progress bar. */
+  planned: number;
+  run(ctx: {
+    report: PropertyReport;
+    folder: string;
+    coverage: CoverageLevel;
+    buildingSize?: number;
+    signal: AbortSignal;
+    status: (message: string) => void;
+    step: (message: string, file?: string) => void;
+  }): Promise<CaptureSourceResult>;
+}
+
+/** What the app hosting the engine adds: its own sources, and native abilities the browser lacks. */
+export interface CaptureHost {
+  sources?: CaptureSource[];
+  /** House-number-like strings read in a saved street photo (the Mac uses Apple's Vision). */
+  readNumbers?: (file: string, expected?: string) => Promise<string[]>;
+  /** A file a source wrote into the capture folder, as a data URL (for previews, boards and contact sheets). */
+  readImage?: (file: string) => Promise<string | undefined>;
+  /** Where the Draco decoder is, when the host bundles its own copy (the Mac's web view). */
+  dracoPaths?: { js: string; wasm: string };
+}
+
 export async function runPropertyCapture(params: {
   match: AddressMatch;
   address: string;
@@ -582,8 +625,10 @@ export async function runPropertyCapture(params: {
   onEvent: (ev: CaptureEvent) => void;
   /** Called once the output folder exists, so partial results can be saved after a cancel or error. */
   onFolder?: (folder: string) => void;
+  /** The hosting app's own sources and abilities (the Mac: Apple Flyover, Look Around, Vision). */
+  host?: CaptureHost;
 }): Promise<{ folder: string; report: PropertyReport; design?: Project }> {
-  const { match, address, options, baseFolder, signal, onEvent } = params;
+  const { match, address, options, baseFolder, signal, onEvent, host } = params;
   const googleKey = params.googleKey?.trim() || '';
   const folder = await createUniqueFolderNative(baseFolder, address || match.label, CAPTURE_FOLDER_SUFFIX);
   params.onFolder?.(folder);
@@ -616,6 +661,7 @@ export async function runPropertyCapture(params: {
     (options.googleSatellite && googleKey ? 1 : 0) +
     (options.streetView && googleKey ? svRings.length + streetViewPanoLimit(options.coverage) * 4 : 0) +
     (options.google3d && googleKey ? orbit3DPlan(options.coverage).length : 0) +
+    (host?.sources ?? []).reduce((n, src) => n + src.planned, 0) +
     3;
 
   let lastMessage = '';
@@ -702,9 +748,58 @@ export async function runPropertyCapture(params: {
     report.images.push(im);
     return im;
   };
+  /** A saved image as a data URL: one this engine wrote, or one a host source wrote. */
+  const imageDataUrl = async (file: string): Promise<string | undefined> => {
+    const own = savedImages.get(file);
+    if (own) return own;
+    const theirs = await host?.readImage?.(file).catch(() => undefined);
+    if (theirs) savedImages.set(file, theirs);
+    return theirs;
+  };
   const savedCanvas = async (file: string) => {
-    const url = savedImages.get(file);
+    const url = await imageDataUrl(file);
     return url ? loadImgFromDataUrl(url).catch(() => undefined) : undefined;
+  };
+  /** Runs the host's sources for one stage and adds what they found. */
+  const runHostSources = async (stage: CaptureSource['stage']) => {
+    for (const src of host?.sources ?? []) {
+      if (src.stage !== stage) continue;
+      checkAbort();
+      let used = 0;
+      try {
+        const res = await src.run({
+          report,
+          folder,
+          coverage: options.coverage,
+          buildingSize,
+          signal,
+          status: (m) => emit(m),
+          step: (m, file) => {
+            used++;
+            step(m, file ? savedImages.get(file) : undefined, file);
+          },
+        });
+        report.images.push(...res.images);
+        report.notes.push(...(res.notes ?? []));
+        report.sources.push(...(res.sources ?? []));
+        if (res.plantBase) {
+          const img = await savedCanvas(res.plantBase.file);
+          if (img) {
+            const plain = document.createElement('canvas');
+            plain.width = img.width;
+            plain.height = img.height;
+            plain.getContext('2d')!.drawImage(img, 0, 0);
+            const annotated = annotateAerial(plain, res.plantBase.mpp, report.footprint, report.parcelOutline, report.neighbors);
+            plantBase = { plain, annotated, mpp: res.plantBase.mpp, source: res.plantBase.source };
+          }
+        }
+      } catch (e) {
+        if ((e as Error)?.name === 'AbortError') throw e;
+        report.notes.push(`${src.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      total -= Math.max(0, src.planned - used);
+      await writeReportFiles();
+    }
   };
 
   /** Google 3D views: one billed root request per capture, every view framed on the lot. */
@@ -714,7 +809,10 @@ export async function runPropertyCapture(params: {
     emit('Loading Google 3D tiles…');
     let saved = 0;
     try {
-      const { captureGoogle3DViews } = await import('./google3dStudio');
+      const dracoPaths = host?.dracoPaths;
+      const { captureGoogle3DViews } = dracoPaths
+        ? { captureGoogle3DViews: async (p: Omit<Parameters<typeof import('./google3dTiles').captureGoogle3DViews>[0], 'dracoPaths'>) => (await import('./google3dTiles')).captureGoogle3DViews({ ...p, dracoPaths }) }
+        : await import('./google3dStudio');
       const res = await captureGoogle3DViews({
         apiKey: googleKey,
         lat: report.lat,
@@ -1171,6 +1269,8 @@ export async function runPropertyCapture(params: {
       await writeReportFiles();
     }
 
+    await runHostSources('aerial');
+
     // 3. USGS National Map orthoimagery
     if (options.usgsAerial) {
       checkAbort();
@@ -1253,6 +1353,8 @@ export async function runPropertyCapture(params: {
       }
       await writeReportFiles();
     }
+
+    await runHostSources('streetLevel');
 
     // 6. Google Street View (with user's API key)
     if (options.streetView) {
@@ -1385,6 +1487,35 @@ export async function runPropertyCapture(params: {
             );
           }
         }
+        // House numbers: narrow shots across the property's front (and its neighbors' when the
+        // property shows none), read by the host (the Mac's Vision); browsers can't read text.
+        if (!denied && host?.readNumbers) {
+          const targets: Array<{ which: string; address?: string; outline: Vec2[] }> = [];
+          if (report.footprint) targets.push({ which: 'target', address: report.buildingRecord?.address ?? report.address, outline: report.footprint.map(([x, y]) => ({ x, y })) });
+          (report.neighbors ?? []).slice(0, 2).forEach((n, i) => targets.push({ which: `neighbor${i + 1}`, address: n.address, outline: n.outline.map(([x, y]) => ({ x, y })) }));
+          if (targets.length) emit('Reading house numbers…');
+          for (const [bi, t] of targets.entries()) {
+            checkAbort();
+            // Neighbors only help when the property itself showed no number.
+            if (bi > 0 && report.addressCheck?.sightings.some((sg) => sg.building === 'target')) break;
+            const c = t.outline.reduce((acc, p) => ({ x: acc.x + p.x / t.outline.length, y: acc.y + p.y / t.outline.length }), { x: 0, y: 0 });
+            const ll = localToLatLon(c.x, c.y);
+            const pano = await nearestPano(ll.lat, ll.lon, 60);
+            if (!pano || t.outline.length < 3) continue;
+            const what = bi === 0 ? 'the property' : t.address ?? 'a neighbor';
+            const found: string[] = [];
+            for (const aim of houseNumberShots(toLocal(report.lat, report.lon, pano.lat, pano.lon), t.outline, t.which, what)) {
+              const im = await streetViewShot(pano, aim);
+              if (!im) continue;
+              const nums = await host.readNumbers(im.file, bi === 0 ? report.addressCheck?.typedNumber : undefined).catch(() => []);
+              if (!nums.length) continue;
+              im.numbers = nums;
+              for (const n of nums) if (!found.includes(n)) found.push(n);
+              report.addressCheck?.sightings.push({ file: im.file, numbers: nums, building: bi === 0 ? 'target' : t.address });
+            }
+            emit(found.length ? `Read ${found.join(', ')} on ${what}` : `No house number readable on ${what}`);
+          }
+        }
         await writeReportFiles();
       }
     }
@@ -1399,6 +1530,7 @@ export async function runPropertyCapture(params: {
         await writeReportFiles();
       }
     }
+    await runHostSources('views3d');
 
     // Wait for background LiDAR analysis before building the Groundwork design
     checkAbort();
@@ -1527,6 +1659,18 @@ export async function runPropertyCapture(params: {
       }
       await writeReportFiles();
     }
+    // Read house numbers in every street-level photo, then judge the address against all of it.
+    if (host?.readNumbers) {
+      emit('Reading house numbers in the street photos…');
+      for (const im of report.images) {
+        if (im.kind !== 'street' || im.numbers || im.file.includes('/numbers/') || im.source === 'Groundwork Field') continue;
+        const nums = await host.readNumbers(im.file, report.addressCheck?.typedNumber).catch(() => []);
+        if (!nums.length) continue;
+        im.numbers = nums;
+        report.addressCheck?.sightings.push({ file: im.file, numbers: nums });
+      }
+      if (report.addressCheck) report.addressCheck = judgeAddressCheck(report.addressCheck, report.address);
+    }
     if (streetViewImages > 0) {
       report.notes.push(
         `This capture downloaded ${streetViewImages} Google Street View images (billable after Google's free monthly allowance; metadata lookups are free).`,
@@ -1542,9 +1686,11 @@ export async function runPropertyCapture(params: {
       ['orbit', 'contact_sheet_3d_orbit.jpg', '3D views'],
     ] as const) {
       const list = report.images.filter((im) => im.kind === kind || (kind === 'aerial' && im.kind === 'map'));
-      const entries = list
-        .map((im) => ({ name: im.file.split('/').pop() ?? im.file, dataUrl: savedImages.get(im.file) ?? '' }))
-        .filter((e) => !!e.dataUrl);
+      const entries: Array<{ name: string; dataUrl: string }> = [];
+      for (const im of list) {
+        const dataUrl = await imageDataUrl(im.file);
+        if (dataUrl) entries.push({ name: im.file.split('/').pop() ?? im.file, dataUrl });
+      }
       const sheetUrl = await buildContactSheet(entries);
       if (sheetUrl) {
         await saveJpeg(fileName, sheetUrl);
@@ -1581,7 +1727,9 @@ export async function runPropertyCapture(params: {
 
     // 10. Final context.md + metadata.json
     report.notes.push(
-      'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only; Google 3D views stand in for Flyover here).',
+      host?.sources?.length
+        ? 'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, Apple Maps (MapKit) and optional Google APIs.'
+        : 'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only; Google 3D views stand in for Flyover here).',
     );
     await writeReportFiles();
     step('Capture complete — context.md written');

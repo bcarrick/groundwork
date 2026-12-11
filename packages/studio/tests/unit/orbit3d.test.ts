@@ -14,7 +14,7 @@ test('3D views go landscape, yard, then house', () => {
     assert.equal(rings[0], 'landscape');
     assert.equal(rings[rings.length - 1], 'house');
   }
-  // Groundwork Native counts these too (Google3DViews.plannedCount).
+  // Groundwork Native counts these too (PropertyCaptureEngine.estimatedImages).
   assert.deepEqual(['quick', 'standard', 'detailed'].map((c) => orbit3DPlan(c as 'quick').length), [16, 28, 44]);
   assert.equal(orbit3DPlan('standard').filter(isKeyOrbit3D).length, 4);
 });
