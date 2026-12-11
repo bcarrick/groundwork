@@ -1,5 +1,5 @@
 // Modal dialogs.
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { DesignLibraryDialog } from './DesignLibraryDialog';
 import { X } from 'lucide-react';
 import { store, useStore, addObjects } from '../app/store';
@@ -21,7 +21,7 @@ import { pickFile, readFileAsDataURL, startAutosave } from '../app/persistence';
 import { tipsEnabled, setTipsEnabled, resetTips } from './tips';
 import { invalidateSnapCache } from '../app/hittest';
 import { FEATURES, allFeaturesOn } from '../app/features';
-import { featureOn, defaultFeatures, setFeature, setFeatures } from '../app/featureState';
+import { featureOn, resetFeatures, setFeature, setFeatures } from '../app/featureState';
 
 export function Modal(p: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   return (
@@ -186,6 +186,7 @@ function Config({ onClose }: { onClose: () => void }) {
   const set = (patch: Partial<typeof c>) => store.set((s) => ({ config: { ...s.config, ...patch } }));
   return (
     <Modal title="Settings" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      {edition.AppearanceSettings && <edition.AppearanceSettings />}
       <FeatureSettings />
       <div className="settings-group">General</div>
       <Row label="Units">
@@ -542,19 +543,26 @@ function FeatureSettings() {
         <Button small onClick={() => setFeatures(allFeaturesOn())}>
           Show everything
         </Button>
-        <Button small onClick={() => setFeatures(defaultFeatures())}>
+        <Button small onClick={resetFeatures}>
           Defaults
         </Button>
       </div>
       <div className="settings-hint">Turn off what you don&apos;t use to hide its buttons and panels. Your projects keep all their data.</div>
-      {shown.map((f) => (
-        <label key={f.id} className="feature-row">
-          <span className="feature-text">
-            <span className="feature-label">{f.label}</span>
-            <span className="feature-desc">{f.description}</span>
-          </span>
-          <Toggle value={featureOn(flags, f.id)} onChange={(v) => setFeature(f.id, v)} />
-        </label>
+      {[shown.filter((f) => featureOn({}, f.id)), shown.filter((f) => !featureOn({}, f.id))].map((group, i) => (
+        <Fragment key={i}>
+          {i === 1 && group.length > 0 && (
+            <div className="settings-hint">Specialist tools, off until you need them:</div>
+          )}
+          {group.map((f) => (
+            <label key={f.id} className="feature-row">
+              <span className="feature-text">
+                <span className="feature-label">{f.label}</span>
+                <span className="feature-desc">{f.description}</span>
+              </span>
+              <Toggle value={featureOn(flags, f.id)} onChange={(v) => setFeature(f.id, v)} />
+            </label>
+          ))}
+        </Fragment>
       ))}
     </>
   );

@@ -13,10 +13,12 @@ import { FieldSummariesList } from '@groundwork/studio/ui/FieldSummaries';
 import { FieldVisitsInbox, newVisitCount } from '@groundwork/studio/ui/FieldVisits';
 import { AiDesignDialog } from '@groundwork/studio/ai/AiDesignDialog';
 import { ShareButton } from '@groundwork/studio/share/ShareButton';
+import { AppearanceSettings, useStudioTheme } from './appearance';
 
 /** Sign in, then switch to the account's storage and merge with the cloud before showing the projects.
  *  A slow or offline connection doesn't block: after 12 s the app opens and sync carries on. */
 function useAccountGate() {
+  useStudioTheme();
   const auth = useAuth();
   const userId = auth.status === 'signed-in' ? auth.user?.uid ?? null : null;
   const [readyFor, setReadyFor] = useState<string | null>(null);
@@ -58,6 +60,7 @@ export const edition: Edition = {
     assistantBlockedReason: () => (currentUser() ? null : 'Groundwork is signed out. Ask the user to sign in, then try again.'),
   },
   AccountChip,
+  AppearanceSettings,
   fieldVisits: {
     useInbox(projects) {
       const visits = useFieldVisits();

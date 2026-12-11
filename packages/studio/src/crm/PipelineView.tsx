@@ -316,17 +316,17 @@ export function PipelineView({
           </div>
           <div className="crm-kpi" onClick={() => setStatusFilter('proposal-sent')}>
             <span className="crm-kpi-label">Proposals Sent</span>
-            <span className="crm-kpi-val" style={{ color: '#ffd43b' }}>{fmtMoney(kpis.proposalTotal)}</span>
+            <span className="crm-kpi-val" style={{ color: 'var(--warning-text, #ffd43b)' }}>{fmtMoney(kpis.proposalTotal)}</span>
             <span className="crm-kpi-sub">{kpis.proposalCount} awaiting approval</span>
           </div>
           <div className="crm-kpi" onClick={() => setStatusFilter('approved')}>
             <span className="crm-kpi-label">Approved &amp; Building</span>
-            <span className="crm-kpi-val" style={{ color: '#63e6be' }}>{fmtMoney(kpis.wonTotal)}</span>
+            <span className="crm-kpi-val" style={{ color: 'var(--success-text, #63e6be)' }}>{fmtMoney(kpis.wonTotal)}</span>
             <span className="crm-kpi-sub">{kpis.wonCount} won project{kpis.wonCount === 1 ? '' : 's'}</span>
           </div>
           <div className={cx('crm-kpi', kpis.dueCount > 0 && 'alert')} onClick={() => setStatusFilter(kpis.dueCount > 0 ? 'due' : 'all')}>
             <span className="crm-kpi-label">Follow-Ups Due</span>
-            <span className="crm-kpi-val" style={{ color: kpis.dueCount > 0 ? '#ffa94d' : 'var(--text-2)' }}>
+            <span className="crm-kpi-val" style={{ color: kpis.dueCount > 0 ? 'var(--warning-text, #ffa94d)' : 'var(--text-2)' }}>
               {kpis.dueCount}
             </span>
             <span className="crm-kpi-sub">{kpis.dueCount > 0 ? 'Click to filter due' : 'All caught up'}</span>
@@ -338,7 +338,7 @@ export function PipelineView({
       {dueFollowUps.length > 0 && (
         <div className="followup-strip">
           <div className="followup-head">
-            <Bell size={13} color="#ffa94d" />
+            <Bell size={13} color="var(--warning-text, #ffa94d)" />
             <span>Follow-Ups Due ({dueFollowUps.length})</span>
           </div>
           <div className="followup-list">

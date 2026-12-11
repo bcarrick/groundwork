@@ -1,0 +1,127 @@
+// The shared capture text (src/gis/captureReport.ts) with what only the Mac collects today: the numbered
+// plant aerial, tree photos, `_ruler` close-ups, zone boards and Apple Flyover. These are the Mac's own
+// expectations (apps/mac Tests/GroundworkCoreTests/CaptureRealismTests.swift), since the Mac now renders
+// context.md and both messages from this code.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { assignPlantIDs, type LidarSummary } from '../../src/gis/lidar';
+import {
+  buildCapturePrompt,
+  renderContextMarkdown,
+  startImages,
+  surveyCapturePrompt,
+  type CapturedImage,
+  type PropertyReport,
+} from '../../src/gis/captureReport';
+
+function report(images: CapturedImage[]): PropertyReport {
+  const lidar = assignPlantIDs({
+    survey: 'T',
+    tiles: [],
+    radiusM: 60,
+    pointCount: 1,
+    classes: {},
+    groundZ: 100,
+    terrainRangeM: 2,
+    trees: [
+      { x: 0, y: 25, heightM: 20, crownRadiusM: 6, onLot: false },
+      { x: 8, y: -14, heightM: 12, crownRadiusM: 4, onLot: true },
+      { x: -3, y: -12, heightM: 5, crownRadiusM: 2, onLot: true },
+    ],
+    shrubs: [
+      { x: 0, y: 9, areaM2: 4, heightM: 1.5, lengthM: 2 },
+      { x: 4, y: -7, areaM2: 3, heightM: 1, lengthM: 2 },
+    ],
+    files: [],
+  } as LidarSummary);
+  return {
+    address: '1 Test Lane',
+    resolvedAddress: '1 Test Lane',
+    lat: 43.2,
+    lon: -77.5,
+    geocodedLat: 43.2,
+    geocodedLon: -77.5,
+    createdAt: '2027-01-15T08:00:00Z',
+    footprint: [[-10, -6], [10, -6], [10, 6], [-10, 6]],
+    buildingTags: {},
+    nearbyBuildings: 0,
+    street: { kind: 'street', name: 'Test Lane', distanceM: 20, bearingDeg: 180 },
+    features: [],
+    images,
+    notes: [],
+    sources: [],
+    lidar,
+  };
+}
+
+const img = (file: string, source: string, kind: CapturedImage['kind'], extra: Partial<CapturedImage> = {}): CapturedImage => ({
+  file,
+  source,
+  kind,
+  description: file,
+  key: false,
+  ...extra,
+});
+
+test('a Mac capture: tree photos, ruled walls and the numbered aerial lead, landscape first', () => {
+  const r = report([
+    img('3d-orbit/a.jpg', 'Apple Maps 3D Flyover', 'orbit', { key: true }),
+    img('aerial/esri_top_down_annotated.jpg', 'Esri', 'aerial', { key: true }),
+    img('street-level/trees/T2_whole.jpg', 'Google Street View', 'street', { plantID: 'T2' }),
+    img('street-level/closeups/pano1_front_ruler.jpg', 'Google Street View', 'street', { key: true, walls: [0] }),
+    img('aerial/plants_numbered.jpg', 'Groundwork', 'aerial', { key: true }),
+  ]);
+  const md = renderContextMarkdown(r);
+  const at = (s: string) => (md.includes(s) ? md.indexOf(s) : Infinity);
+  assert.ok(at('### Message 1: survey') < at('### Message 2: build'));
+  assert.ok(at('### Message 2: build') < at('## Images to attach'));
+  assert.ok(at('## Images to attach') < at('## Landscape'));
+  assert.ok(at('## Landscape') < at('## Yard'));
+  assert.ok(at('## Yard') < at('## House'));
+  assert.match(md, /\| T2 \| front yard/);
+  assert.match(md, /\| T2 \| .* \| `street-level\/trees\/T2_whole\.jpg` \|/);
+  assert.match(md, /\| T1 \| .* \| aerial only \|/);
+  assert.ok(md.includes('the same IDs drawn on `aerial/plants_numbered.jpg` and the tree photos\' file names'));
+  assert.ok(md.includes('| E0 | (-10.0, -6.0) | (10.0, -6.0) | 20.0 m | 180° south | front | `street-level/closeups/pano1_front_ruler.jpg` |'));
+  assert.ok(md.includes('| E1 |') && /\| E1 \|.*\| none \|/.test(md));
+  assert.ok(md.includes('For walls E0, from their `_ruler` photos'));
+  assert.ok(md.includes('Walls E0 start with no windows or doors'));
+  assert.ok(!md.includes('"openings": []'), 'ruled walls keep the other estimates');
+  assert.ok(md.includes('`place_plants`') && !/blender/i.test(md));
+  const survey = surveyCapturePrompt(r);
+  assert.ok(survey.includes("Don't change the design yet") && !survey.includes('`place_plants`'));
+  assert.ok(survey.includes('Use `street-level/trees/<ID>_*.jpg`, `aerial/plants_numbered.jpg`, the street-level photos.'));
+  assert.ok(survey.includes('Trust the Street View and Apple Flyover photos'));
+  assert.ok(!md.includes('## Image index') && !md.includes('Google Earth'));
+  const start = startImages(r).map((im) => im.file);
+  assert.deepEqual(start.slice(0, 3), ['aerial/plants_numbered.jpg', 'street-level/trees/T2_whole.jpg', 'street-level/closeups/pano1_front_ruler.jpg']);
+  assert.ok(start.includes('3d-orbit/a.jpg'));
+});
+
+test('zone boards lead and the survey reads positions off their grid', () => {
+  const r = report([
+    img('boards/zone_front.jpg', 'Groundwork', 'board', { description: 'front', key: true }),
+    img('3d-orbit/a.jpg', 'Apple', 'orbit', { key: true }),
+  ]);
+  assert.equal(startImages(r)[0].file, 'boards/zone_front.jpg');
+  assert.ok(renderContextMarkdown(r).includes('- `boards/zone_front.jpg`: front'));
+  assert.ok(surveyCapturePrompt(r).includes("zone boards' 1 m grid"));
+});
+
+test('without Mac extras the text is Studio\'s: no photo columns, estimated windows cleared', () => {
+  const r = report([img('aerial/esri_top_down_annotated.jpg', 'Esri', 'aerial', { key: true })]);
+  const md = renderContextMarkdown(r);
+  assert.ok(md.includes('| ID | Where | x, y | Height | Crown spread |\n'));
+  assert.ok(md.includes('| Wall | Start (x, y) | End (x, y) | Length | Faces | Seen as |\n'));
+  assert.ok(!md.includes('_ruler'));
+  assert.ok(buildCapturePrompt(r).includes('"openings": []'));
+  assert.ok(md.includes('Every tree has an ID (T1…) and every shrub patch one (S1…); the design holds'));
+  assert.equal(startImages(r)[0].file, 'aerial/esri_top_down_annotated.jpg');
+});
+
+test('the capture date is the local day', () => {
+  const r = report([]);
+  const d = new Date(r.createdAt);
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.ok(renderContextMarkdown(r).includes(`Captured by Groundwork on ${day} `));
+});

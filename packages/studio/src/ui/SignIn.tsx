@@ -20,7 +20,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="signin-card">
         <div className="signin-brand">
           <div className="brand-logo" style={{ width: 44, height: 44, borderRadius: 12 }}>
-            <Mountain color="#e8f5e9" size={24} />
+            <Mountain color="var(--on-accent, #e8f5e9)" size={24} />
           </div>
           <div>
             <div className="signin-title">Groundwork</div>

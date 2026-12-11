@@ -1,7 +1,8 @@
 // Global application store: project document (with undo/redo), UI state, selection and tools.
 import { produce, setAutoFreeze, type Draft } from 'immer';
-import type { FeatureFlags } from './features';
+import { upgradeSavedFeatures, type FeatureFlags } from './features';
 import { useSyncExternalStore, useRef } from 'react';
+import type { StudioTheme } from './themes';
 import type { AnyObject, Project, StageId, Units } from '../model/types';
 import { newProject } from '../model/defaults';
 import { SiteModel } from '../model/site';
@@ -74,6 +75,7 @@ export interface Config {
   designer: string;
   logo: string;
   theme: 'light' | 'dark';
+  webTheme?: StudioTheme;
   /** Settings → Features: which feature groups are shown. Missing entries use the defaults in features.ts. */
   features?: FeatureFlags;
 }
@@ -162,7 +164,10 @@ function loadConfig(): Config {
   };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
-    if (raw) return { ...def, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = { ...def, ...JSON.parse(raw) } as Config;
+      return { ...saved, features: upgradeSavedFeatures(saved.features) };
+    }
   } catch {
     /* ignore */
   }

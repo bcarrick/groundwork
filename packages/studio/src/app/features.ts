@@ -17,7 +17,7 @@ export interface FeatureDef {
   id: FeatureId;
   label: string;
   description: string;
-  /** On for new users. The core selling flow is on; specialist tools start off to keep the screen calm. */
+  /** On for new users. The core selling flow and the AI assistants are on; specialist tools start off to keep the screen calm. */
   default: boolean;
 }
 
@@ -61,8 +61,8 @@ export const FEATURES: FeatureDef[] = [
   {
     id: 'assistants',
     label: 'AI assistants',
-    description: 'The Assistants menu: AI design ideas and connecting ChatGPT or Claude.',
-    default: false,
+    description: 'The Assistants menu: Design with AI (Gemini), AI proposal options and connecting Claude or ChatGPT.',
+    default: true,
   },
   {
     id: 'precision',
@@ -94,7 +94,32 @@ export function allFeaturesOn(): FeatureFlags {
   return Object.fromEntries(FEATURES.map((f) => [f.id, true])) as FeatureFlags;
 }
 
-/** Back to the lean defaults (with any edition defaults on top). */
+/** What the lean defaults come to (with any edition defaults on top). */
 export function defaultFeatures(defaults?: FeatureFlags): FeatureFlags {
   return Object.fromEntries(FEATURES.map((f) => [f.id, featureOn(undefined, f.id, defaults)])) as FeatureFlags;
+}
+
+/** The defaults before AI assistants came on (Dec 2026). Field visits is left out: its default depends on the edition. */
+const DEFAULTS_BEFORE_ASSISTANTS: FeatureFlags = {
+  propertyCapture: true,
+  presentation: true,
+  estimates: true,
+  construction: false,
+  analysis: false,
+  camera: false,
+  assistants: false,
+  precision: false,
+};
+
+/**
+ * Saved choices, upgraded on load. The old Defaults button saved every feature's value, so someone who pressed it
+ * would be stuck on the old defaults for good. A full set that matches the old defaults exactly is that button, not
+ * a choice, so it is cleared and the current defaults apply. Anything else the person set is kept as it is.
+ */
+export function upgradeSavedFeatures(flags: FeatureFlags | undefined): FeatureFlags | undefined {
+  if (!flags) return flags;
+  const pressedOldDefaults = FEATURES.every(
+    (f) => typeof flags[f.id] === 'boolean' && (f.id === 'fieldVisits' || flags[f.id] === DEFAULTS_BEFORE_ASSISTANTS[f.id]),
+  );
+  return pressedOldDefaults ? {} : flags;
 }

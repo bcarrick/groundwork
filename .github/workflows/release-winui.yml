@@ -1,0 +1,80 @@
+name: Release · Windows (WinUI)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/winui/**'
+      - 'apps/windows/edition.tsx'
+      - 'apps/windows/src-tauri/mcp/**'
+      - 'apps/windows/src-tauri/resources/**'
+      - 'packages/studio/**'
+      - 'package-lock.json'
+      - '.github/workflows/release-winui.yml'
+      - '!**/*.md'
+    tags:
+      - 'winui-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Windows runner minutes cost twice Linux minutes: a newer main push replaces a build still running. Tagged
+# releases always finish.
+concurrency:
+  group: release-winui-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    name: Build Groundwork for Windows (WinUI 3)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './apps/windows/src-tauri/mcp -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+
+      - name: Build app and installer
+        shell: pwsh
+        working-directory: apps/winui
+        run: ./build.ps1 -Installer
+
+      - name: Zip the app folder (runs without installing)
+        shell: pwsh
+        working-directory: apps/winui
+        run: Compress-Archive -Path publish/win-x64/* -DestinationPath installer/Output/Groundwork-win-x64-portable.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Groundwork-WinUI
+          path: apps/winui/installer/Output/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on winui-v* tags
+        if: startsWith(github.ref, 'refs/tags/winui-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/winui/installer/Output/*

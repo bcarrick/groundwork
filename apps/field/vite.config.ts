@@ -42,8 +42,15 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 // The single-file variant is the original client presentation export. The google3d mode builds the one-file
 // Google 3D views page the native iPhone and Android apps load in a WebView (src/field/google3d).
+// The same page also writes the phones' visit packages with the shared code (src/field/files.ts), which reaches
+// the capture modules; they need a platform layer, and a WebView is a browser.
 export default defineConfig(({ mode }) => mode === 'google3d' ? {
-  resolve: { alias: { '@groundwork/studio': here('../../packages/studio/src') } },
+  resolve: {
+    alias: {
+      '@groundwork/platform': here('../web/platform.ts'),
+      '@groundwork/studio': here('../../packages/studio/src'),
+    },
+  },
   plugins: [viteSingleFile()],
   publicDir: false,
   build: {

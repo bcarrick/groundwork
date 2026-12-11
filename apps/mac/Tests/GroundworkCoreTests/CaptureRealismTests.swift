@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import GroundworkCore
 
-/// The landscape-first capture: plant IDs, walls as numbered edges, the Street View camera model,
-/// the context.md order and prompt, and importing the survey Claude returns.
+/// The landscape-first capture: plant IDs, walls as numbered edges, the context.md order and prompt
+/// (from the shared engine), and importing the survey Claude returns. The camera model, line of sight
+/// and yard zones moved to the shared engine with their tests (packages/studio tests/unit/captureExtras.test.ts).
 @Suite struct CaptureRealismTests {
     func report() -> PropertyReport {
         var r = PropertyReport(address: "1 Test Lane", resolvedAddress: "1 Test Lane", lat: 43.2, lon: -77.5, createdAt: Date(timeIntervalSince1970: 1_800_000_000))
@@ -39,27 +40,6 @@ import Testing
         #expect(walls[2].side == "back")
     }
 
-    @Test func streetCameraProjectsLikeAPinhole() throws {
-        let cam = StreetCamera(x: 0, y: -20, z: 2.5, heading: 0, pitch: 0, fovDeg: 90)
-        let center = try #require(cam.project(0, 0, 2.5))
-        #expect(abs(center.x - 320) < 1e-6 && abs(center.y - 320) < 1e-6)
-        // 90° field of view: a point 20 m ahead and 20 m to the right lands on the right edge.
-        let edge = try #require(cam.project(20, 0, 2.5))
-        #expect(abs(edge.x - 640) < 1e-6)
-        let high = try #require(cam.project(0, 0, 10))
-        #expect(high.y < 320)
-        #expect(cam.project(0, -30, 2.5) == nil)
-        // Looking east, north is to the left.
-        let east = StreetCamera(x: 0, y: 0, heading: 90, pitch: 10, fovDeg: 60)
-        #expect(try #require(east.project(10, 2, 2.5)).x < 320)
-    }
-
-    @Test func buildingsBlockTheLineOfSight() {
-        let house = [Vec2(-10, -6), Vec2(10, -6), Vec2(10, 6), Vec2(-10, 6)]
-        #expect(PropertyCapture.blocked(Vec2(0, -20), Vec2(0, 20), by: house))
-        #expect(!PropertyCapture.blocked(Vec2(0, -20), Vec2(8, -14), by: house))
-    }
-
     @Test func contextPutsTheLandscapeFirst() {
         var r = report()
         var tree = CapturedImage(file: "street-level/trees/T2_whole.jpg", source: "Google Street View", kind: "street", description: "T2: the whole tree")
@@ -74,37 +54,23 @@ import Testing
         ]
         let md = r.contextMarkdown()
         func at(_ s: String) -> Int { md.range(of: s).map { md.distance(from: md.startIndex, to: $0.lowerBound) } ?? Int.max }
-        #expect(at("## Prompt to build the model") < at("## Start with these images"))
-        #expect(at("## Start with these images") < at("## Landscape inventory"))
-        #expect(at("## Landscape inventory") < at("## Main building"))
-        #expect(at("## Main building") < at("## Walls"))
-        #expect(at("## Walls") < at("## Image index"))
+        #expect(at("### Message 1: survey") < at("### Message 2: build"))
+        #expect(at("### Message 2: build") < at("## Images to attach"))
+        #expect(at("## Images to attach") < at("## Landscape"))
+        #expect(at("## Landscape") < at("## Yard"))
+        #expect(at("## Yard") < at("## House"))
         #expect(md.contains("| T2 | front yard"))
         #expect(md.contains("`street-level/trees/T2_whole.jpg`"))
-        #expect(md.contains("| E0 | (-10.0, -6.0) | (10.0, -6.0) | 20.0 m (66 ft) | 180° south | front | `street-level/closeups/pano1_front_ruler.jpg` |"))
+        #expect(md.contains("| E0 | (-10.0, -6.0) | (10.0, -6.0) | 20.0 m | 180° south | front | `street-level/closeups/pano1_front_ruler.jpg` |"))
+        #expect(md.contains("For walls E0, from their `_ruler` photos"))
         #expect(md.contains("Walls E0 start with no windows or doors"))
         #expect(md.contains("`place_plants`") && !md.contains("Blender"))
-        #expect(md.contains("`red-maple` (Acer rubrum)"))
+        // The survey message changes nothing; the build message does the tool calls.
+        #expect(r.surveyPrompt().contains("Don't change the design yet") && !r.surveyPrompt().contains("`place_plants`"))
+        #expect(!md.contains("## Image index") && !md.contains("Google Earth"))
         let start = r.startImages().map(\.file)
         #expect(start.prefix(3) == ["aerial/plants_numbered.jpg", "street-level/trees/T2_whole.jpg", "street-level/closeups/pano1_front_ruler.jpg"])
         #expect(start.contains("3d-orbit/a.jpg"))
-    }
-
-    @Test func yardZonesSurroundTheHouse() {
-        let zones = report().yardZones()
-        #expect(zones.map(\.key) == ["front", "left", "right", "back"])
-        // The street is to the south: the front yard lies south of the house, the left side yard west.
-        let front = zones[0], left = zones[1], back = zones[3]
-        // Bearings compared around the circle: due north can come back as 0 or a hair under 360.
-        func off(_ a: Double, _ b: Double) -> Double { abs(((a - b) + 540).truncatingRemainder(dividingBy: 360) - 180) }
-        #expect(front.maxY <= -6 + 2 + 1e-9 && front.minY < -15 && off(front.bearingDeg, 180) < 1e-6)
-        #expect(left.maxX <= -10 + 2 + 1e-9 && off(left.bearingDeg, 270) < 1e-6)
-        #expect(back.minY >= 6 - 2 - 1e-9 && off(back.bearingDeg, 0) < 1e-6)
-        var r = report()
-        r.images = [CapturedImage(file: "boards/zone_front.jpg", source: "Groundwork", kind: "board", description: "front", key: true),
-                    CapturedImage(file: "3d-orbit/a.jpg", source: "Apple", kind: "orbit", description: "o", key: true)]
-        #expect(r.startImages().first?.file == "boards/zone_front.jpg")
-        #expect(r.contextMarkdown().contains("### Zone boards (1)"))
     }
 
     @Test func ruledWallsStartBareForTheAssistant() throws {

@@ -66,6 +66,20 @@ export function setFeatures(next: FeatureFlags) {
   });
 }
 
+/**
+ * The Defaults button: forget every saved choice, so the person follows the defaults, including any that change
+ * in a later version. Closes whatever belonged to a feature that goes off.
+ */
+export function resetFeatures() {
+  store.set((s) => {
+    let patch: Partial<AppState> = {};
+    for (const id of Object.keys(defaultFeatures()) as FeatureId[]) {
+      if (featureOn(s.config.features, id) && !featureOn({}, id)) patch = { ...patch, ...closeFeature(id, s) };
+    }
+    return { ...patch, config: { ...s.config, features: {} } };
+  });
+}
+
 export function setFeature(id: FeatureId, on: boolean) {
   setFeatures({ [id]: on });
 }

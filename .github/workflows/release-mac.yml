@@ -1,20 +1,37 @@
 name: Release · Mac
 
+# macOS runner minutes cost ten times Linux minutes, so this builds by itself only for mac-v* tags and for main
+# pushes that change the Mac app (not Markdown alone). Test builds of a branch are on demand: Actions tab, Release ·
+# Mac, "Run workflow", pick the branch. That publishes an Apple silicon prerelease (mac-test-*) to try before it
+# merges.
 on:
   push:
     branches:
       - main
-      # Claude's working branches publish a test build as a prerelease, so a pull request can be tried
-      # on a Mac before it merges.
-      - "claude/**"
     paths:
       - "apps/mac/**"
+      - "!apps/mac/**/*.md"
       - ".github/workflows/release-mac.yml"
     tags:
       - "mac-v*"
+  workflow_dispatch:
+    inputs:
+      universal:
+        description: "Build for Intel Macs too (about twice as long)"
+        type: boolean
+        default: false
+      run_tests:
+        description: "Run the Swift tests first"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+# A newer main push or test build replaces one still running; tagged releases always finish.
+concurrency:
+  group: release-mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   release:
@@ -34,6 +51,8 @@ jobs:
       - name: Prepare release metadata
         id: release
         shell: bash
+        env:
+          UNIVERSAL: ${{ inputs.universal }}
         run: |
           set -euo pipefail
           APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" App/Info.plist)"
@@ -54,6 +73,13 @@ jobs:
             VERIFY_TAG="0"
           fi
           PRERELEASE="0"
+          # Tagged releases are universal; main and test builds are Apple silicon only unless asked, which halves
+          # the build time.
+          ARCHS="arm64"
+          if [[ "$GITHUB_REF_TYPE" = "tag" || "$UNIVERSAL" = "true" ]]; then
+            ARCHS="arm64 x86_64"
+          fi
+          echo "ARCHS=$ARCHS" >> "$GITHUB_ENV"
           if [[ "$GITHUB_REF_TYPE" = "branch" && "$GITHUB_REF_NAME" != "main" ]]; then
             RELEASE_TAG="mac-test-$GITHUB_RUN_NUMBER-$(git rev-parse --short=12 "$GITHUB_SHA")"
             RELEASE_TITLE="Groundwork Native $APP_VERSION test build $GITHUB_RUN_NUMBER ($GITHUB_REF_NAME)"
@@ -68,7 +94,9 @@ jobs:
             echo "prerelease=$PRERELEASE"
           } >> "$GITHUB_OUTPUT"
 
+      # Pull requests that change the Mac app already ran these in Checks · Mac, so main builds skip them.
       - name: Run tests
+        if: github.ref_type == 'tag' || inputs.run_tests
         run: xcrun --sdk macosx swift test
 
       - name: Import signing certificate and configure notarization (if configured)
