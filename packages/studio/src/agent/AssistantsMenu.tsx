@@ -15,7 +15,7 @@ import {
 } from './bridge';
 import { describeAssistant, TONE_COLORS, type AssistantStatus, type AssistantTone } from './assistantStatus';
 import { store, useStore } from '../app/store';
-import { getMcpHelperPathNative, isTauri } from '@groundwork/platform';
+import { addClaudeDesktopConnectorNative, canAddClaudeDesktopConnector, getMcpHelperPathNative, isTauri } from '@groundwork/platform';
 import { edition } from '@groundwork/edition';
 import { Button, TextInput } from '../ui/kit';
 
@@ -417,6 +417,15 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
   useTicker(claude.enabled || chatgpt.enabled || gemini.enabled);
   const [helperPath, setHelperPath] = useState('%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe');
   const [copied, setCopied] = useState<'tunnel' | 'path' | 'claude' | 'gemini' | null>(null);
+  const [claudeDesktop, setClaudeDesktop] = useState<{ busy: boolean; ok?: boolean; message?: string }>({ busy: false });
+  const addToClaudeDesktop = async () => {
+    setClaudeDesktop({ busy: true });
+    try {
+      setClaudeDesktop({ busy: false, ...(await addClaudeDesktopConnectorNative()) });
+    } catch (e) {
+      setClaudeDesktop({ busy: false, ok: false, message: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   useEffect(() => {
     void getMcpHelperPathNative().then(setHelperPath).catch(() => undefined);
@@ -507,9 +516,25 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
               </Button>
             </div>
             <AssistantStatusBlock which="claude" st={claude} />
-            <div style={{ fontSize: 12, opacity: 0.85 }}>
-              Claude Code: copy the setup command below and run it once. Claude Desktop: add the helper path below as an MCP server under Settings → Developer → Edit Config.
-            </div>
+            {canAddClaudeDesktopConnector() ? (
+              <>
+                <div style={{ fontSize: 12, opacity: 0.85 }}>
+                  Claude Desktop: press the button once, then quit and reopen Claude. Your other Claude settings are kept, and the old file is backed up. Claude Code: copy the setup command below and run it once.
+                </div>
+                <div className="btn-row">
+                  <Button small variant="primary" disabled={claudeDesktop.busy} onClick={() => void addToClaudeDesktop()}>
+                    {claudeDesktop.busy ? 'Adding…' : claudeDesktop.ok ? 'Added to Claude Desktop' : 'Add to Claude Desktop'}
+                  </Button>
+                </div>
+                {claudeDesktop.message && (
+                  <div style={{ fontSize: 12, color: claudeDesktop.ok ? undefined : 'var(--danger, #e5484d)' }}>{claudeDesktop.message}</div>
+                )}
+              </>
+            ) : (
+              <div style={{ fontSize: 12, opacity: 0.85 }}>
+                Claude Code: copy the setup command below and run it once. Claude Desktop: add the helper path below as an MCP server under Settings → Developer → Edit Config.
+              </div>
+            )}
           </div>
 
           <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>

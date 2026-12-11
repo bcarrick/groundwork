@@ -15,6 +15,14 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // The installer's "Add Groundwork to Claude Desktop" option: do only that, without opening a window.
+        if (args.Any(a => a.Equals("--add-claude-connector", StringComparison.OrdinalIgnoreCase)))
+        {
+            var outcome = Services.ClaudeDesktop.AddConnector();
+            Log.Info("--add-claude-connector: " + outcome.Message);
+            return outcome.Ok ? 0 : 1;
+        }
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         var mainInstance = AppInstance.FindOrRegisterForKey(InstanceKey);

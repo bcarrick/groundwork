@@ -10,6 +10,11 @@
 #ifndef SourceDir
   #define SourceDir "..\publish\win-" + Arch
 #endif
+#if FileExists(SourceDir + "\groundwork-mcp.exe")
+  #define ConnectorIncluded "True"
+#else
+  #define ConnectorIncluded "False"
+#endif
 
 [Setup]
 AppId={{6C9E3B9E-4F7A-4C55-9B0E-2D3B8A1F6E21}
@@ -36,6 +41,7 @@ MinVersion=10.0.17763
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "claudedesktop"; Description: "Add Groundwork to Claude Desktop (keeps your other Claude settings; restart Claude afterwards)"; GroupDescription: "Assistants:"; Check: ConnectorIncluded
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -53,9 +59,16 @@ Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative\shell\open\command"; V
 Root: HKCU; Subkey: "Software\Classes\.json\OpenWithProgids"; ValueType: string; ValueName: "Groundwork.gwnative"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
+Filename: "{app}\Groundwork.exe"; Parameters: "--add-claude-connector"; StatusMsg: "Adding Groundwork to Claude Desktop..."; Flags: runhidden waituntilterminated; Tasks: claudedesktop
 Filename: "{app}\Groundwork.exe"; Description: "Start Groundwork"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// Builds without Rust leave groundwork-mcp.exe out; then there is nothing to add to Claude Desktop.
+function ConnectorIncluded(): Boolean;
+begin
+  Result := {#ConnectorIncluded};
+end;
+
 // Groundwork's design view needs Microsoft Edge WebView2, which Windows 11 includes. Offer the download if missing.
 function WebView2Installed(): Boolean;
 var
