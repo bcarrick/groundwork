@@ -124,9 +124,9 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
         style={
           p.dark
             ? {
-                color: '#e9efe9',
-                borderColor: 'rgba(255,255,255,0.18)',
-                background: anyConnected ? 'rgba(81,207,102,0.18)' : 'rgba(255,255,255,0.06)',
+                color: 'var(--text)',
+                borderColor: 'var(--border-strong)',
+                background: anyConnected ? 'rgba(81,207,102,0.18)' : 'var(--panel-2)',
               }
             : undefined
         }
@@ -147,9 +147,9 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             ...(p.dropUp ? { bottom: 'calc(100% + 6px)' } : { top: 'calc(100% + 6px)' }),
             minWidth: 230,
             maxWidth: 340,
-            background: '#1e2228',
-            color: '#f1f3f5',
-            border: '1px solid rgba(255,255,255,0.14)',
+            background: 'var(--panel)',
+            color: 'var(--text)',
+            border: '1px solid var(--border-strong)',
             borderRadius: 8,
             boxShadow: '0 10px 30px rgba(0,0,0,0.4)',
             padding: 6,
@@ -163,7 +163,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             <>
               <button
                 className="btn btn-sm btn-ghost"
-                style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+                style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
                 onClick={() => {
                   setOpen(false);
                   store.set({ dialog: { kind: 'ai-design', data: { mode: 'proposals' } } });
@@ -174,7 +174,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
               </button>
               <button
                 className="btn btn-sm btn-ghost"
-                style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+                style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
                 onClick={() => {
                   setOpen(false);
                   store.set({ dialog: { kind: 'ai-design', data: { mode: 'edit' } } });
@@ -183,13 +183,13 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
                 <Wand2 size={14} />
                 Edit Design with AI…
               </button>
-              <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 4px' }} />
+              <div style={{ height: 1, background: 'var(--border)', margin: '2px 4px' }} />
             </>
           )}
 
           <button
             className="btn btn-sm btn-ghost"
-            style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+            style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
             onClick={() => {
               setBridgeEnabled(!claude.enabled);
               setOpen(false);
@@ -197,13 +197,13 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
           >
             <Sparkles size={14} />
             {claude.enabled ? 'Disconnect Claude' : 'Connect Claude'}
-            {claude.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Live</span>}
+            {claude.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--success-text, #51cf66)' }}>Live</span>}
           </button>
           {claude.enabled && <AssistantStatusBlock which="claude" st={claude} onSetUp={openSetup} compact />}
 
           <button
             className="btn btn-sm btn-ghost"
-            style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+            style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
             onClick={() => {
               setGeminiEnabled(!gemini.enabled);
               setOpen(false);
@@ -211,14 +211,14 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
           >
             <Sparkles size={14} />
             {gemini.enabled ? 'Disconnect Gemini (Antigravity)' : 'Connect Gemini (Antigravity)'}
-            {gemini.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Live</span>}
+            {gemini.status === 'connected' && <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--success-text, #51cf66)' }}>Live</span>}
           </button>
           {gemini.enabled && <AssistantStatusBlock which="gemini" st={gemini} onSetUp={openSetup} compact />}
 
           {chatgpt.enabled && (
             <button
               className="btn btn-sm btn-ghost"
-              style={{ justifyContent: 'flex-start', color: '#ff8787' }}
+              style={{ justifyContent: 'flex-start', color: 'var(--error-text, #ff8787)' }}
               onClick={() => {
                 stopSharingWithChatGPT();
                 setOpen(false);
@@ -230,16 +230,16 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
           )}
           {chatgpt.enabled && <AssistantStatusBlock which="chatgpt" st={chatgpt} onSetUp={openSetup} compact />}
 
-          <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 4px' }} />
+          <div style={{ height: 1, background: 'var(--border)', margin: '2px 4px' }} />
 
           <button
             className="btn btn-sm btn-ghost"
-            style={{ justifyContent: 'flex-start', color: '#f1f3f5' }}
+            style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
             onClick={openSetup}
           >
             <Settings2 size={14} />
             Set Up Assistants…
-            {chatgpt.enabled && <span style={{ marginLeft: 'auto', fontSize: 11, color: '#51cf66' }}>Active</span>}
+            {chatgpt.enabled && <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--success-text, #51cf66)' }}>Active</span>}
           </button>
         </div>
       )}

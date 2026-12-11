@@ -10,17 +10,35 @@ import type { Project, SavedCamera } from '@groundwork/studio/model/types';
 import { projectFileText } from '@groundwork/studio/app/interop';
 import { encodeF32 } from '@groundwork/studio/terrain/terrain';
 import { buildingsOnSite } from './gis';
-import { closedRing, dimensions, distance, kinds, openRing, projectPoint, terrainAt, validPosition, type FieldPhoto, type JobPack, type Position, type TerrainPatch, type Visit, type Zone } from './model';
+import { closedRing, dimensions, distance, kinds, openRing, projectPoint, terrainAt, validPosition, type FieldNote, type FieldPhoto, type JobPack, type Position, type TerrainPatch, type Visit, type Zone } from './model';
 
 export const archiveLimit = 120 * 1024 * 1024;
 const mediaType = (name: string) => name.endsWith('.jpg') ? 'image/jpeg' : name.endsWith('.png') ? 'image/png' :
   name.endsWith('.webp') ? 'image/webp' : name.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
 const imageExt = (blob: Blob) => blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
-const photoFile = (photo: FieldPhoto) => `photos/${photo.id}.${imageExt(photo.blob)}`;
+
+/** One 3D view the phones captured (Google Photorealistic 3D or Apple Flyover), stored in 3d-orbit/. */
+export interface View3D {
+  file: string; ring: string; description: string; headingDeg: number; lookDownDeg: number; fovDeg?: number;
+  distanceM: number; camera: number[]; key: boolean; attribution?: string;
+}
+export interface Views3DSet { source: string; captured: number; views: View3D[]; sources: string[]; notes: string[] }
+/** A visit as any writer holds it: this web app keeps media as blobs, the phone apps as files under the visit. */
+export type PackagePhoto = Omit<FieldPhoto, 'blob'> & { blob?: Blob; file?: string };
+export type PackageNote = Omit<FieldNote, 'audio'> & { audio?: Blob | { type: string }; file?: string };
+export type PackageVisit = Omit<Visit, 'photos' | 'notes'> & { photos: PackagePhoto[]; notes: PackageNote[]; views3d?: Views3DSet[] };
+export type PackagePack = Omit<JobPack, 'tiles'> & { tiles: unknown[] };
+const ringOrder = ['landscape', 'yard', 'yard-low', 'house'];
+const photoFile = (photo: PackagePhoto) => photo.file ?? `photos/${photo.id}.${imageExt(photo.blob!)}`;
+const noteFile = (note: PackageNote) => note.file ?? (note.audio ? `memos/${note.id}${note.audio.type.includes('mp4') ? '.m4a' : '.webm'}` : undefined);
+/** 3D views after the photos (readers match images to photos by position), landscape first. */
+const views3D = (visit: PackageVisit) => (visit.views3d ?? []).flatMap((set) => set.views.map((view) => ({ set, view })))
+  .sort((a, b) => ((ringOrder.indexOf(a.view.ring) + 10) % 10) - ((ringOrder.indexOf(b.view.ring) + 10) % 10) || a.set.source.localeCompare(b.set.source));
+
 const fileBlob = (bytes: Uint8Array, mime: string) => new Blob([Uint8Array.from(bytes)], { type: mime });
 
-export function visitReport(visit: Visit, pack?: JobPack) {
-  const buildings = buildingsOnSite(visit, pack);
+export function visitReport(visit: PackageVisit, pack?: PackagePack) {
+  const buildings = buildingsOnSite(visit as Visit, pack as JobPack);
   const main = buildings[0];
   const outline = main?.points;
   const origin: Position = outline
@@ -42,6 +60,12 @@ export function visitReport(visit: Visit, pack?: JobPack) {
       camera: photo.fix ? [...local(photo.fix.point), height !== null && ground !== null ? height - ground + 1.6 : 1.6] : undefined,
     } satisfies CapturedImage;
   });
+  const orbits = views3D(visit).map(({ set, view }) => ({
+    file: view.file, source: set.source, kind: 'orbit', description: view.description, key: view.key,
+    headingDeg: view.headingDeg, lookDownDeg: view.lookDownDeg, distanceM: view.distanceM, fovDeg: view.fovDeg,
+    camera: view.camera.length === 3 ? view.camera as [number, number, number] : undefined,
+    attribution: view.attribution || undefined,
+  } satisfies CapturedImage));
   const footprint = outline?.map(local);
   const report: PropertyReport = {
     address: visit.title, resolvedAddress: visit.parcel?.record.address || visit.title,
@@ -55,9 +79,11 @@ export function visitReport(visit: Visit, pack?: JobPack) {
     neighbors: buildings.slice(1).map(({ record, points }) => ({
       address: record.address, center: local([record.lon, record.lat]), outline: points.map(local), areaM2: record.areaM2, heightM: record.heightM,
     })),
-    features: [], images: photos, notes: visit.notes.filter((n) => n.text).map((n) => n.text),
+    features: [], images: [...photos, ...orbits],
+    notes: [...visit.notes.filter((n) => n.text).map((n) => n.text), ...(visit.views3d ?? []).flatMap((set) => set.notes)],
     sources: [...new Set([visit.parcel?.record.source, pack?.tiles.length ? pack.imagery : undefined,
-      pack?.terrain ? 'USGS 3DEP bare-earth DEM' : undefined, ...buildings.map((b) => b.record.source)]
+      pack?.terrain ? 'USGS 3DEP bare-earth DEM' : undefined, ...buildings.map((b) => b.record.source),
+      ...(visit.views3d ?? []).flatMap((set) => set.sources)]
       .filter((s): s is string => Boolean(s)))],
     terrainSource: pack?.terrain ? 'USGS 3DEP bare-earth DEM' : undefined,
     designFile: designFileName(visit.title),
@@ -81,7 +107,7 @@ function featureFor(zone: Zone, origin: Position) {
   };
 }
 
-function fieldSummary(visit: Visit, report: PropertyReport) {
+function fieldSummary(visit: PackageVisit, report: PropertyReport) {
   const nameFor = (id: string | null) => visit.zones.find((z) => z.id === id)?.name ?? 'Whole property';
   const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
   return [
@@ -99,20 +125,24 @@ function fieldSummary(visit: Visit, report: PropertyReport) {
       return `- ${oneLine(zone.name)} · ${kinds[zone.kind].name}${map}${tape.length ? ' · ' + tape.join(' · ') : ''}`;
     }),
     '', '### Notes and voice memos', '',
-    ...visit.notes.map((note) => `- ${oneLine(nameFor(note.zoneId))} · ${oneLine(note.text) || 'Audio memo'}${note.audio ? ` · [Recording](memos/${note.id}${note.audio.type.includes('mp4') ? '.m4a' : '.webm'})` : ''}`),
+    ...visit.notes.map((note) => `- ${oneLine(nameFor(note.zoneId))} · ${oneLine(note.text) || 'Audio memo'}${noteFile(note) ? ` · [Recording](${noteFile(note)})` : ''}`),
     '', '### Field photos', '',
     ...visit.photos.map((photo, i) => {
       const geo = photo.fix ? `${photo.fix.point[1].toFixed(6)}, ${photo.fix.point[0].toFixed(6)} (±${photo.fix.accuracy.toFixed(1)} m)` : 'GPS unavailable';
       const heading = photo.heading === null ? 'heading unavailable' : `${photo.heading.toFixed(1)}° ${photo.reference ?? ''}`;
       const tilt = photo.lookDown === null ? 'tilt unavailable' : `${photo.lookDown.toFixed(1)}° look-down`;
       return `- [${oneLine(report.images[i].description)}](${report.images[i].file}) · ${geo} · ${heading} · ${tilt}`;
-    }), '',
+    }),
+    ...(visit.views3d?.length ? ['', '### 3D views (landscape, yard, then house)', '',
+      ...visit.views3d.flatMap((set) => set.notes.map((n) => `- ${oneLine(n)}`)),
+      ...views3D(visit).map(({ set, view }) => `- [${oneLine(view.description)}](${view.file}) · ${set.source} · camera ${view.camera.map((c) => c.toFixed(1)).join(', ')} m`)] : []),
+    '',
     '### Groundwork field visit instructions', '',
     'Paste the two messages under "How to use this file" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
   ].join('\n');
 }
 
-function zoneObjects(visit: Visit, origin: Position) {
+function zoneObjects(visit: PackageVisit, origin: Position) {
   return visit.zones.flatMap<Project['objects'][number]>((zone) => {
     const pts = zone.points.map((p) => projectPoint(origin, p));
     const id = `field-${visit.id}-${zone.id}`;
@@ -131,7 +161,7 @@ function zoneObjects(visit: Visit, origin: Position) {
   });
 }
 
-function fieldCameras(visit: Visit, report: PropertyReport, height: (photo: FieldPhoto, camera: [number, number, number]) => number): SavedCamera[] {
+function fieldCameras(visit: PackageVisit, report: PropertyReport, height: (photo: PackagePhoto, camera: [number, number, number]) => number): SavedCamera[] {
   return visit.photos.flatMap((photo, i) => {
     const image = report.images[i];
     if (!image.camera || photo.heading === null || photo.lookDown === null) return [];
@@ -165,14 +195,14 @@ function assignTerrain(project: Project, terrain: TerrainPatch, origin: Position
   settleCaptureProject(project);
 }
 
-function proposalChecklist(visit: Visit): FieldChecklistItem[] {
+function proposalChecklist(visit: PackageVisit): FieldChecklistItem[] {
   return visit.tasks.map((task) => ({
     visitId: visit.id, id: `${task.zoneId ?? 'site'}-${task.tag}`,
     zone: visit.zones.find((z) => z.id === task.zoneId)?.name ?? 'Whole property', text: task.tag, done: task.done,
   }));
 }
 
-function designForVisit(visit: Visit, pack: JobPack | undefined, report: PropertyReport, origin: Position, summary: string) {
+function designForVisit(visit: PackageVisit, pack: PackagePack | undefined, report: PropertyReport, origin: Position, summary: string) {
   const project = projectFromReport({ ...report, parcelOutline: undefined });
   const outlines = visit.parcel?.rings ?? [];
   const xy = [...outlines.flat(), ...visit.zones.flatMap((z) => z.points)].map((p) => projectPoint(origin, p));
@@ -188,7 +218,12 @@ function designForVisit(visit: Visit, pack: JobPack | undefined, report: Propert
   return project;
 }
 
-export async function exportVisit(visit: Visit, pack?: JobPack) {
+/**
+ * Every text file of a visit package (metadata.json, context.md, zones.geojson, the design and elevation.json),
+ * by its name inside `<folder>/`, and the media files it lists. This web app and the Field phone apps (through
+ * their engine page, src/field/google3d/page.ts) all write packages with it, so they match.
+ */
+export function visitPackageText(visit: PackageVisit, pack?: PackagePack) {
   const { report, origin } = visitReport(visit, pack);
   const summary = fieldSummary(visit, report);
   const project = designForVisit(visit, pack, report, origin, summary);
@@ -197,24 +232,34 @@ export async function exportVisit(visit: Visit, pack?: JobPack) {
     version: 1, id: visit.id, revision: visit.revision, updated: visit.updated, created: visit.created,
     title: visit.title, target: visit.target, origin, parcel: visit.parcel, projectId: visit.projectId, projectName: visit.projectName,
     photos: visit.photos.map(({ blob: _blob, ...photo }, i) => ({ ...photo, file: report.images[i].file })),
-    notes: visit.notes.map(({ audio, ...note }) => ({ ...note, file: audio ? `memos/${note.id}${audio.type.includes('mp4') ? '.m4a' : '.webm'}` : undefined })),
+    notes: visit.notes.map(({ audio: _audio, ...note }, i) => ({ ...note, file: noteFile(visit.notes[i]) })),
     tasks: visit.tasks,
+    views3d: visit.views3d?.length ? visit.views3d : undefined,
   };
-  const files: Zippable = {
-    'metadata.json': strToU8(JSON.stringify({ ...report, fieldVisit }, null, 2)),
-    'context.md': strToU8(renderContextMarkdown(report)
-      .replace('from public map sources', 'from site observations and public map sources') + '\n\n' + summary),
-    'zones.geojson': strToU8(JSON.stringify(zones, null, 2)),
-    [report.designFile!]: strToU8(projectFileText(project)),
+  const files: Record<string, string> = {
+    'metadata.json': JSON.stringify({ ...report, fieldVisit }, null, 2),
+    'context.md': renderContextMarkdown(report)
+      .replace('from public map sources', 'from site observations and public map sources') + '\n\n' + summary,
+    'zones.geojson': JSON.stringify(zones, null, 2),
+    [report.designFile!]: projectFileText(project),
   };
-  if (pack?.terrain) files['elevation.json'] = strToU8(JSON.stringify(pack.terrain));
+  if (pack?.terrain) files['elevation.json'] = JSON.stringify(pack.terrain);
+  const media = [...fieldVisit.photos.map((p) => p.file), ...views3D(visit).map(({ view }) => view.file),
+    ...fieldVisit.notes.flatMap((n) => n.file ? [n.file] : [])];
+  return { folder: captureFolderName(visit.title) + '.groundwork', files, media };
+}
+
+export async function exportVisit(visit: Visit, pack?: JobPack) {
+  const { folder, files: text } = visitPackageText(visit, pack);
+  const files: Zippable = {};
+  for (const [name, body] of Object.entries(text)) files[name] = strToU8(body);
   const media = [
-    ...visit.photos.map((photo, i) => ({ file: fieldVisit.photos[i].file, blob: photo.blob })),
-    ...visit.notes.flatMap((note, i) => note.audio ? [{ file: fieldVisit.notes[i].file!, blob: note.audio }] : []),
+    ...visit.photos.map((photo) => ({ file: photoFile(photo), blob: photo.blob })),
+    ...visit.notes.flatMap((note) => note.audio ? [{ file: noteFile(note)!, blob: note.audio }] : []),
   ];
   if (media.reduce((size, m) => size + m.blob.size, 0) >= archiveLimit) throw new Error('This visit exceeds the 120 MB handoff limit.');
   for (const asset of media) files[asset.file] = [new Uint8Array(await asset.blob.arrayBuffer()), { level: 0 }];
-  const bytes = zipSync({ [captureFolderName(visit.title) + '.groundwork']: files }, { level: 3 });
+  const bytes = zipSync({ [folder]: files }, { level: 3 });
   if (bytes.byteLength > archiveLimit) throw new Error('This visit exceeds the 120 MB handoff limit.');
   return fileBlob(bytes, 'application/zip');
 }

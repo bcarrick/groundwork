@@ -78,7 +78,7 @@ public class FieldInstrumentedTest {
 
         // 2. Export ZIP and verify contract
         File outZip = new File(ctx.getExternalFilesDir(null), "android-verified.groundwork.zip");
-        FieldExport.exportVisitZip(data, visit, pack, outZip);
+        FieldExport.exportVisitZip(ctx, data, visit, pack, outZip);
         assertTrue("ZIP should exist and be non-empty", outZip.isFile() && outZip.length() > 1000);
 
         boolean hasMeta = false, hasContext = false, hasZones = false, hasElev = false, hasDesign = false, hasPhoto = false;

@@ -229,6 +229,50 @@ public struct PropertyReport: Codable, Sendable {
     }
 }
 
+// MARK: - Reading metadata.json
+
+extension PropertyReport {
+    /// Reads the metadata.json a capture wrote. The shared engine (TypeScript) leaves out empty lists,
+    /// writes `null` for unknowns and puts milliseconds in its dates, so those are filled in and
+    /// trimmed before decoding.
+    public static func read(_ data: Data) -> PropertyReport? {
+        guard var d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        for (k, empty) in [("buildingTags", [String: String]() as Any), ("features", [Any]()), ("images", [Any]()), ("notes", [Any]()),
+                           ("sources", [Any]()), ("neighbors", [Any]()), ("nearbyBuildings", 0)] where d[k] == nil || d[k] is NSNull {
+            d[k] = empty
+        }
+        if let lat = d["lat"], d["geocodedLat"] == nil { d["geocodedLat"] = lat }
+        if let lon = d["lon"], d["geocodedLon"] == nil { d["geocodedLon"] = lon }
+        if let images = d["images"] as? [[String: Any]] {
+            d["images"] = images.map { im -> [String: Any] in
+                var im = im
+                if im["key"] == nil || im["key"] is NSNull { im["key"] = false }
+                return im
+            }
+        }
+        if var check = d["addressCheck"] as? [String: Any] {
+            for (k, empty) in [("sightings", [Any]() as Any), ("neighborAddresses", [Any]()), ("verdict", "unverified"), ("summary", "")]
+                where check[k] == nil || check[k] is NSNull { check[k] = empty }
+            d["addressCheck"] = check
+        }
+        // "2026-12-11T04:01:00.123Z" → "2026-12-11T04:01:00Z": ISO 8601 decoding takes whole seconds.
+        if let date = d["createdAt"] as? String {
+            d["createdAt"] = date.replacingOccurrences(of: #"\.\d+(?=Z|[+-]\d)"#, with: "", options: .regularExpression)
+        }
+        // Optional values the engine wrote as null decode as missing.
+        func clean(_ v: Any) -> Any? {
+            if v is NSNull { return nil }
+            if let o = v as? [String: Any] { return o.compactMapValues(clean) }
+            if let a = v as? [Any] { return a.map { clean($0) ?? NSNull() } }
+            return v
+        }
+        guard let cleaned = clean(d), let json = try? JSONSerialization.data(withJSONObject: cleaned) else { return nil }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        return try? dec.decode(PropertyReport.self, from: json)
+    }
+}
+
 // MARK: - Helpers
 
 extension PropertyCapture {

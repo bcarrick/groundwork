@@ -47,7 +47,7 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 | Folder or file | What it holds | Source |
 |---|---|---|
-| `3d-orbit/` | Views from every side at several tilts, all centered on the building; with a Google key, also Google 3D views framed on the lot, landscape first (`orbit_landscape_*`, `orbit_yard_*`, `orbit_yard-low_*`, `orbit_house_*`) | Apple Maps 3D Flyover (MapKit); Google Photorealistic 3D Tiles (Map Tiles API, rendered by `Resources/google3d`, generated from the shared Studio code by `npm run interop:native`) |
+| `3d-orbit/` | Views from every side at several tilts, all centered on the building; with a Google key, also Google 3D views framed on the lot, landscape first (`orbit_landscape_*`, `orbit_yard_*`, `orbit_yard-low_*`, `orbit_house_*`) | Apple Maps 3D Flyover (MapKit); Google Photorealistic 3D Tiles (Map Tiles API, rendered by the shared capture engine in `Resources/capture`, generated from the shared Studio code by `npm run interop:native`) |
 | `street-level/` | Street views toward the house | Apple Look Around; Google Street View with your own API key |
 | `aerial/` | Top-down photo to scale, plus a copy with the building outline, scale bar and north arrow | Esri World Imagery, Apple satellite |
 | `maps/` | Street map around the property | Apple Maps |

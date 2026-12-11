@@ -307,7 +307,7 @@ function AppBar() {
         style={{ padding: 0 }}
       >
         <div className="brand-logo">
-          <Mountain size={14} color="#e8f5e9" />
+          <Mountain size={14} color="var(--on-accent, #e8f5e9)" />
         </div>
       </button>
 
