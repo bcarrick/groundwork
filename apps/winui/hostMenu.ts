@@ -47,6 +47,24 @@ export interface HostMenuState {
   theme: 'light' | 'dark';
   fastEdit: boolean;
   features: Record<FeatureId, boolean>;
+  /** The sign-in screen (or the first sync after it) is showing instead of Studio. */
+  accountGate: boolean;
+  /** A Studio dialog or the Property Capture window is open: the page must be visible even on Home. */
+  overlay: boolean;
+  /** Property Capture is running minimized (its progress card is in the page). */
+  captureMinimized: boolean;
+  /** Studio's newest message, so the native Home can show it while the page is hidden. */
+  toast: { id: number; text: string; kind: 'info' | 'error' | 'success' } | null;
+}
+
+let accountGateOpen = true;
+let pushState: (() => void) | null = null;
+
+/** Called by edition.tsx's account gate. */
+export function setAccountGateOpen(open: boolean): void {
+  if (accountGateOpen === open) return;
+  accountGateOpen = open;
+  pushState?.();
 }
 
 const FEATURE_IDS: FeatureId[] = [
@@ -82,6 +100,10 @@ function snapshot(s: AppState): HostMenuState {
     theme: s.config.theme,
     fastEdit: s.fastEdit,
     features,
+    accountGate: accountGateOpen,
+    overlay: !!s.dialog || (!!s.capture && !s.capture.minimized) || s.presentation,
+    captureMinimized: !!s.capture?.minimized,
+    toast: s.toasts.length ? (({ id, text, kind }) => ({ id, text, kind }))(s.toasts[s.toasts.length - 1]) : null,
   };
 }
 
@@ -116,6 +138,9 @@ export function runHostCommand(id: string): void {
       return void importFlow();
     case 'file.home':
       return goHomeFlow();
+    case 'file.capture.show':
+      if (s.capture) store.set({ capture: { minimized: false } });
+      return;
     case 'file.save':
       if (editor) void saveNow();
       return;
@@ -288,11 +313,13 @@ export function installHostMenu(): void {
     last = json;
     notifyHost('menu-state', JSON.parse(json));
   };
+  pushState = push;
   store.subscribe(() => {
     if (queued) return;
     queued = true;
-    // Many store changes come in bursts (dragging, typing): one update per frame is enough for the menus.
-    requestAnimationFrame(push);
+    // Many store changes come in bursts (dragging, typing): one update per burst is enough for the menus. A
+    // microtask, not a frame or timer, because the page is hidden behind the native Home and those get throttled.
+    queueMicrotask(push);
   });
   push();
   notifyHost('ready', { version: 1 });

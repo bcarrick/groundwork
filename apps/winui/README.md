@@ -8,6 +8,7 @@ It replaces the Tauri build in `apps/windows` once it has been tried on Windows.
 
 | Part | How |
 | --- | --- |
+| Home | `HomePage.cs`: a `NavigationView` with your projects as cards (thumbnail, client, address, status, estimate, date) with search and sort, and Open, Rename, Duplicate, Save a copy and Delete on right-click, plus New design, Capture property and Open file. Its Folders section browses Property Captures, Documents, Desktop and Downloads with capture previews and picture thumbnails. The client pipeline and Field visits are still Studio's own Home (**Clients and field visits** at the bottom of the pane; File → All projects comes back) |
 | Window | WinUI 3 `Window` with Mica, the title bar extended into the app, remembered size and maximized state |
 | Menus | WinUI `MenuBar` in the title bar: File, Edit, View, Design, Tools, Help (`Menus.cs`). Items turn on, off and get ticked from Studio's state; feature-gated items hide when the feature is off in Settings → Features |
 | Dialogs | Windows App SDK Open, Save and folder pickers; `ContentDialog` for About and "not responding" |
@@ -17,7 +18,7 @@ It replaces the Tauri build in `apps/windows` once it has been tried on Windows.
 
 ## How the page and the app talk
 
-`HostBridge.cs` and `host.ts` pass JSON over WebView2's `postMessage`. `platform.ts` implements Studio's platform layer (`@groundwork/platform`) with the same commands as the Tauri build (`apps/windows/src-tauri/src/lib.rs`). `hostMenu.ts` runs menu commands in Studio and sends the menu state back.
+`HostBridge.cs` and `host.ts` pass JSON over WebView2's `postMessage`. `platform.ts` implements Studio's platform layer (`@groundwork/platform`) with the same commands as the Tauri build (`apps/windows/src-tauri/src/lib.rs`). `hostMenu.ts` runs menu commands in Studio and sends the menu state back. `homeBridge.ts` answers the native Home's calls (`HostBridge.CallPageAsync`): the project list and the actions on a project, through Studio's own storage code, since projects live in the page's storage and sync to the account. The page stays loaded behind the native Home and comes forward for sign-in, Studio's dialogs and Property Capture.
 
 The page is served from `Web\` next to `Groundwork.exe` as `http://tauri.localhost`, the address the Tauri build used. On first start Groundwork copies the Tauri build's WebView2 profile (`%LOCALAPPDATA%\com.groundwork.windows\EBWebView`) into its own (`%LOCALAPPDATA%\Groundwork\WebView2`), so projects, settings and keys kept on the PC carry over. The MCP connector (`groundwork-mcp.exe`) already accepts that address.
 
