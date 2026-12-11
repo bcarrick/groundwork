@@ -1421,7 +1421,10 @@ export async function runPropertyCapture(params: {
               const toHouse = bearingDeg(pos, { x: 0, y: 0 });
               const dist = Math.hypot(pos.x, pos.y);
               // With close-ups on, the aimed close-ups cover the detail: one wide view per panorama here.
-              const wide = { h: toHouse, fov: 75, pitch: 8, what: 'facing the building' };
+              // Framed on the house with some yard around it: a fixed 75° left a distant house small behind lawn and trunks.
+              const span = (report.stats?.lengthM ?? 15) + 12;
+              const fit = (2 * Math.atan(span / 2 / Math.max(1, dist)) * 180) / Math.PI;
+              const wide = { h: toHouse, fov: Math.round(Math.max(35, Math.min(75, fit))), pitch: 6, what: 'facing the building' };
               const shots: Array<{ h: number; fov: number; pitch: number; what: string }> =
                 closeupsOn && report.footprint
                   ? [wide]

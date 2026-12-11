@@ -142,7 +142,9 @@ final class PropertyCaptureModel: ObservableObject {
             imageCount += 1
             if let img = Self.thumbnail(url) {
                 thumbs.insert(Thumb(id: url, image: img), at: 0)
-                if thumbs.count > 48 { thumbs.removeLast() }
+                // Keep every image a capture takes (about 100): a cap of 48 pushed the Street View photos out of
+                // the grid once the 3D views came in, which looked like they were missing.
+                if thumbs.count > 400 { thumbs.removeLast() }
             }
         }
     }
