@@ -101,6 +101,7 @@ export function PropertyCaptureDialog({
     osmMap: true,
     streetView: !!googleKey,
     googleSatellite: !!BUILD_GOOGLE_KEY,
+    google3d: !!googleKey,
     coverage: 'standard',
   }));
 
@@ -569,10 +570,22 @@ export function PropertyCaptureDialog({
                 />
               </Row>
 
-              {!BUILD_GOOGLE_KEY && (options.streetView || options.googleSatellite) && (
+              <Row label="Google 3D views">
+                <Toggle
+                  value={Boolean(options.google3d)}
+                  onChange={(v) => setOptions({ ...options, google3d: v })}
+                  label={
+                    BUILD_GOOGLE_KEY
+                      ? 'Photorealistic 3D around the lot: landscape, yard, then house'
+                      : 'Photorealistic 3D around the lot: landscape, yard, then house (uses API key with Map Tiles API)'
+                  }
+                />
+              </Row>
+
+              {!BUILD_GOOGLE_KEY && (options.streetView || options.googleSatellite || options.google3d) && (
                 <>
                   <Row label="Google API Key">
-                    <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static / Maps Static API)" />
+                    <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static, Maps Static, Map Tiles API)" />
                   </Row>
                   {!isTauri() && (
                     <div className="tip" style={{ marginTop: -4 }}>

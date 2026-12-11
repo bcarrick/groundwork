@@ -78,14 +78,25 @@ Property Capture turns an address into a ready-to-edit Groundwork design of the 
 - Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map; Apple Flyover, Look Around and satellite views on the Mac
 - the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
 - 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
-- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only on your device)
+- optional Google Street View photos, Google Static satellite imagery and, in Studio (web, Windows), Google 3D views (`3d-orbit/`, Photorealistic 3D Tiles, taken landscape first: the lot and its trees, the yard from above and low, then the house), using your own Google Maps API key (stored only on your device; see [Turning on the Google sources](#turning-on-the-google-sources-street-view-satellite-3d-views))
 - on Windows and Mac, the USGS 3DEP lidar analysis (it needs Python on the computer): roof heights and pitch, and every tree and shrub patch with its height and crown
 - contact sheets, `metadata.json` and `context.md`
-- the Groundwork design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo
+- the Groundwork design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo and key 3D view
 
 **Open in Groundwork** opens the design right away. Studio's **Download ZIP** saves everything as `<address>.groundwork.zip`; Windows and Mac write the `<address>.groundwork` folder directly. The code is in `packages/studio/src/gis` (`propertyCapture.ts`, `captureDesign.ts`) and `apps/mac/Sources/GroundworkCore/PropertyCapture`.
 
 **Finishing the design with an assistant.** `context.md` ends with a prompt (Studio's **Copy Prompt** copies it) for Claude or ChatGPT connected to Groundwork through the Groundwork MCP server (**Assistants → Connect Claude**; turn on AI assistants in Settings → Features first). The assistant works on the open capture design with Groundwork's own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Groundwork file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
+
+### Turning on the Google sources (Street View, satellite, 3D views)
+
+One Google Maps Platform API key covers all three. Groundwork Native (Mac) gets its 3D views from Apple Flyover instead and doesn't need Map Tiles API.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project and turn on billing. Google asks for a card, but the free monthly usage covers normal use.
+2. Under **APIs & Services → Library**, enable **Street View Static API**, **Maps Static API** and **Map Tiles API** (Map Tiles API is the one for the 3D views).
+3. Under **APIs & Services → Credentials**, create an API key, or use the one you already have for Street View. If the key is limited to certain APIs, add **Map Tiles API** to its list. On the web app, if you limit the key by website, allow the site's address. Groundwork Windows sends requests from the app itself, so a website limit doesn't apply there.
+4. In **Capture Property**, turn on **Street View**, **Google Satellite** or **Google 3D views**, and paste the key into **Google API Key**. It's stored only on this computer.
+
+Cost: each capture makes one billed 3D Tiles request, plus one per Street View photo and one for the satellite image. Google's free monthly usage is 1,000 3D Tiles captures and 10,000 Street View and Static Maps requests ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). With no key, or if Google refuses a request, those steps are skipped and `context.md` says what to enable. Google's imagery stays under its terms: keep it for your own reference and modeling, and don't republish it.
 
 ## Homeowner proposal links
 
