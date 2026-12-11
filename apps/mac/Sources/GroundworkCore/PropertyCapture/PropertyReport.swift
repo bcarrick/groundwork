@@ -14,6 +14,9 @@ public struct CaptureOptions: Sendable, Equatable {
 
     /// Apple Maps 3D (Flyover) views orbiting the building.
     public var flyover = true
+    /// Google Photorealistic 3D Tiles views framed on the lot, landscape first (needs the Google key
+    /// with Map Tiles API enabled).
+    public var google3d = false
     /// Apple Look Around street-level views.
     public var lookAround = true
     /// Top-down aerial imagery (Esri) and Apple satellite and map views.
@@ -608,7 +611,7 @@ extension PropertyReport {
 
         md.append("## Image index")
         md.append("")
-        let groups: [(String, String)] = [("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
+        let groups: [(String, String)] = [("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover, and Google 3D views when captured)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
         for (kind, title) in groups {
             let list = images.filter { $0.kind == kind || (kind == "aerial" && $0.kind == "top-down") }
             guard !list.isEmpty else { continue }
@@ -691,7 +694,8 @@ extension PropertyReport {
             guard im.key else { return nil }
             switch im.kind {
             case "aerial": return 6
-            case "orbit": return 7
+            // The Google yard-from-above views show beds and plant masses, the back yard too.
+            case "orbit": return im.source.hasPrefix("Google") ? 5 : 7
             case "street": return 8
             case "contact-sheet": return 9
             default: return 10
@@ -735,7 +739,8 @@ extension PropertyReport {
         p.append("1. Plants. " + (hasTrees
             ? "For every tree (T1…) and shrub patch (S1…) in the Landscape inventory, name the species from its photos (`street-level/trees/<ID>_*.jpg`, the bed and yard close-ups, `aerial/plants_numbered.jpg`), with a confidence (high, medium, low) and what you saw. Then replace its placeholder: `delete_objects` the placeholder, `place_plants` the species (find its id with `search_catalog`) at the same x, y with scale = measured height ÷ the species' mature height, and `update_object` its name to \"<ID> <common name> (<confidence>)\". Add the plants lidar missed (perennials, groundcover, small shrubs) where the photos show them."
             : "Find each tree and shrub in the aerial and street photos, name its species with a confidence (high, medium, low), and `place_plants` it (find its id with `search_catalog`) at its x, y with a scale that matches its size."))
-        p.append("2. Yard. Trace beds, lawn, driveway, walks and patio from the aerial (it has a scale bar) and the yard close-ups, and add each with `add_object` type hardscape and kind bed, lawn, driveway, walkway, patio or gravel, with a matching material. Add fences and garden walls with `add_object` type fence or wall.")
+        let google3D = images.contains { $0.kind == "orbit" && $0.source.hasPrefix("Google") }
+        p.append("2. Yard. Trace beds, lawn, driveway, walks and patio from the aerial (it has a scale bar)\(google3D ? ", the Google 3D views (`3d-orbit/orbit_yard_*`, `orbit_yard-low_*`: beds, lawn and plant masses, back and side yards too; trees look melted, so take species from the photos)" : "") and the yard close-ups, and add each with `add_object` type hardscape and kind bed, lawn, driveway, walkway, patio or gravel, with a matching material. Add fences and garden walls with `add_object` type fence or wall.")
         p.append("3. House. " + (ruled.isEmpty
             ? "From the street photos, add the windows, doors and garage doors on the street-facing walls with `add_opening` (wall by edge number from the Walls table, offset from the wall's start corner, width, height, sill above the floor, kind). Set the siding and roof materials with `update_object`."
             : "Walls " + ruled.map { "E\($0)" }.joined(separator: ", ") + " start with no windows or doors in the design. Add every window, door and garage door you see in their `_ruler` photos with `add_opening`: the house id, `edge` (the E number), `offset` read off the meter ticks from the wall's start corner, width, height, sill above the floor, and kind (window, picture, door, french, slider, garage). The other walls keep their estimated windows. Set the siding and roof materials with `update_object`."))

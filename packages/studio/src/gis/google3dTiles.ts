@@ -7,20 +7,20 @@
 //   with no referrer works, and the browser's CORS rules don't apply.
 // - Each view carries Google's attribution, as its policies ask: the Google Maps name and the data
 //   providers of the tiles in view, along the bottom.
-// Loaded with import() so the unit tests (Node) never load three.js or the Draco decoder.
+// The web and Windows load it with import() through google3dStudio.ts (which supplies the Draco
+// decoder files), so the unit tests (Node) never load three.js; Groundwork Native runs the same code
+// in a hidden web view (scripts/native-google3d-entry.ts, bundled by scripts/export-native-interop.mjs).
 
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GLTFExtensionsPlugin } from '3d-tiles-renderer/plugins';
-import dracoWrapperUrl from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
-import dracoWasmUrl from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import { google3DAttribution, orbit3DCamera, ORBIT3D_FOV, ORBIT3D_SIZE, type Orbit3DShot } from './orbit3d';
 
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json';
 const TILE_HOST = 'tile.googleapis.com';
 
-type FetchBytes = (url: string) => Promise<{ status: number; contentType: string; bytes: Uint8Array }>;
+export type FetchBytes = (url: string) => Promise<{ status: number; contentType: string; bytes: Uint8Array }>;
 
 /** Adds the key and session token to Google's tile requests and sends them through the native fetch. */
 class GoogleTilesAuth {
@@ -92,6 +92,10 @@ export async function captureGoogle3DViews(p: {
   baseDistance: number;
   shots: Orbit3DShot[];
   fetchBytes: FetchBytes;
+  /** URLs of three.js's Draco decoder (draco_wasm_wrapper.js and draco_decoder.wasm). */
+  dracoPaths: { js: string; wasm: string };
+  /** For phones: a coarser errorTarget (default 4) and a smaller tile cache, restored afterwards. */
+  tuning?: { errorTarget?: number; maxCacheMB?: number };
   signal: AbortSignal;
   onStatus: (message: string) => void;
   onShot: (result: Google3DShotResult | null, shot: Orbit3DShot, index: number) => Promise<void>;
@@ -110,13 +114,20 @@ export async function captureGoogle3DViews(p: {
   scene.add(new THREE.AmbientLight(0xffffff, 3));
   const camera = new THREE.PerspectiveCamera(ORBIT3D_FOV, width / height, 1, 30000);
 
-  const draco = new DRACOLoader().setDecoderPath({ js: dracoWrapperUrl, wasm: dracoWasmUrl } as unknown as string);
+  const draco = new DRACOLoader().setDecoderPath(p.dracoPaths as unknown as string);
   const auth = new GoogleTilesAuth(p.apiKey, p.fetchBytes);
   const tiles = new TilesRenderer(ROOT_URL);
   tiles.registerPlugin(auth);
   tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: draco }));
   // Sharper than Google's suggested 20: these are stills, worth the extra tiles.
-  tiles.errorTarget = 4;
+  tiles.errorTarget = p.tuning?.errorTarget ?? 4;
+  // The tile cache is shared by every TilesRenderer; shrink it for this capture only.
+  const cache = tiles.lruCache;
+  const savedCache = { min: cache.minBytesSize, max: cache.maxBytesSize };
+  if (p.tuning?.maxCacheMB) {
+    cache.maxBytesSize = p.tuning.maxCacheMB * 1024 * 1024;
+    cache.minBytesSize = Math.min(savedCache.min, cache.maxBytesSize * 0.75);
+  }
   let loadErrors = 0;
   tiles.addEventListener('load-error', () => {
     loadErrors++;
@@ -216,6 +227,8 @@ export async function captureGoogle3DViews(p: {
     attribution = google3DAttribution(all);
     return { attribution, lowDetail };
   } finally {
+    cache.minBytesSize = savedCache.min;
+    cache.maxBytesSize = savedCache.max;
     tiles.dispose();
     draco.dispose();
     renderer.dispose();
