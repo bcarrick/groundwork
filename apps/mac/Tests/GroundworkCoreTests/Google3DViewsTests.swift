@@ -14,7 +14,7 @@ import Testing
         #expect(js.contains("Groundwork3D"))
     }
 
-    @Test func plannedCountsMatchTheSharedPlan() {
+    @Test @MainActor func plannedCountsMatchTheSharedPlan() {
         #expect([CaptureOptions.Coverage.quick, .standard, .detailed].map(Google3DViews.plannedCount) == [16, 28, 44])
         var o = CaptureOptions()
         let before = PropertyCaptureEngine.estimatedImages(o)
