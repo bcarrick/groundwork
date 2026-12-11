@@ -12,6 +12,7 @@ on:
       - 'packages/studio/**'
       - 'package-lock.json'
       - '.github/workflows/release-winui.yml'
+      - '!**/*.md'
     tags:
       - 'winui-v*'
   workflow_dispatch:
@@ -19,10 +20,17 @@ on:
 permissions:
   contents: write
 
+# Windows runner minutes cost twice Linux minutes: a newer main push replaces a build still running. Tagged
+# releases always finish.
+concurrency:
+  group: release-winui-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   build:
     name: Build Groundwork for Windows (WinUI 3)
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
