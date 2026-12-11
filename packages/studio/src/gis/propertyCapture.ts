@@ -13,7 +13,7 @@ import {
   nativeFetchText,
   writeCaptureFileNative,
 } from '@groundwork/platform';
-import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DShot } from './orbit3d';
+import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DDescription, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DShot } from './orbit3d';
 import { metersPerPixel, toLocal } from './gis';
 import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
 import { projectFileText } from '../app/interop';
@@ -1354,7 +1354,7 @@ export async function runPropertyCapture(params: {
     emit('Loading Google 3D tiles…');
     let saved = 0;
     try {
-      const { captureGoogle3DViews } = await import('./google3dTiles');
+      const { captureGoogle3DViews } = await import('./google3dStudio');
       const res = await captureGoogle3DViews({
         apiKey: googleKey,
         lat: report.lat,
@@ -1369,15 +1369,7 @@ export async function runPropertyCapture(params: {
           if (!r) return step('3D view failed');
           const file = orbit3DFileName(shot, baseDistance);
           await saveJpeg(file, r.dataUrl);
-          const from = compass(shot.headingDeg + 180);
-          const what =
-            shot.ring === 'landscape'
-              ? `Wide view of the lot, its trees and the neighbors, from the ${from}`
-              : shot.ring === 'yard'
-                ? `The yard from above, from the ${from}: beds, lawn and plantings`
-                : shot.ring === 'yard-low'
-                  ? `The yard at a low angle, from the ${from}: plant masses, heights and edges`
-                  : `The house and its foundation plantings, from the ${from}`;
+          const what = orbit3DDescription(shot);
           report.images.push({
             file,
             source: 'Google Photorealistic 3D Tiles',

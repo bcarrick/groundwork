@@ -6,7 +6,7 @@
 //   satellite and map snapshots, address search.
 // - OpenStreetMap: address search (Nominatim), building outline and tags, nearby features (Overpass).
 // - Esri World Imagery: top-down aerial photo to scale. Terrarium tiles: terrain elevation.
-// - Google Street View Static API, only with the user's own API key.
+// - Google Street View Static API and Photorealistic 3D Tiles (Map Tiles API), only with the user's own API key.
 
 import AppKit
 import CoreGraphics
@@ -79,6 +79,7 @@ public final class PropertyCaptureEngine {
         var n = 0
         if o.aerial { n += 4 }
         if o.flyover { n += PropertyCapture.orbitPlan(o.coverage).count }
+        if o.google3d { n += Google3DViews.plannedCount(o.coverage) }
         if o.lookAround { n += PropertyCapture.ringPoints(o.coverage).count }
         if o.streetView { n += streetViewPanoLimit(o.coverage) * (o.closeups ? 1 : 4) + (o.closeups ? 15 : 0) }
         if o.streetView && o.treePhotos && o.lidar { n += treePhotoLimit(o.coverage) * 2 }
@@ -131,6 +132,7 @@ public final class PropertyCaptureEngine {
     func capture() async throws {
         let o = options
         total = (o.siteInfo ? 2 : 0) + (o.lidar ? 1 : 0) + (o.aerial ? 4 : 0) + (o.flyover ? PropertyCapture.orbitPlan(o.coverage).count : 0)
+            + (o.google3d && googleKey != nil ? Google3DViews.plannedCount(o.coverage) : 0)
             + (o.lookAround ? PropertyCapture.ringPoints(o.coverage).count : 0)
             + (o.streetView ? PropertyCapture.ringPoints(o.coverage).count + Self.streetViewPanoLimit(o.coverage) * 4 : 0) + 2
             + (o.streetView && o.treePhotos && o.lidar ? Self.treePhotoLimit(o.coverage) * 2 : 0)
@@ -151,6 +153,10 @@ public final class PropertyCaptureEngine {
         async let lidarRun: Void = lidar()
         if o.aerial { try await aerial(); try? writeReport() }
         if o.flyover { try await orbit(); try? writeReport() }
+        if o.google3d {
+            if let key = googleKey { try await google3D(key: key); try? writeReport() }
+            else { report.notes.append("Google 3D views were skipped: no API key was set.") }
+        }
         if o.lookAround { try await lookAround(); try? writeReport() }
         if o.streetView {
             if let key = googleKey {
@@ -657,6 +663,46 @@ public final class PropertyCaptureEngine {
             }
         }
         report.notes.append("3D Flyover views show Apple's photogrammetry where it has 3D coverage; elsewhere they are satellite imagery draped on terrain, so buildings look flat. Check one orbit image to see which you got. Every orbit view is centered on the building; Apple Maps limits how close the camera can get, so the house fills only part of each frame.")
+    }
+
+    // MARK: Google 3D views
+
+    /// Google Photorealistic 3D Tiles views, framed on the lot and taken landscape first. One billed
+    /// root request per capture; the page stamps Google's attribution on each view.
+    func google3D(key: String) async throws {
+        let planned = Google3DViews.plannedCount(options.coverage)
+        var saved = 0
+        emit("Loading Google 3D tiles…")
+        let summary = await Google3DViews.capture(
+            key: key, lat: report.lat, lon: report.lon, coverage: options.coverage,
+            footprint: report.footprint, parcelOutline: report.parcelOutline,
+            onPlan: { [weak self] n in self?.total += n - planned },
+            onStatus: { [weak self] m in self?.emit(m) },
+            onShot: { [weak self] shot, jpeg in
+                guard let self else { return }
+                let url = self.folder.appendingPathComponent(shot.file)
+                do {
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try jpeg.write(to: url)
+                } catch { self.step("3D view failed"); return }
+                self.add(CapturedImage(file: shot.file, source: "Google Photorealistic 3D Tiles", kind: "orbit", description: shot.description,
+                                       headingDeg: shot.headingDeg, lookDownDeg: shot.lookDownDeg, distanceM: shot.distanceM,
+                                       camera: shot.camera, fovDeg: shot.fovDeg, key: shot.key))
+                saved += 1
+                self.step("Google 3D view \(shot.index + 1) saved (\(shot.ring == "yard-low" ? "yard, low" : shot.ring))", image: url)
+            })
+        try Task.checkCancellation()
+        if let error = summary.error {
+            report.notes.append(error)
+            total -= max(0, (summary.planned > 0 ? summary.planned : planned) - saved)
+            step("Google 3D views unavailable")
+            return
+        }
+        report.sources.append("3D views: Google Photorealistic 3D Tiles (Map Tiles API, used with your API key; Google's terms apply)\(summary.attribution.isEmpty ? "" : ". Data: \(summary.attribution)")")
+        let t = summary.target
+        let aim = t.count == 2 && (t[0] != 0 || t[1] != 0) ? "at the lot's center (\(t[0]), \(t[1]))" : "at the house"
+        report.notes.append("Google 3D views (3d-orbit/orbit_landscape_*, orbit_yard_*, orbit_yard-low_*, orbit_house_*) are Google's photogrammetry mesh, aimed at the ground \(aim) and taken landscape first. Use them for where beds, lawn, hardscape and plant masses are and how tall they are, including the back yard; trees and shrubs look melted in the mesh, so name species from the street photos. Camera positions are meters from the house center, z above the ground at the aim point.")
+        if summary.lowDetail { report.notes.append("Some Google 3D views were saved before every detailed tile loaded, so they may look soft.") }
     }
 
     // MARK: Apple Look Around

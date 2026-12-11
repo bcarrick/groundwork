@@ -87,6 +87,25 @@ export function orbit3DFileName(shot: Orbit3DShot, baseDistance: number): string
   return `3d-orbit/orbit_${shot.ring}_d${pad(baseDistance * shot.distance, 3)}_tilt${pad(shot.lookDownDeg, 2)}_h${pad(shot.headingDeg, 3)}.jpg`;
 }
 
+export function orbit3DDescription(shot: Orbit3DShot): string {
+  const from = compassName(shot.headingDeg + 180);
+  switch (shot.ring) {
+    case 'landscape':
+      return `Wide view of the lot, its trees and the neighbors, from the ${from}`;
+    case 'yard':
+      return `The yard from above, from the ${from}: beds, lawn and plantings`;
+    case 'yard-low':
+      return `The yard at a low angle, from the ${from}: plant masses, heights and edges`;
+    default:
+      return `The house and its foundation plantings, from the ${from}`;
+  }
+}
+
+function compassName(deg: number): string {
+  const names = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+  return names[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
 /** The views worth attaching: the yard from above at the four compass points. */
 export function isKeyOrbit3D(shot: Orbit3DShot): boolean {
   return shot.ring === 'yard' && Math.round(shot.headingDeg) % 90 === 0;

@@ -58,6 +58,7 @@ final class PropertyCaptureModel: ObservableObject {
         baseFolder = Self.savedFolder()
         googleKey = GoogleKeyStore.read() ?? ""
         options.streetView = !googleKey.isEmpty
+        options.google3d = !googleKey.isEmpty
     }
 
     var selectedMatch: AddressMatch? { matches.first { $0.id == selection } }
@@ -98,7 +99,7 @@ final class PropertyCaptureModel: ObservableObject {
         guard let match = selectedMatch else { return }
         refreshFolder()
         let key = googleKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if options.streetView, !key.isEmpty { GoogleKeyStore.save(key) }
+        if options.streetView || options.google3d, !key.isEmpty { GoogleKeyStore.save(key) }
         let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = typed.isEmpty ? match.label : typed
         phase = .running
@@ -115,7 +116,7 @@ final class PropertyCaptureModel: ObservableObject {
             defer { endedAt = Date() }
             do {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-                let f = try await PropertyCaptureEngine.run(match: match, address: name, options: opts, googleKey: opts.streetView ? key : nil, baseFolder: base) { [weak self] e in
+                let f = try await PropertyCaptureEngine.run(match: match, address: name, options: opts, googleKey: opts.streetView || opts.google3d ? key : nil, baseFolder: base) { [weak self] e in
                     self?.handle(e)
                 }
                 folder = f
@@ -252,6 +253,7 @@ struct PropertyCaptureView: View {
 
             Section("Sources") {
                 toggle("3D orbit (Apple Maps Flyover)", "Views from every side and angle, all aimed at the building", $model.options.flyover)
+                toggle("3D views (Google Photorealistic 3D)", "Framed on the lot, landscape first: the lot and its trees, the yard from above and low, then the house. Uses your Google key with Map Tiles API enabled", $model.options.google3d)
                 toggle("Street level (Apple Look Around)", "Photos from the street toward the house", $model.options.lookAround)
                 toggle("Top-down imagery", "Esri aerial photo to scale with the outline marked, plus Apple satellite and street map", $model.options.aerial)
                 toggle("Site facts and address check", "Building outline and address (USA Structures, OpenStreetMap), lot lines and assessor record, nearby street and features, slope", $model.options.siteInfo)
@@ -263,9 +265,11 @@ struct PropertyCaptureView: View {
                     Toggle("Photos of each tree the street can see, for naming species (needs lidar; up to \(PropertyCaptureEngine.treePhotoLimit(model.options.coverage) * 2) more images)", isOn: $model.options.treePhotos)
                         .font(.callout)
                         .disabled(!model.options.lidar)
+                }
+                if model.options.streetView || model.options.google3d {
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
                     HStack {
-                        Text("Saved in your keychain and sent only to Google.").font(.caption).foregroundStyle(.secondary)
+                        Text("Saved in your keychain and sent only to Google. 3D views need Map Tiles API enabled on the key's project.").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Link("Get a key", destination: URL(string: "https://developers.google.com/maps/documentation/streetview/get-api-key")!).font(.caption)
                     }
@@ -468,7 +472,7 @@ struct PropertyCaptureView: View {
 
     private var anySource: Bool {
         let o = model.options
-        return o.flyover || o.lookAround || o.aerial || o.siteInfo || (o.streetView && !model.googleKey.trimmingCharacters(in: .whitespaces).isEmpty)
+        return o.flyover || o.lookAround || o.aerial || o.siteInfo || ((o.streetView || o.google3d) && !model.googleKey.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 }
 
