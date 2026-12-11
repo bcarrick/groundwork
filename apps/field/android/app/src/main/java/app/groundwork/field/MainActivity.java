@@ -93,6 +93,12 @@ public class MainActivity extends AppCompatActivity {
     private String bannerText = "";
     private boolean bannerWarning = false;
     private String busyText = "";
+    // Google 3D views capture in progress (Field3DViews), and the views it has taken so far.
+    private Field3DViews.GoogleCapture google3D;
+    private String google3DVisitId;
+    private String views3DStatus = "";
+    private boolean views3DCancelled;
+    private final List<Object[]> views3DTaken = new ArrayList<>();
     private final List<JSONObject> inboxEntries = new ArrayList<>();
 
     // Location & network
@@ -180,6 +186,7 @@ public class MainActivity extends AppCompatActivity {
         cancelAddressLookup();
         if (cloudPicker != null) cloudPicker.dismiss();
         if (noteSummaryDialog != null) noteSummaryDialog.dismiss();
+        if (google3D != null) google3D.destroy();
         super.onDestroy();
         if (connectivityManager != null && networkCallback != null) {
             try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
@@ -1226,6 +1233,8 @@ public class MainActivity extends AppCompatActivity {
         card.addView(dlBtn);
         root.addView(card);
 
+        renderViews3DCard(root, visit);
+
         LinearLayout handoff = cardView();
         handoff.addView(label("Handoff", 17, color(R.color.gw_ink), true));
         if (FieldCrm.isAvailable(this) && !visit.optBoolean("practice")) {
@@ -1356,6 +1365,23 @@ public class MainActivity extends AppCompatActivity {
             syncCard.addView(label(pendingSyncCount() + " pending visits · " + (online ? "Online" : "Offline"), 12, color(R.color.gw_muted), false));
             root.addView(syncCard);
         }
+
+        LinearLayout gCard = cardView();
+        gCard.addView(label("Google 3D views", 16, color(R.color.gw_ink), true));
+        gCard.addView(label("Your Google Maps key, with Map Tiles API enabled in its Google Cloud project, lets Job pack take Google’s 3D views of a property. The key stays on this phone. Each capture uses one request (1,000 a month are free).",
+                12, color(R.color.gw_muted), false));
+        EditText gKey = input("Google Maps key", data.googleKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        addTopMargin(gKey, 8);
+        gCard.addView(gKey);
+        Button gSave = styledButton("Save key", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
+        addTopMargin(gSave, 8);
+        gSave.setOnClickListener(v -> {
+            data.googleKey = gKey.getText().toString().trim();
+            try { data.save(); } catch (IOException e) { setBanner(e.getMessage(), true); return; }
+            setBanner(data.googleKey.isEmpty() ? "Google Maps key removed." : "Google Maps key saved on this phone.", false);
+        });
+        gCard.addView(gSave);
+        root.addView(gCard);
 
         LinearLayout privCard = cardView();
         Button privBtn = styledButton("Privacy and data", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
@@ -1991,6 +2017,132 @@ public class MainActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 ui.post(() -> { busyText = ""; setBanner("Job pack failed: " + e.getMessage(), true); });
+            }
+        });
+    }
+
+    // MARK: 3D views (Field3DViews)
+
+    private void renderViews3DCard(LinearLayout root, JSONObject visit) {
+        LinearLayout card = cardView();
+        card.addView(label("3D views", 17, color(R.color.gw_ink), true));
+        card.addView(label("Before you leave, take Google’s 3D views of the property for the design: the lot and its trees first, then the yard from above, then the house. They go into the visit ZIP.",
+                13, color(R.color.gw_muted), false));
+        JSONObject googleSet = null;
+        JSONArray sets = items(visit, "views3d");
+        for (int i = 0; i < sets.length(); i++) {
+            JSONObject set = sets.optJSONObject(i);
+            if (set != null && Field3DViews.GOOGLE_SOURCE.equals(set.optString("source"))) googleSet = set;
+        }
+        card.addView(packRow("Google 3D (photorealistic)", googleSet == null ? "Not taken" : items(googleSet, "views").length() + " views"));
+
+        if (google3D != null && visit.optString("id").equals(google3DVisitId)) {
+            ViewParent parent = google3D.web.getParent();
+            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(google3D.web);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280));
+            lp.topMargin = dp(8);
+            card.addView(google3D.web, lp);
+            card.addView(label(views3DStatus, 13, color(R.color.gw_ink), false));
+            Button stop = styledButton("Stop", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            addTopMargin(stop, 8);
+            stop.setOnClickListener(v -> {
+                views3DCancelled = true;
+                views3DStatus = "Stopping…";
+                google3D.cancel();
+                render();
+            });
+            card.addView(stop);
+        } else {
+            boolean hasKey = !data.googleKey.isEmpty();
+            Button take = styledButton(hasKey ? "Take Google 3D views" : "Google 3D: add your key in Field settings",
+                    color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
+            addTopMargin(take, 10);
+            take.setEnabled(!hasKey || (online && busyText.isEmpty() && google3D == null && !visit.optBoolean("practice")));
+            take.setOnClickListener(v -> {
+                if (!hasKey) go(Page.SETTINGS);
+                else takeGoogle3DViews(visit);
+            });
+            card.addView(take);
+            if (!online) card.addView(label("3D views need a connection.", 12, color(R.color.gw_muted), false));
+            else if (visit.optBoolean("practice")) card.addView(label("Practice visits use a fictional property, so there are no 3D views.", 12, color(R.color.gw_muted), false));
+        }
+        root.addView(card);
+    }
+
+    private void takeGoogle3DViews(JSONObject visit) {
+        if (google3D != null) return;
+        if (!Field3DViews.pageBundled(this)) {
+            setBanner("This build of Field doesn’t include the Google 3D views page. Build it with npm run build:native.", true);
+            return;
+        }
+        views3DTaken.clear();
+        views3DCancelled = false;
+        views3DStatus = "Starting…";
+        google3DVisitId = visit.optString("id");
+        // A capture takes a few minutes; keep the screen on so the phone doesn't pause it.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        google3D = new Field3DViews.GoogleCapture(this, Field3DViews.request(data.googleKey, visit, activePack), new Field3DViews.Listener() {
+            @Override public void status(String message) {
+                views3DStatus = message;
+                render();
+            }
+            @Override public void shot(JSONObject view, byte[] jpeg) {
+                views3DTaken.add(new Object[]{view, jpeg});
+            }
+            @Override public void done(JSONObject message) {
+                finishGoogle3DViews(visit, message);
+            }
+        });
+        render();
+    }
+
+    private void finishGoogle3DViews(JSONObject visit, JSONObject message) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Field3DViews.GoogleCapture capture = google3D;
+        google3D = null;
+        google3DVisitId = null;
+        views3DStatus = "";
+        if (capture != null) {
+            ViewParent parent = capture.web.getParent();
+            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(capture.web);
+            capture.destroy();
+        }
+        List<Object[]> taken = new ArrayList<>(views3DTaken);
+        views3DTaken.clear();
+        if (views3DCancelled || message.optBoolean("cancelled")) {
+            setBanner("3D views stopped; nothing was changed.", false);
+            render();
+            return;
+        }
+        String error = message.optString("error", "");
+        if (taken.isEmpty()) {
+            setBanner(error.isEmpty() ? "No 3D views were taken." : error, true);
+            render();
+            return;
+        }
+        String visitId = visit.optString("id");
+        bg.execute(() -> {
+            try {
+                JSONArray views = arr();
+                for (Object[] t : taken) {
+                    JSONObject view = (JSONObject) t[0];
+                    File f = data.media(visitId, view.optString("file"));
+                    try (FileOutputStream out = new FileOutputStream(f)) { out.write((byte[]) t[1]); }
+                    views.put(view);
+                }
+                JSONArray notes = items(message, "notes");
+                if (!error.isEmpty()) notes.put(error);
+                List<String> stale = Field3DViews.replaceSet(visit, Field3DViews.GOOGLE_SOURCE, views, items(message, "sources"), notes);
+                for (String rel : stale) {
+                    try { data.media(visitId, rel).delete(); } catch (IOException ignored) {}
+                }
+                data.edit(visit);
+                ui.post(() -> {
+                    setBanner(taken.size() + " Google 3D views saved to the visit.", false);
+                    render();
+                });
+            } catch (Exception e) {
+                ui.post(() -> setBanner("Could not save the 3D views: " + e.getMessage(), true));
             }
         });
     }

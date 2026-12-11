@@ -79,6 +79,37 @@ test('broken packages are reported', async () => {
   has(broken(editJson('metadata.json', (m) => { m.designFile = 'Other.gwnative'; })), 'designFile');
 });
 
+test('3D views from the phones conform, and stray or broken ones are reported', async () => {
+  const original = unzipSync(await read(samples.ios));
+  const root = Object.keys(original).find((n) => n.endsWith('/metadata.json')).slice(0, -'metadata.json'.length);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const view = (file, ring) => ({ file, ring, description: 'The yard from above, from the south', headingDeg: 0, lookDownDeg: 60, fovDeg: 45, distanceM: 60, camera: [0, -30, 52], key: true });
+  const withViews = (edit = () => {}) => {
+    const files = { ...original };
+    const meta = JSON.parse(strFromU8(files[root + 'metadata.json']));
+    meta.fieldVisit.views3d = [
+      { source: 'Apple Maps 3D Flyover', captured: Date.now(), views: [view('3d-orbit/flyover_landscape_d264_tilt50_h000.jpg', 'landscape')], sources: ['Apple'], notes: ['Flat where Apple has no 3D.'] },
+      { source: 'Google Photorealistic 3D Tiles', captured: Date.now(), views: [view('3d-orbit/orbit_yard_d060_tilt60_h000.jpg', 'yard')], sources: ['Google'], notes: [] },
+    ];
+    files[root + '3d-orbit/flyover_landscape_d264_tilt50_h000.jpg'] = jpeg;
+    files[root + '3d-orbit/orbit_yard_d060_tilt60_h000.jpg'] = jpeg;
+    edit(files, meta);
+    files[root + 'metadata.json'] = strToU8(JSON.stringify(meta));
+    return checkVisitPackage(zipSync(files));
+  };
+  const has = (problems, text) => assert.ok(problems.some((p) => p.includes(text)), `expected "${text}" in ${JSON.stringify(problems)}`);
+  assert.deepEqual(withViews(), []);
+  has(withViews((f) => { f[root + '3d-orbit/orbit_house_d045_tilt22_h000.jpg'] = jpeg; }), "isn't referenced");
+  has(withViews((f) => { delete f[root + '3d-orbit/orbit_yard_d060_tilt60_h000.jpg']; }), 'is missing from the package');
+  has(withViews((_, m) => { m.fieldVisit.views3d[1].views[0].ring = 'roof'; }), 'ring must be');
+  has(withViews((_, m) => { m.fieldVisit.views3d[1].views[0].camera = [1, 2]; }), 'camera must be');
+  // Studio opens the package; it skips the 3D views it doesn't import.
+  const files = { ...original };
+  files[root + '3d-orbit/orbit_yard_d060_tilt60_h000.jpg'] = jpeg;
+  const { visit } = await decodeVisit(new Blob([zipSync(files)]));
+  assert.equal(visit.title, 'Practice property');
+});
+
 for (const path of extra) {
   test(`${path} conforms to the spec`, async () => {
     assert.deepEqual(checkVisitPackage(new Uint8Array(await readFile(path))), []);

@@ -40,8 +40,20 @@ function fieldOffline(): Plugin {
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-// The single-file variant is the original client presentation export.
-export default defineConfig(({ mode }) => ({
+// The single-file variant is the original client presentation export. The google3d mode builds the one-file
+// Google 3D views page the native iPhone and Android apps load in a WebView (src/field/google3d).
+export default defineConfig(({ mode }) => mode === 'google3d' ? {
+  resolve: { alias: { '@groundwork/studio': here('../../packages/studio/src') } },
+  plugins: [viteSingleFile()],
+  publicDir: false,
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 4000,
+    rollupOptions: { input: { google3d: 'google3d.html' } },
+    outDir: 'dist-native',
+    emptyOutDir: false,
+  },
+} : ({
   // The shared Studio code imports this app's edition and platform layer by these names. Field's Studio runs in a
   // browser or WebView, so it uses the web app's browser platform layer.
   resolve: {

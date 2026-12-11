@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import UIKit
 
 enum FieldPage {
     case visits, setup, workspace, settings, privacy, inbox
@@ -32,6 +33,7 @@ private struct PersistedIndex: Codable {
     var appearance: AppearanceMode
     var serverUrl: String
     var teamKey: String
+    var googleKey: String?
     var visits: [Visit]
 }
 
@@ -50,6 +52,14 @@ final class FieldStore: ObservableObject {
     @Published var appearance: AppearanceMode = .system
     @Published var serverUrl: String = ""
     @Published var teamKey: String = ""
+    /// Google Maps key for the Google 3D views (Map Tiles API). Stays on this phone.
+    @Published var googleKey: String = ""
+    /// The 3D views capture in progress: its source, status, latest view and the Google page running it.
+    @Published var views3DSource: String?
+    @Published var views3DStatus = ""
+    @Published var views3DPreview: UIImage?
+    @Published var google3D: Google3DCapture?
+    private var views3DCancelled = false
 
     @Published var candidates: [ParcelCandidate] = []
     @Published private(set) var addressResults: [AddressCandidate] = []
@@ -128,6 +138,7 @@ final class FieldStore: ObservableObject {
         appearance = doc.appearance
         serverUrl = doc.serverUrl
         teamKey = doc.teamKey
+        googleKey = doc.googleKey ?? ""
         if let sel = doc.selected, visits.contains(where: { $0.id == sel }) {
             activeId = sel
             activePack = loadPack(visitId: sel)
@@ -141,6 +152,7 @@ final class FieldStore: ObservableObject {
             appearance: appearance,
             serverUrl: serverUrl,
             teamKey: teamKey,
+            googleKey: googleKey.isEmpty ? nil : googleKey,
             visits: visits
         )
         if let data = try? JSONEncoder().encode(doc) {
@@ -150,7 +162,7 @@ final class FieldStore: ObservableObject {
 
     func mediaURL(visitId: String, relative: String) throws -> URL {
         guard visitId.range(of: #"^[a-fA-F0-9-]{36}$"#, options: .regularExpression) != nil,
-              relative.range(of: #"^(photos|memos|maps)/[a-zA-Z0-9_.-]+$"#, options: .regularExpression) != nil,
+              relative.range(of: #"^(photos|memos|maps|3d-orbit)/[a-zA-Z0-9_.-]+$"#, options: .regularExpression) != nil,
               !relative.contains("..") else {
             throw NSError(domain: "FieldStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid visit media path."])
         }
@@ -679,6 +691,126 @@ final class FieldStore: ObservableObject {
                 setBanner("Export failed: \(error.localizedDescription)", warning: true)
             }
         }
+    }
+
+    // MARK: - 3D views (Field3DViews.swift)
+
+    func saveGoogleKey(_ key: String) {
+        googleKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        saveIndex()
+        setBanner(googleKey.isEmpty ? "Google Maps key removed." : "Google Maps key saved on this phone.")
+    }
+
+    var canTakeViews3D: Bool {
+        views3DSource == nil && busyText.isEmpty && network.isOnline && activeVisit?.practice != true
+    }
+
+    func cancelViews3D() {
+        views3DCancelled = true
+        google3D?.cancel()
+        views3DStatus = "Stopping…"
+    }
+
+    /// Takes Google's 3D views of the active visit's property and saves them in the visit.
+    func takeGoogle3DViews() {
+        guard let visit = activeVisit, canTakeViews3D else { return }
+        guard !googleKey.isEmpty else {
+            setBanner("Add your Google Maps key in Field settings to take Google 3D views.", warning: true)
+            return
+        }
+        let frame = Field3D.framing(visit: visit, pack: activePack)
+        var request: [String: Any] = ["apiKey": googleKey, "lat": frame.origin[1], "lon": frame.origin[0], "coverage": "quick"]
+        if let fp = frame.footprint { request["footprint"] = fp }
+        if let pl = frame.parcel { request["parcelOutline"] = pl }
+        let capture = Google3DCapture()
+        startViews3D(Field3D.googleSource)
+        google3D = capture
+        Task {
+            var views: [View3D] = []
+            var files: [(String, Data)] = []
+            let done = await capture.run(request: request, onStatus: { self.views3DStatus = $0 }, onShot: { m in
+                guard let file = m["file"] as? String, let b64 = m["jpegBase64"] as? String, let data = Data(base64Encoded: b64) else { return }
+                let num = { (k: String) in (m[k] as? NSNumber)?.doubleValue ?? 0 }
+                views.append(View3D(file: file, ring: m["ring"] as? String ?? "yard", description: m["description"] as? String ?? "Google 3D view",
+                                    headingDeg: num("headingDeg"), lookDownDeg: num("lookDownDeg"), fovDeg: num("fovDeg"),
+                                    distanceM: num("distanceM"), camera: (m["camera"] as? [NSNumber])?.map(\.doubleValue) ?? [],
+                                    key: (m["key"] as? NSNumber)?.boolValue ?? false, attribution: m["attribution"] as? String))
+                files.append((file, data))
+            })
+            google3D = nil
+            let error = done["error"] as? String
+            finishViews3D(visitId: visit.id, source: Field3D.googleSource, views: views, files: files,
+                          sources: done["sources"] as? [String] ?? [], notes: done["notes"] as? [String] ?? [],
+                          error: (done["cancelled"] as? NSNumber)?.boolValue == true ? nil : error)
+        }
+    }
+
+    /// Takes Apple's 3D Flyover views of the active visit's property and saves them in the visit.
+    func takeAppleFlyoverViews() {
+        guard let visit = activeVisit, canTakeViews3D else { return }
+        let frame = Field3D.framing(visit: visit, pack: activePack)
+        startViews3D(Field3D.appleSource)
+        Task {
+            var views: [View3D] = []
+            var files: [(String, Data)] = []
+            let error = await AppleFlyover.capture(
+                origin: frame.origin, footprint: frame.footprint, parcel: frame.parcel,
+                isCancelled: { self.views3DCancelled },
+                onStatus: { self.views3DStatus = $0 },
+                onShot: { view, jpeg, image in
+                    views.append(view)
+                    files.append((view.file, jpeg))
+                    self.views3DPreview = image
+                })
+            finishViews3D(visitId: visit.id, source: Field3D.appleSource, views: views, files: files,
+                          sources: AppleFlyover.sources, notes: AppleFlyover.notes, error: error)
+        }
+    }
+
+    private func startViews3D(_ source: String) {
+        // A capture takes a few minutes; keep the screen on so the phone doesn't pause it.
+        UIApplication.shared.isIdleTimerDisabled = true
+        views3DCancelled = false
+        views3DSource = source
+        views3DPreview = nil
+        views3DStatus = "Starting…"
+    }
+
+    /// Saves a finished capture: writes its JPEGs, replaces the source's previous views, and drops their
+    /// files. A cancelled or failed capture keeps the previous views.
+    private func finishViews3D(visitId: String, source: String, views: [View3D], files: [(String, Data)],
+                               sources: [String], notes: [String], error: String?) {
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            views3DSource = nil
+            views3DStatus = ""
+            views3DPreview = nil
+        }
+        if views3DCancelled { setBanner("3D views stopped; nothing was changed."); return }
+        guard error == nil || !views.isEmpty, !views.isEmpty else {
+            setBanner(error ?? "No 3D views were taken.", warning: true)
+            return
+        }
+        guard activeId == visitId, let old = activeVisit else { return }
+        do {
+            for (file, data) in files { try data.write(to: try mediaURL(visitId: visitId, relative: file), options: .atomic) }
+        } catch {
+            setBanner("Could not save the 3D views: \(error.localizedDescription)", warning: true)
+            return
+        }
+        let kept = Set(views.map(\.file))
+        for stale in (old.views3d ?? []).filter({ $0.source == source }).flatMap(\.views) where !kept.contains(stale.file) {
+            if let url = try? mediaURL(visitId: visitId, relative: stale.file) { try? FileManager.default.removeItem(at: url) }
+        }
+        var allNotes = notes
+        if let error { allNotes.append(error) }
+        let set = Views3DSet(source: source, captured: Date().timeIntervalSince1970 * 1000.0, views: views, sources: sources, notes: allNotes)
+        updateActiveVisit { v in
+            var sets = (v.views3d ?? []).filter { $0.source != source }
+            sets.append(set)
+            v.views3d = sets.sorted { $0.source < $1.source }
+        }
+        setBanner("\(views.count) \(source == Field3D.googleSource ? "Google" : "Apple") 3D views saved to the visit.")
     }
 
     func saveTeamSettings(url: String, key: String) {

@@ -36,6 +36,15 @@ Open `http://127.0.0.1:5180/field/` on the development Mac. The practice visit u
 
 iPhone users install the browser version from Safari’s **Share → Add to Home Screen**. Android users install it from Chrome’s **Install app** menu. Serve it over trusted HTTPS for installation and on-device capture outside localhost. The offline pack uses the public 2023 NYS orthoimagery service for Monroe County, approximately 12-inch resolution, and USGS 3DEP bare-earth elevation. Esri imagery is an online layer. GPS accuracy is shown in the field app. Record tape measurements for dimensions that need higher precision.
 
+### 3D views of the property
+
+In a visit's **Job pack → 3D views**, the native apps take 3D views of the property for the design, landscape first: wide views of the lot and its trees, then the yard from above, then the house. They go into the visit ZIP under `3d-orbit/`, in `metadata.json` (`images` with kind `orbit`, and `fieldVisit.views3d`) and in `context.md`.
+
+- **Google 3D (iPhone and Android)**: Google Photorealistic 3D Tiles, 16 views. Enter a Google Maps key under **Field settings → Google 3D views**; its Google Cloud project needs **Map Tiles API** enabled, and the key must not be limited to websites (HTTP referrers), because the phone's page sends none. Each capture is one billed request (1,000 a month are free). The views are drawn by `google3d.html` (`src/field/google3d/`, the same renderer as Studio's Property Capture), which `npm run build:native` (or `npm run build:google3d`) builds into `dist-native/` and copies into the iPhone app's `Google3D` folder; Android's Gradle build copies it from `dist-native/`. A build without it says so when you tap the button.
+- **Apple Maps 3D Flyover (iPhone)**: MapKit snapshots, free and without a key. Where Apple has no 3D coverage they are satellite imagery draped on terrain, and `context.md` says to check.
+
+Keep the phone on the Job pack screen while the views are taken (a minute or two): the screen stays on, and the phone pauses a hidden web view.
+
 ### Sync visits to the Groundwork cloud
 
 Sign in to the same Google account as the Groundwork web app in **Field settings**. In a regular visit’s **Job pack → Handoff**, optionally choose **Link CRM project**, then tap **Finish & sync**. Use **Sync visit to Studio** to upload without closing the visit. A queued visit stays on the phone and retries when the connection returns or the app reopens. Only that account can upload a visit already queued for it. Practice visits can be exported for training.

@@ -987,6 +987,8 @@ private struct PackTabView: View {
                 .disabled(!store.network.isOnline || (visit.practice ?? false) || !store.busyText.isEmpty || ready)
             }
 
+            Views3DCard(visit: visit, palette: palette)
+
             FieldCard(palette: palette) {
                 Text("Handoff").font(.headline).foregroundColor(palette.ink)
                 if FieldCrm.isAvailable && visit.practice != true {
@@ -1041,6 +1043,76 @@ private struct PackTabView: View {
     }
 }
 
+// MARK: - 3D views
+
+private struct Views3DCard: View {
+    @EnvironmentObject var store: FieldStore
+    let visit: Visit
+    let palette: FieldPalette
+
+    var body: some View {
+        FieldCard(palette: palette) {
+            Text("3D views").font(.headline).foregroundColor(palette.ink)
+            Text("Before you leave, take 3D views of the property for the design: the lot and its trees first, then the yard from above, then the house. They go into the visit ZIP.")
+                .font(.caption).foregroundColor(palette.muted)
+            row("Google 3D (photorealistic)", Field3D.googleSource)
+            row("Apple Maps 3D Flyover", Field3D.appleSource)
+
+            if let running = store.views3DSource {
+                if running == Field3D.googleSource, let capture = store.google3D {
+                    Google3DWebView(capture: capture)
+                        .frame(height: 280)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else if let preview = store.views3DPreview {
+                    Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                HStack {
+                    ProgressView()
+                    Text(store.views3DStatus).font(.caption).foregroundColor(palette.ink)
+                    Spacer()
+                    Button("Stop") { store.cancelViews3D() }.font(.caption.bold())
+                }
+            } else {
+                HStack(spacing: 8) {
+                    button(store.googleKey.isEmpty ? "Google 3D: add key in settings" : "Take Google 3D views", system: "cube.transparent") {
+                        if store.googleKey.isEmpty { store.go(.settings) } else { store.takeGoogle3DViews() }
+                    }
+                    .disabled(!store.canTakeViews3D && !store.googleKey.isEmpty)
+                    button("Take Apple 3D views", system: "map") { store.takeAppleFlyoverViews() }
+                        .disabled(!store.canTakeViews3D)
+                }
+                if !store.network.isOnline {
+                    Text("3D views need a connection.").font(.caption).foregroundColor(palette.muted)
+                } else if visit.practice == true {
+                    Text("Practice visits use a fictional property, so there are no 3D views.").font(.caption).foregroundColor(palette.muted)
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ source: String) -> some View {
+        let set = visit.views3d?.first { $0.source == source }
+        return HStack {
+            Text(title).font(.caption).foregroundColor(palette.muted)
+            Spacer()
+            Text(set.map { "\($0.views.count) views" } ?? "Not taken").font(.caption.bold()).foregroundColor(palette.ink)
+        }
+    }
+
+    private func button(_ title: String, system: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: system)
+                .font(.caption.bold())
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(palette.secondaryBg)
+                .foregroundColor(palette.secondaryInk)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+        }
+    }
+}
+
 // MARK: - Settings, Privacy & Sync Inbox
 
 private struct FieldSettingsView: View {
@@ -1049,6 +1121,7 @@ private struct FieldSettingsView: View {
 
     @State private var typedUrl = ""
     @State private var typedKey = ""
+    @State private var typedGoogleKey = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1118,6 +1191,21 @@ private struct FieldSettingsView: View {
             }
 
             FieldCard(palette: palette) {
+                Text("Google 3D views").font(.headline).foregroundColor(palette.ink)
+                Text("Your Google Maps key, with Map Tiles API enabled in its Google Cloud project, lets Job pack take Google’s 3D views of a property. The key stays on this phone. Each capture uses one request (1,000 a month are free).")
+                    .font(.caption).foregroundColor(palette.muted)
+                SecureField("Google Maps key", text: $typedGoogleKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(10).background(palette.well).foregroundColor(palette.ink)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                Button("Save key") { store.saveGoogleKey(typedGoogleKey) }
+                    .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            FieldCard(palette: palette) {
                 Button("Privacy and data") { store.go(.privacy) }
                     .font(.subheadline.bold())
                     .foregroundColor(palette.ink)
@@ -1127,6 +1215,7 @@ private struct FieldSettingsView: View {
             store.refreshCloudAccount()
             typedUrl = store.serverUrl
             typedKey = store.teamKey
+            typedGoogleKey = store.googleKey
         }
     }
 }

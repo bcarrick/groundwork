@@ -21,13 +21,14 @@ Everything is inside one folder named `<title>.groundwork/`, where `<title>` is 
 |---|---|---|
 | `metadata.json` | yes | The property report, with the visit itself under `fieldVisit` (below) |
 | `zones.geojson` | yes | The zones the crew drew or walked (below) |
-| `context.md` | yes | A readable summary for people and AI tools (notes, checklist, photos, Blender hints). Free text; readers don't parse it |
+| `context.md` | yes | A readable summary for people and AI tools (notes, checklist, photos, 3D views, and how to build the property in Groundwork through its MCP tools). Free text; readers don't parse it |
 | `<title>.gwnative` | yes, exactly one | The visit as a Groundwork design (below) |
 | `elevation.json` | no | The terrain grid from the job pack (below) |
 | `photos/<id>.jpg` | for each photo | `.jpg`, `.png` or `.webp`, named after the photo's id |
 | `memos/<id>.m4a` | for each note with audio | `.m4a` or `.webm`, named after the note's id |
+| `3d-orbit/orbit_*.jpg`, `3d-orbit/flyover_*.jpg` | for each 3D view | Google Photorealistic 3D Tiles (`orbit_`) and Apple Maps 3D Flyover (`flyover_`) views of the property, listed in `fieldVisit.views3d` |
 
-Every photo and memo file must be referenced by a photo or note in `fieldVisit`, and every reference must have its file.
+Every photo, memo and 3D view file must be referenced by a photo, note or 3D view in `fieldVisit`, and every reference must have its file.
 
 Limits: the ZIP is at most 120 MB (the phones refuse to upload more and Field's Studio refuses to open more; the web app and `apps/web/storage.rules` allow up to 200 MB), and the files inside add up to at most 240 MB.
 
@@ -39,7 +40,7 @@ The property report Groundwork's Property Capture also writes (`PropertyReport` 
 |---|---|---|
 | `lat`, `lon` | number | The visit's origin: where the local east/north meters in this package are measured from |
 | `designFile` | string | The name of the `.gwnative` file in the folder |
-| `images` | list | One entry per photo, in the same order as `fieldVisit.photos`: `file`, `description`, `camera` ([x, y, height] in local meters), `headingDeg`, `lookDownDeg`, `fovDeg` and so on |
+| `images` | list | One entry per photo, in the same order as `fieldVisit.photos`: `file`, `description`, `camera` ([x, y, height] in local meters), `headingDeg`, `lookDownDeg`, `fovDeg` and so on. Then one entry per 3D view, `kind` `"orbit"`, landscape views first, then the yard, then the house |
 
 The other report fields (`address`, `parcel`, `sources`, `notes`, `features`, `neighbors` and so on) are informational.
 
@@ -59,6 +60,7 @@ The other report fields (`address`, `parcel`, `sources`, `notes`, `features`, `n
 | `photos` | list | `{ id, file, created, fix?, zoneId?, parcelId?, checkpointId?, parcelMatch?, heading?, lookDown?, reference?, fovDeg? }` |
 | `notes` | list | `{ id, created, text, zoneId?, file?, transcription? }` |
 | `tasks` | list | The proposal checklist: `{ tag, done, zoneId? }` |
+| `views3d` | list, optional | 3D views taken on the phone, one set per source: `{ source, captured, views, sources, notes }`. Each view is `{ file, ring, description, headingDeg, lookDownDeg, fovDeg?, distanceM, camera, key, attribution? }`: `ring` is `landscape`, `yard`, `yard-low` or `house`, and `camera` is [x, y, z] meters from the origin (z above the ground at the aim point). The set's `sources` and `notes` are also in the report's `sources` and `notes` |
 
 Optional fields may be left out or `null`. Allowed values:
 

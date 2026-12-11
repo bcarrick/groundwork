@@ -28,6 +28,8 @@
 		AA100000000000000000000E /* FieldTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100000000000000000000D /* FieldTheme.swift */; };
 		AA1000000000000000000010 /* FieldMapCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100000000000000000000F /* FieldMapCanvas.swift */; };
 		AA1000000000000000000012 /* CameraCaptureSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000011 /* CameraCaptureSheet.swift */; };
+		AA1400000000000000000002 /* Field3DViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1400000000000000000001 /* Field3DViews.swift */; };
+		AA1400000000000000000004 /* Google3D in Resources */ = {isa = PBXBuildFile; fileRef = AA1400000000000000000003 /* Google3D */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +54,8 @@
 		AA100000000000000000000D /* FieldTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldTheme.swift; sourceTree = "<group>"; };
 		AA100000000000000000000F /* FieldMapCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldMapCanvas.swift; sourceTree = "<group>"; };
 		AA1000000000000000000011 /* CameraCaptureSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureSheet.swift; sourceTree = "<group>"; };
+		AA1400000000000000000001 /* Field3DViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Field3DViews.swift; sourceTree = "<group>"; };
+		AA1400000000000000000003 /* Google3D */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Google3D; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +110,8 @@
 				AA100000000000000000000D /* FieldTheme.swift */,
 				AA100000000000000000000F /* FieldMapCanvas.swift */,
 				AA1000000000000000000011 /* CameraCaptureSheet.swift */,
+				AA1400000000000000000001 /* Field3DViews.swift */,
+				AA1400000000000000000003 /* Google3D */,
 				4F1E1D000000000000000003 /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -185,6 +191,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA1100000000000000000004 /* Firebase in Resources */,
+				AA1400000000000000000004 /* Google3D in Resources */,
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				4F1E1D000000000000000004 /* PrivacyInfo.xcprivacy in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
@@ -209,6 +216,7 @@
 				AA100000000000000000000E /* FieldTheme.swift in Sources */,
 				AA1000000000000000000010 /* FieldMapCanvas.swift in Sources */,
 				AA1000000000000000000012 /* CameraCaptureSheet.swift in Sources */,
+				AA1400000000000000000002 /* Field3DViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
