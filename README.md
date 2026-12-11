@@ -85,11 +85,22 @@ On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-frie
 - Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map
 - the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
 - 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
-- optional Google Street View photos and Google Static satellite imagery, using your own Google Maps API key (stored only in your browser)
-- contact sheets, `metadata.json` and a Blender/AI-ready `context.md`
-- a Groundwork design with the aerial, terrain, the house from its outline (with windows and a street-side door), neighbors, and a saved view for each Street View photo
+- optional Google Street View photos, Google Static satellite imagery and Google 3D views (`3d-orbit/`, Photorealistic 3D Tiles, taken landscape first: the lot and its trees, the yard from above and low, then the house), using your own Google Maps API key (stored only in your browser)
+- contact sheets, `metadata.json` and a `context.md` with the prompt for building the property in Groundwork through its MCP tools
+- a Groundwork design with the aerial, terrain, the house from its outline (with windows and a street-side door), neighbors, and a saved view for each Street View photo and key 3D view
 
 **Open in Groundwork** opens the design right away. **Download ZIP** saves everything as `<address>.groundwork.zip`, the same folder layout Groundwork Windows and Groundwork Native write. The USGS LiDAR point-cloud analysis needs Python on the computer, so it's only in the desktop apps.
+
+### Turning on the Google sources (Street View, satellite, 3D views)
+
+One Google Maps Platform API key covers all three. Groundwork Native (Mac) gets its 3D views from Apple Flyover instead and doesn't need Map Tiles API.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project and turn on billing. Google asks for a card, but the free monthly usage covers normal use.
+2. Under **APIs & Services → Library**, enable **Street View Static API**, **Maps Static API** and **Map Tiles API** (Map Tiles API is the one for the 3D views).
+3. Under **APIs & Services → Credentials**, create an API key, or use the one you already have for Street View. If the key is limited to certain APIs, add **Map Tiles API** to its list. On the web app, if you limit the key by website, allow the site's address. Groundwork Windows sends requests from the app itself, so a website limit doesn't apply there.
+4. In **Capture Property**, turn on **Street View**, **Google Satellite** or **Google 3D views**, and paste the key into **Google API Key**. It's stored only on this computer.
+
+Cost: each capture makes one billed 3D Tiles request, plus one per Street View photo and one for the satellite image. Google's free monthly usage is 1,000 3D Tiles captures and 10,000 Street View and Static Maps requests ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). With no key, or if Google refuses a request, those steps are skipped and `context.md` says what to enable. Google's imagery stays under its terms: keep it for your own reference and modeling, and don't republish it.
 
 ## AI proposal options (Gemini, in the app)
 
