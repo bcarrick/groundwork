@@ -22,7 +22,7 @@ import {
   type AimedShot,
 } from './captureExtras';
 import { drawPlantAerial, drawTreeMarker, drawWallRulers, drawZoneBoard } from './captureDrawing';
-import { captureWalls, eaveEstimate, errorText, yardDescription } from './captureReport';
+import { captureWalls, contactSheetDescription, eaveEstimate, errorText, yardDescription } from './captureReport';
 import { dataUrlText, googleFailureNote } from './googleSetup';
 import type { CaptureGenerator } from './captureReport';
 import { appBuild } from '../app/buildInfo';
@@ -1489,7 +1489,7 @@ export async function runPropertyCapture(params: {
           }
           if (panos.length) {
             report.notes.push(
-              'Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Groundwork design has a saved view matching each one ("Photo: <file name>").',
+              'Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Groundwork design has a saved view matching each one (named "Photo: " and the file name without .jpg, like "Photo: pano1_front").',
             );
           }
         }
@@ -1693,9 +1693,12 @@ export async function runPropertyCapture(params: {
     ] as const) {
       const list = report.images.filter((im) => im.kind === kind || (kind === 'aerial' && im.kind === 'map'));
       const entries: Array<{ name: string; dataUrl: string }> = [];
+      const onSheet: CapturedImage[] = [];
       for (const im of list) {
         const dataUrl = await imageDataUrl(im.file);
-        if (dataUrl) entries.push({ name: im.file.split('/').pop() ?? im.file, dataUrl });
+        if (!dataUrl) continue;
+        entries.push({ name: im.file.split('/').pop() ?? im.file, dataUrl });
+        onSheet.push(im);
       }
       const sheetUrl = await buildContactSheet(entries);
       if (sheetUrl) {
@@ -1704,7 +1707,7 @@ export async function runPropertyCapture(params: {
           file: fileName,
           source: 'Groundwork',
           kind: 'contact-sheet',
-          description: `${title}: all ${entries.length} images on one page, labeled with their file names`,
+          description: contactSheetDescription(title, onSheet),
           key: true,
         });
         emit(`${title} contact sheet saved`, sheetUrl, fileName);

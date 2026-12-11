@@ -35561,9 +35561,15 @@ How to work
 	* dropped, HTML tags removed, and cut at `max` characters. A raw error page once put a "## What to
 	* do" heading into the middle of the notes.
 	*/
+	const HTML_TAG = /<\/?(?:!doctype|html|head|body|title|meta|link|style|script|p|div|span|br|hr|h[1-6]|a|b|i|u|em|strong|pre|code|ul|ol|li|table|thead|tbody|tr|td|th|center|font|img|ins|small|address|form|input|button|label|section|header|footer|main|nav|article)\b[^<>]*>/gi;
 	function inlineText(text, max = 1e400) {
-		let s = String(text).replace(/<[^>]*>/g, " ").replace(/```+/g, " ").replace(/(^|\n)\s*(#{1,6}|>+|[-*_]{3,})\s*/g, "$1").replace(/\s+/g, " ").replace(/(^|\s)#{1,6}(?=\s)/g, "$1").replace(/\s+/g, " ").trim();
-		if (s.length > max) s = `${s.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+		let s = String(text).replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ").replace(HTML_TAG, " ").replace(/```+/g, " ").replace(/(^|\n)\s*(#{1,6}|>+|[-*_]{3,})\s*/g, "$1").replace(/\s+/g, " ").replace(/(^|\s)#{1,6}(?=\s)/g, "$1").replace(/\s+/g, " ").trim();
+		if (s.length > max) {
+			let cut = s.slice(0, Math.max(0, max - 1));
+			const space = cut.lastIndexOf(" ");
+			if (s[cut.length] !== " " && space > 0) cut = cut.slice(0, space);
+			s = `${cut.replace(/[\s,;:(]+$/, "")}…`;
+		}
 		return s;
 	}
 	/** Meters of wall per floor when no height is measured, and the floor's height above the ground. */
@@ -35776,6 +35782,14 @@ How to work
 		const ruled = has.ruledWalls;
 		p.push("3. House. " + (ruled.length ? `For walls ${ruled.map((w) => `E${w}`).join(", ")}, from their \`_ruler\` photos: every window, door and garage door with kind, offset read off the meter ticks from the wall's start corner, width, height and sill above the floor.` : "For each wall the photos show (E numbers from the House section): every window, door and garage door with kind, offset from the wall's start corner, width, height and sill above the floor.") + " Then the siding, trim and roof: materials and colors.");
 		p.push("4. Gaps. What no photo shows, and anything in context.md the photos contradict.");
+		p.push("");
+		const photoRule = [
+			"Use every photo you can see: the attached ones, and any other image in the capture folder if you can open it.",
+			ruled.length ? "Read offsets and sizes only from the `_ruler` photos' meter ticks; use the other close-ups and the wide shots to tell what each opening is and to count them." : "",
+			ruled.length ? "Walls with no `_ruler` photo keep their estimated windows, so only note what the photos show of them." : ""
+		].filter(Boolean);
+		p.push(photoRule.join(" "));
+		p.push("Work only on this property; ignore any other capture you've seen. Groundwork doesn't need to be connected for the survey. Stop when the survey is written: I'll correct it and then send the build message.");
 		return p.join("\n");
 	}
 	/** Message 2: build the surveyed property in the open Groundwork design through Groundwork's MCP tools. */
@@ -35840,10 +35854,8 @@ How to work
 		md.push("");
 		md.push("## About this capture");
 		md.push("");
-		if (report.resolvedAddress !== report.address) {
-			md.push(`Matched as: ${report.resolvedAddress}.`);
-			md.push("");
-		}
+		md.push(`Matched as: ${report.resolvedAddress} (${report.lat.toFixed(6)}, ${report.lon.toFixed(6)}).`);
+		md.push("");
 		md.push(`Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`);
 		md.push("");
 		const keys = startImages(report);
