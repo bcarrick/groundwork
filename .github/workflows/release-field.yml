@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'field-v*'
+  # Builds the APK and IPA from a branch without publishing a release (download them from the run's artifacts).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,7 +45,8 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
 
-          const tag = process.env.GITHUB_REF_NAME;
+          const gradleVersion = fs.readFileSync('android/app/build.gradle', 'utf8').match(/\bversionName\s+["']([^"']+)["']/)?.[1];
+          const tag = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? `field-v${gradleVersion}` : process.env.GITHUB_REF_NAME;
           if (!tag?.match(/^field-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)) {
             throw new Error(`Release tag must be field-vMAJOR.MINOR.PATCH; received "${tag}".`);
           }
@@ -83,7 +86,7 @@ jobs:
           NODE
 
       # Signing is optional: without the Android secrets the release has a debug-signed APK (installable, not for
-      # Google Play), and without the Apple secrets (a paid Apple Developer Program membership) iOS is skipped.
+      # Google Play), and without the Apple secrets (a paid Apple Developer Program membership) an unsigned IPA.
       - name: Check which signing secrets are set
         id: signing
         env:
@@ -104,7 +107,7 @@ jobs:
             [[ -n "${!name}" ]] || ios=false
           done
           [[ "$android" = true ]] || echo "::warning::Android signing secrets are not set; the release gets a debug-signed APK."
-          [[ "$ios" = true ]] || echo "::warning::Apple signing secrets are not set; skipping the iOS build."
+          [[ "$ios" = true ]] || echo "::warning::Apple signing secrets are not set; the release gets an unsigned IPA."
           {
             echo "android_signed=$android"
             echo "ios_signed=$ios"
@@ -250,8 +253,7 @@ jobs:
   ios:
     name: Build iOS
     needs: validate
-    if: needs.validate.outputs.ios_signed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     defaults:
       run:
         working-directory: apps/field
@@ -298,6 +300,7 @@ jobs:
           REAL_XCODEBUILD="$real_xcodebuild" PATH="$sync_tools:$PATH" npx cap sync ios
 
       - name: Install Apple signing assets
+        if: needs.validate.outputs.ios_signed == 'true'
         env:
           GW_IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.GW_IOS_DISTRIBUTION_P12_BASE64 }}
           GW_IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.GW_IOS_DISTRIBUTION_P12_PASSWORD }}
@@ -358,6 +361,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Archive and export iOS IPA
+        if: needs.validate.outputs.ios_signed == 'true'
         run: |
           set -euo pipefail
           export_options="$RUNNER_TEMP/ExportOptions.plist"
@@ -415,6 +419,33 @@ jobs:
           ipa_path="$(find "$export_path" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
           cp "$ipa_path" "$GITHUB_WORKSPACE/release-ios/Groundwork-Field-${{ needs.validate.outputs.version }}.ipa"
 
+      # Without an Apple Developer Program membership the IPA can't be signed here. This builds the same Release app
+      # unsigned and packages it as an IPA, which a re-signing tool (or Xcode with a free Apple ID) can install.
+      - name: Build unsigned iOS IPA
+        if: needs.validate.outputs.ios_signed != 'true'
+        run: |
+          set -euo pipefail
+          archive_path="$RUNNER_TEMP/GroundworkField.xcarchive"
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$archive_path" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=''
+          app_path="$(find "$archive_path/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+          test -d "$app_path"
+          payload="$RUNNER_TEMP/unsigned-ipa"
+          rm -rf "$payload"
+          mkdir -p "$payload/Payload"
+          cp -R "$app_path" "$payload/Payload/"
+          mkdir -p "$GITHUB_WORKSPACE/release-ios"
+          (cd "$payload" && zip -qry "$GITHUB_WORKSPACE/release-ios/Groundwork-Field-${{ needs.validate.outputs.version }}-unsigned.ipa" Payload)
+
       - name: Remove Apple signing assets
         if: always()
         run: |
@@ -438,11 +469,10 @@ jobs:
 
   release:
     name: Publish release
+    if: github.event_name == 'push'
     needs:
       - android
       - ios
-    # iOS is skipped when the Apple secrets aren't set; the release then has the Android files only.
-    if: always() && needs.android.result == 'success' && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -463,10 +493,10 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)
-          # Always one APK; an AAB only when Android is release-signed; an IPA only when iOS was built.
+          # One APK and one IPA (signed or unsigned); an AAB only when Android is release-signed.
           for extension in apk aab ipa; do
             matches="$(find release-assets -maxdepth 1 -type f -name "*.$extension" | wc -l | tr -d ' ')"
-            if [[ "$matches" -gt 1 || ( "$extension" = apk && "$matches" -ne 1 ) ]]; then
+            if [[ "$matches" -gt 1 || ( "$extension" != aab && "$matches" -ne 1 ) ]]; then
               echo "Expected one .$extension asset; found $matches." >&2
               exit 1
             fi
