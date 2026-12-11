@@ -39,6 +39,9 @@ jobs:
       - name: Build the Windows app's frontend
         run: npm run build -w @groundwork/windows
 
+      - name: Build the WinUI app's Studio page
+        run: npm run build -w @groundwork/winui
+
       - name: Build Field and its Studio
         run: npm run build -w @groundwork/field
 
@@ -64,3 +67,21 @@ jobs:
 
       - name: Mac connector tool list matches mcp/
         run: node apps/mac/scripts/check-tool-schemas.mjs
+
+  winui:
+    name: WinUI app compiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # The WinUI app's UI is built in C# (no XAML), so it compiles off Windows. PRI and the self-contained
+      # runtime manifest need Windows tools, so they are skipped here; Release · Windows (WinUI) builds it all.
+      - name: Compile Groundwork.WinUI
+        run: >
+          dotnet build apps/winui/Groundwork.WinUI/Groundwork.WinUI.csproj -c Release
+          -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:EnableWindowsTargeting=true
+          -p:AppxGeneratePriEnabled=false -p:WindowsAppSDKSelfContained=false -warnaserror

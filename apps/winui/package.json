@@ -1,0 +1,19 @@
+{
+  "name": "@groundwork/winui",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "description": "Groundwork for Windows: a native WinUI 3 (C#) app whose 3D design surface is the shared Studio in WebView2",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@groundwork/studio": "*"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "vite": "^8.4.0"
+  }
+}

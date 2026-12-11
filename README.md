@@ -9,7 +9,8 @@ This repository is an npm workspaces monorepo. The design app, called Studio, is
 | App | Folder | Built with | Runs on | Builds |
 |---|---|---|---|---|
 | Groundwork (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, AI Logic) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
-| Groundwork Windows | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
+| Groundwork for Windows | `apps/winui` | Native WinUI 3 app (C#, Windows App SDK) with Studio in WebView2 for the design surface | Windows 10 and 11 | `winui-v*` tags; every `main` push leaves the installer as an Actions artifact |
+| Groundwork Windows (Tauri, being replaced) | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
 | Groundwork Field | `apps/field` | Native SwiftUI (iOS) and Android Views apps in Capacitor projects, a browser version, and Field's copy of Studio | iPhone, Android, and the browser as an installable web app | `field-v*` tags |
 | Groundwork Native | `apps/mac` | Swift, SwiftUI and RealityKit (its own Swift package) | macOS 15 or later | `mac-v*` tags, plus a `mac-build-*` release for every `main` push that changes `apps/mac` |
 
@@ -19,12 +20,13 @@ Every app opens and saves the same project files (`.gwnative`, and the older `.g
 
 - `packages/studio`: the shared Studio app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR). Each app maps both names in its `vite.config.ts` and `tsconfig.json`.
 - `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `main.ts` (which also routes homeowner links), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
-- `apps/windows`: `edition.tsx`, `platform.ts` (Tauri), `src-tauri/` and the Windows-only scripts. See [apps/windows/README.md](apps/windows/README.md).
+- `apps/winui`: Groundwork for Windows, a native WinUI 3 app (`Groundwork.WinUI/`, C#) whose design surface is Studio in WebView2 (`platform.ts`, `host.ts`, `hostMenu.ts`). See [apps/winui/README.md](apps/winui/README.md).
+- `apps/windows`: the Tauri build, which `apps/winui` replaces. `edition.tsx` (also used by `apps/winui`), `platform.ts` (Tauri), `src-tauri/` and the Windows-only scripts. See [apps/windows/README.md](apps/windows/README.md).
 - `apps/field`: the Groundwork Field site-visit app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects and its Node `server/`) and Field's copy of Studio (the `field` edition, with the web platform layer). See [apps/field/README.md](apps/field/README.md).
 - `apps/mac`: Groundwork Native. It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. See [apps/mac/README.md](apps/mac/README.md).
 - `mcp/`: the Groundwork MCP server, which lets Claude, ChatGPT or Gemini design in the live app. See [mcp/README.md](mcp/README.md).
 - `scripts/`: exports from the shared code into `apps/mac` (`npm run catalogs:native`, `npm run interop:native`).
-- `.github/workflows/`: `checks.yml`, `checks-mac.yml`, `release-windows.yml`, `release-field.yml` and `release-mac.yml`.
+- `.github/workflows/`: `checks.yml`, `checks-mac.yml`, `release-winui.yml`, `release-windows.yml`, `release-field.yml` and `release-mac.yml`.
 
 In the rest of this README, paths that start with `src/` are in `packages/studio`.
 
@@ -40,7 +42,9 @@ npm install
 
 **Studio without sign-in.** `npx -w @groundwork/field vite` runs Field's copy of Studio at http://localhost:5178. Projects stay in the browser, which makes it the quickest way to try a change.
 
-**Windows.** On Windows with Rust and the Visual Studio C++ build tools: `cd apps/windows`, then `npm run tauri dev`, or `npm run tauri build` for the installers. Details in [apps/windows/README.md](apps/windows/README.md).
+**Windows (WinUI).** On Windows 10 or 11 with Node.js 22 and the .NET 8 SDK: `cd apps\winui`, then `.\build.ps1 -Run`, or `.\build.ps1 -Installer` for the installer. Details in [apps/winui/README.md](apps/winui/README.md).
+
+**Windows (Tauri).** On Windows with Rust and the Visual Studio C++ build tools: `cd apps/windows`, then `npm run tauri dev`, or `npm run tauri build` for the installers. Details in [apps/windows/README.md](apps/windows/README.md).
 
 **Field.** `cd apps/field`, then `npm run field:assets` once, `npm run build` and `npm start` for the Field app at http://127.0.0.1:5180/field/. The iOS and Android projects open in Xcode and Android Studio. Details in [apps/field/README.md](apps/field/README.md).
 
@@ -60,7 +64,8 @@ npm install
 
 | App | How to release | What you get |
 |---|---|---|
-| Windows | Push a `windows-v*` tag. Every `main` push that changes `apps/windows` or `packages/studio` also builds. | NSIS `.exe` and `.msi` installers: on the GitHub Release for a tag, or under the run's artifacts. They are unsigned, so SmartScreen asks once (**More info → Run anyway**). |
+| Windows (WinUI) | Push a `winui-v*` tag. Every `main` push that changes `apps/winui` or `packages/studio` also builds. | `Groundwork-Setup-<version>-x64.exe` (per-user, no admin) and a portable zip: on the GitHub Release for a tag, or under the run's artifacts. Unsigned, so SmartScreen asks once (**More info → Run anyway**). |
+| Windows (Tauri) | Push a `windows-v*` tag. Every `main` push that changes `apps/windows` or `packages/studio` also builds. | NSIS `.exe` and `.msi` installers: on the GitHub Release for a tag, or under the run's artifacts. They are unsigned, so SmartScreen asks once (**More info → Run anyway**). |
 | Field | Push a `field-vMAJOR.MINOR.PATCH` tag matching Android's `versionName` and iOS's `MARKETING_VERSION`. Running the workflow by hand builds from a branch without a release. | A signed Android `.apk` and `.aab` (the Android signing secrets are set), and an unsigned iOS `.ipa`. |
 | Mac | Push a `mac-v*` tag matching `CFBundleShortVersionString`. Every `main` push that changes `apps/mac` publishes a `mac-build-<run>-<commit>` release, and `claude/` branches publish a `mac-test-*` prerelease. | `Groundwork-Native-<version>.dmg`, signed ad hoc and not notarized. |
 
