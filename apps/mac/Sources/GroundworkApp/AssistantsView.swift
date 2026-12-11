@@ -9,48 +9,87 @@ struct AssistantsButton: View {
 
     var body: some View {
         Menu {
-            Button(gemini.enabled ? "Disconnect Gemini (Antigravity)" : "Connect Gemini (Antigravity)", systemImage: "sparkles") {
-                gemini.setPersistentEnabled(!gemini.enabled)
+            Section("Claude") {
+                status(claude)
+                Button(claude.enabled ? "Disconnect Claude" : "Connect Claude", systemImage: "link") {
+                    claude.setClaudeEnabled(!claude.enabled)
+                }
+                if claude.summary().tone == .problem || claude.status == .connecting {
+                    Button("Retry Now", systemImage: "arrow.clockwise") { claude.retryNow() }
+                }
+                if ClaudeDesktopSetup.installState != .added {
+                    Button("Add Groundwork to Claude Desktop…", systemImage: "plus.circle") { ClaudeDesktopSetup.install() }
+                }
             }
-            Divider()
-            Button("ChatGPT…", systemImage: "bubble.left.and.bubble.right", action: openChatGPT)
-            if chatGPT.enabled {
-                Button("Stop Sharing with ChatGPT", systemImage: "stop.circle") { chatGPT.stopSharing() }
+            Section("ChatGPT") {
+                if chatGPT.enabled { status(chatGPT) }
+                Button("ChatGPT…", systemImage: "bubble.left.and.bubble.right", action: openChatGPT)
+                if chatGPT.enabled {
+                    Button("Stop Sharing with ChatGPT", systemImage: "stop.circle") { chatGPT.stopSharing() }
+                }
             }
-            Divider()
-            Button(claude.enabled ? "Disconnect Claude" : "Connect Claude", systemImage: "link") {
-                claude.setClaudeEnabled(!claude.enabled)
+            Section("Gemini") {
+                if gemini.enabled { status(gemini) }
+                Button(gemini.enabled ? "Disconnect Gemini (Antigravity)" : "Connect Gemini (Antigravity)", systemImage: "sparkles") {
+                    gemini.setPersistentEnabled(!gemini.enabled)
+                }
+                if gemini.enabled, gemini.status == .connecting {
+                    Button("Retry Now", systemImage: "arrow.clockwise") { gemini.retryNow() }
+                }
             }
         } label: {
-            Label("Assistants", systemImage: hasConnection ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+            // Ticks so "working for 12 s" and "not found" stay current while the toolbar is visible.
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let lead = leading(ctx.date)
+                Label("Assistants", systemImage: symbol(lead?.tone))
+                    .foregroundStyle(color(lead?.tone))
+                    .accessibilityValue(lead?.title ?? "Off")
+                    .help(lead.map { [$0.title, $0.detail, $0.fix].compactMap { $0 }.joined(separator: " ") } ?? "Connect Claude, ChatGPT or Gemini to design in Groundwork")
+            }
         }
         .accessibilityLabel("Assistants")
-        .help(help)
     }
 
-    private var hasConnection: Bool {
-        claude.status == .connected || chatGPT.status == .connected || gemini.status == .connected
+    /// One disabled menu row with the status, and the detail and fix under it.
+    @ViewBuilder private func status(_ bridge: AssistantBridge) -> some View {
+        let s = bridge.summary()
+        Text(s.title)
+        if let detail = s.detail { Text(detail) }
+        if let fix = s.fix { Text(fix) }
     }
 
-    private var help: String {
-        let geminiStatus: String
-        switch gemini.status {
-        case .off: geminiStatus = "Gemini off"
-        case .connecting: geminiStatus = "Waiting for Gemini (Antigravity)"
-        case .connected:
-            let tool = gemini.lastTool?.replacingOccurrences(of: "_", with: " ")
-            geminiStatus = tool.map { "Gemini last request · \($0)" } ?? "Gemini connected"
+    /// The assistant that most needs attention: working, then failing, then connected.
+    private func leading(_ now: Date) -> AssistantStatusSummary? {
+        let rank: (AssistantStatusSummary.Tone) -> Int = { tone in
+            switch tone {
+            case .busy: 4
+            case .problem: 3
+            case .ok: 2
+            case .searching: 1
+            case .off: 0
+            }
         }
-        let claudeStatus: String
-        switch claude.status {
-        case .off: claudeStatus = "Claude off"
-        case .connecting: claudeStatus = "Waiting for Claude connector"
-        case .connected:
-            let tool = claude.lastTool?.replacingOccurrences(of: "_", with: " ")
-            claudeStatus = tool.map { "Claude last request · \($0)" } ?? "Claude connected"
+        return [claude, chatGPT, gemini]
+            .filter(\.enabled)
+            .map { $0.summary(now: now) }
+            .max { rank($0.tone) < rank($1.tone) }
+    }
+
+    private func symbol(_ tone: AssistantStatusSummary.Tone?) -> String {
+        switch tone {
+        case .busy, .ok: "bubble.left.and.bubble.right.fill"
+        case .problem: "exclamationmark.bubble"
+        default: "bubble.left.and.bubble.right"
         }
-        let chatGPTStatus = chatGPT.sharedProjectName.map { "Sharing \($0) with ChatGPT" } ?? "ChatGPT off"
-        return "\(geminiStatus) · \(chatGPTStatus) · \(claudeStatus)"
+    }
+
+    private func color(_ tone: AssistantStatusSummary.Tone?) -> Color {
+        switch tone {
+        case .busy: .blue
+        case .ok: GroundworkStyle.accent
+        case .problem: .orange
+        default: .primary
+        }
     }
 }
 
@@ -117,10 +156,12 @@ struct ChatGPTConnectionSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let tool = bridge.lastTool, bridge.status == .connected {
-                Text("Last request · \(tool.replacingOccurrences(of: "_", with: " "))")
+            if bridge.enabled {
+                let s = bridge.summary()
+                Text([s.title, s.detail, s.fix].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(s.tone == .problem ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(13)
