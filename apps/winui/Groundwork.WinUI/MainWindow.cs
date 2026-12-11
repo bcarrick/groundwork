@@ -30,7 +30,11 @@ public sealed class MainWindow : Window
     private readonly TextBlock _loadingText;
     private readonly InfoBar _infoBar;
     private readonly Menus _menus;
+    private readonly HomePage _home;
     private HostBridge? _bridge;
+    /// <summary>The person asked for Studio's own Home (clients, field visits) instead of the native one.</summary>
+    private bool _studioHome;
+    private bool _homeShown;
     private bool _allowClose;
     private bool _pageReady;
     private string _projectTitle = "Groundwork";
@@ -100,6 +104,10 @@ public sealed class MainWindow : Window
         _webView = new WebView2 { DefaultBackgroundColor = Color.FromArgb(255, 0x14, 0x17, 0x15) };
         Grid.SetRow(_webView, 2);
         _root.Children.Add(_webView);
+
+        _home = new HomePage(this, () => _bridge) { Visibility = Visibility.Collapsed };
+        Grid.SetRow(_home, 2);
+        _root.Children.Add(_home);
 
         _loadingText = new TextBlock { Text = "Starting Groundwork…", HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.8 };
         _loading = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 0x14, 0x17, 0x15)) };
@@ -186,6 +194,8 @@ public sealed class MainWindow : Window
                     or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                 {
                     _pageReady = false;
+                    _bridge?.FailPendingPageCalls();
+                    SetHomeVisible(false);
                     ShowInfo(InfoBarSeverity.Error, "The design view stopped",
                         "Your work is saved as you go. Reload to carry on.", "Reload", () => core.Reload());
                 }
@@ -262,6 +272,7 @@ public sealed class MainWindow : Window
     {
         _pageReady = true;
         _loading.Visibility = Visibility.Collapsed;
+        if (_lastState != null) OnMenuState(_lastState);
         if (_pendingOpenPath != null)
         {
             var p = _pendingOpenPath;
@@ -270,12 +281,47 @@ public sealed class MainWindow : Window
         }
     }
 
+    private JsonObject? _lastState;
+
     internal void OnMenuState(JsonObject state)
     {
+        _lastState = state;
         _menus.Apply(state);
         var theme = state["theme"]?.GetValue<string>();
         if (theme != null) ApplyTheme(theme);
+
+        // The native Home shows while Studio is on its Home screen, unless the sign-in screen, a Studio dialog,
+        // Property Capture or the walkthrough needs the page, or the person picked Studio's own Home.
+        bool B(string key) => state[key] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        var onHome = state["screen"]?.GetValue<string>() == "home";
+        if (!onHome) _studioHome = false;
+        var showHome = _pageReady && onHome && !_studioHome && !B("accountGate") && !B("overlay");
+        SetHomeVisible(showHome);
+        _home.ApplyState(state, showHome);
     }
+
+    private void SetHomeVisible(bool show)
+    {
+        if (show == _homeShown) return;
+        _homeShown = show;
+        _home.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _webView.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        if (show) _ = _home.RefreshProjectsAsync();
+        else _webView.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Studio's own Home, for the client pipeline and Field visits, which aren't native yet.</summary>
+    internal void ShowStudioHome()
+    {
+        _studioHome = true;
+        SetHomeVisible(false);
+    }
+
+    /// <summary>Runs a menu command (also used by the native Home's buttons).</summary>
+    internal void RunCommand(string id) => RunMenuCommand(id);
+
+    /// <summary>Opens a design file from disk in Studio.</summary>
+    internal void OpenFile(string path) => OpenFileInPage(path);
 
     internal void SetProjectTitle(string title)
     {
@@ -355,7 +401,15 @@ public sealed class MainWindow : Window
                 Services.Shell.OpenInExplorer(Path.Combine(AppPaths.DataDir, "groundwork.log"));
                 return;
             case "help.reload":
+                _pageReady = false;
+                _bridge?.FailPendingPageCalls();
+                SetHomeVisible(false);
                 _webView.CoreWebView2?.Reload();
+                return;
+            case "file.home" when _studioHome && _pageReady:
+                _studioHome = false;
+                SetHomeVisible(true);
+                _home.ShowProjects();
                 return;
             case "file.recent.clear":
                 Services.RecentFiles.Clear();

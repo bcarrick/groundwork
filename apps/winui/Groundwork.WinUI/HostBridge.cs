@@ -39,7 +39,46 @@ internal sealed class HostBridge
             case "menu-state":
                 if (msg["payload"] is JsonObject state) _window.OnMenuState(state);
                 break;
+            case "page-result":
+                if (msg["payload"] is JsonObject result) CompletePageCall(result);
+                break;
         }
+    }
+
+    // ------------------------------------------------------------------ calls into the page (apps/winui/homeBridge.ts)
+
+    private readonly Dictionary<long, TaskCompletionSource<JsonNode?>> _pageCalls = new();
+    private long _nextPageCall = 1;
+
+    /// <summary>Asks the page to do something (list projects, open one…) and waits for its answer.</summary>
+    public async Task<JsonNode?> CallPageAsync(string method, JsonObject? args = null, int timeoutSecs = 30)
+    {
+        var id = _nextPageCall++;
+        var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pageCalls[id] = tcs;
+        PostEvent("page-call", new JsonObject { ["id"] = id, ["method"] = method, ["args"] = args ?? new JsonObject() });
+        var finished = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSecs)));
+        if (finished != tcs.Task)
+        {
+            _pageCalls.Remove(id);
+            throw new UserFacingException("Groundwork's design view didn't answer. Try again.");
+        }
+        return await tcs.Task;
+    }
+
+    private void CompletePageCall(JsonObject result)
+    {
+        var id = result["id"] is JsonValue v && v.TryGetValue<long>(out var n) ? n : -1;
+        if (!_pageCalls.Remove(id, out var tcs)) return;
+        if (result["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b) tcs.TrySetResult(result["value"]?.DeepClone());
+        else tcs.TrySetException(new UserFacingException(result["error"]?.GetValue<string>() ?? "That didn't work."));
+    }
+
+    /// <summary>The page reloaded or crashed: nothing it was asked will be answered.</summary>
+    public void FailPendingPageCalls()
+    {
+        foreach (var tcs in _pageCalls.Values) tcs.TrySetException(new UserFacingException("The design view restarted. Try again."));
+        _pageCalls.Clear();
     }
 
     public void PostEvent(string name, JsonNode? payload)

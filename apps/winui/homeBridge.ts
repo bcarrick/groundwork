@@ -1,0 +1,109 @@
+// What the native Home (Groundwork.WinUI/HomePage.cs) asks of Studio: the saved projects and the actions on them.
+// The app sends { name: 'page-call', payload: { id, method, args } } and this page answers with a 'page-result'
+// message (see PageCalls in HostBridge.cs). Projects live in the page's storage (IndexedDB, synced to the account),
+// so the list and every change to it go through Studio's own persistence code.
+import { store } from '@groundwork/studio/app/store';
+import {
+  listProjects,
+  loadProject,
+  latestAutosave,
+  renameProject,
+  duplicateProject,
+  deleteProject,
+  exportSavedProject,
+} from '@groundwork/studio/app/persistence';
+import { stageMeta } from '@groundwork/studio/crm/types';
+import { buildDemoProject } from '@groundwork/studio/demo/demo';
+import { notifyHost, onHostEvent } from './host';
+
+/** A project card on the native Home. */
+export interface HomeProject {
+  id: string;
+  name: string;
+  modified: number;
+  /** data: URL of the last 3D view, if any */
+  thumb: string | null;
+  client: string | null;
+  address: string | null;
+  status: string | null;
+  statusColor: string | null;
+  estimateTotal: number | null;
+  objects: number;
+  optionLabel: string | null;
+}
+
+async function openSavedProject(id: string): Promise<void> {
+  const p = await loadProject(id);
+  if (!p) throw new Error('That project is no longer on this computer.');
+  // A backup newer than the saved copy means the last session ended before its final save: restore it, and
+  // offer to go back to the saved version (as Studio's Home does).
+  const auto = await latestAutosave(id);
+  if (auto && auto.t > p.modified + 1000) {
+    store.loadProject(auto.p);
+    store.set({ dirty: true });
+    store.toast('Restored changes from your last session', 'info', { label: 'Use saved version', run: () => store.loadProject(p) });
+  } else {
+    store.loadProject(p);
+  }
+}
+
+const methods: Record<string, (args: any) => Promise<unknown>> = {
+  async listProjects() {
+    const list = await listProjects();
+    return list.map<HomeProject>((m) => {
+      const stage = m.status ? stageMeta(m.status) : null;
+      return {
+        id: m.id,
+        name: m.name || 'Untitled',
+        modified: m.modified,
+        thumb: m.thumb ?? null,
+        client: m.client || null,
+        address: m.address || null,
+        status: stage?.label ?? null,
+        statusColor: stage?.color ?? null,
+        estimateTotal: typeof m.estimateTotal === 'number' ? m.estimateTotal : null,
+        objects: m.objects ?? 0,
+        optionLabel: m.optionLabel || null,
+      };
+    });
+  },
+  async openProject(a: { id: string }) {
+    await openSavedProject(a.id);
+  },
+  async renameProject(a: { id: string; name: string }) {
+    const name = String(a.name ?? '').trim();
+    if (!name) throw new Error('A project needs a name.');
+    await renameProject(a.id, name);
+  },
+  async duplicateProject(a: { id: string }) {
+    return duplicateProject(a.id);
+  },
+  async deleteProject(a: { id: string }) {
+    await deleteProject(a.id);
+  },
+  async exportProject(a: { id: string }) {
+    await exportSavedProject(a.id);
+  },
+  async openSample() {
+    store.loadProject(buildDemoProject());
+  },
+  async showCapture() {
+    store.set({ capture: { minimized: false } });
+  },
+};
+
+export function installHomeBridge(): void {
+  onHostEvent<{ id: number; method: string; args?: unknown }>('page-call', (call) => {
+    if (!call || typeof call.id !== 'number') return;
+    const fn = methods[call.method];
+    const reply = (body: Record<string, unknown>) => notifyHost('page-result', { id: call.id, ...body });
+    if (!fn) {
+      reply({ ok: false, error: `Unknown page method: ${call.method}` });
+      return;
+    }
+    fn(call.args ?? {}).then(
+      (value) => reply({ ok: true, value: value ?? null }),
+      (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+  });
+}
