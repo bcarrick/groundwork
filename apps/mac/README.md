@@ -71,7 +71,7 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 ## Releasing
 
-GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `Groundwork-Native-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release), for `mac-v*` tags (a versioned release), and for `claude/` branches (a `mac-test-*` prerelease, so a pull request can be tried).
+GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `Groundwork-Native-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release, Apple silicon only), and for `mac-v*` tags (a universal, versioned release). To try a branch before it merges, run **Actions → Release · Mac → Run workflow** on it: that publishes a `mac-test-*` prerelease. macOS runner minutes cost ten times Linux minutes, so these builds don't run on their own for branches.
 
 Groundwork isn't in the paid Apple Developer Program, so these DMGs are signed ad hoc and not notarized. They run on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security. The Developer ID and notarization steps below only matter if that changes.
 

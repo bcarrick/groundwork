@@ -5,17 +5,21 @@
 # "Developer ID Application: ..." certificate to sign for distribution with the hardened
 # runtime and a secure timestamp, as notarization requires (scripts/release.sh does this).
 # HARDENED=1 turns on the hardened runtime for ad hoc builds too, to test it locally.
+# ARCHS="arm64" builds for Apple silicon only, about twice as fast (CI uses it for test builds); the default is
+# universal (arm64 and x86_64).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 APP="$ROOT/build/Groundwork Native.app"
 CONFIG="${CONFIG:-release}"
+ARCH_FLAGS=()
+for arch in ${ARCHS:-arm64 x86_64}; do ARCH_FLAGS+=(--arch "$arch"); done
 
 echo "Compiling ($CONFIG)..."
-xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product Groundwork >/dev/null
-xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product groundwork-mcp >/dev/null
-xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product groundwork-snapshot >/dev/null
-BINDIR="$(xcrun --sdk macosx swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product Groundwork >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product groundwork-mcp >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product groundwork-snapshot >/dev/null
+BINDIR="$(xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path)"
 BIN="$BINDIR/Groundwork"
 
 rm -rf "$APP"

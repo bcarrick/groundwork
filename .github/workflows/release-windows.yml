@@ -9,6 +9,7 @@ on:
       - 'packages/studio/**'
       - 'package-lock.json'
       - '.github/workflows/release-windows.yml'
+      - '!**/*.md'
     tags:
       - 'windows-v*'
   workflow_dispatch:
@@ -16,10 +17,17 @@ on:
 permissions:
   contents: write
 
+# Windows runner minutes cost twice Linux minutes: a newer main push replaces a build still running. Tagged
+# releases always finish.
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   build-windows:
     name: Build installers
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/windows
@@ -31,6 +39,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
