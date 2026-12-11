@@ -32,6 +32,8 @@
 
 /* Begin PBXFileReference section */
 		AA120000000000000000000A /* FirebaseSettings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = FirebaseSettings.xcconfig; sourceTree = "<group>"; };
+		AA120000000000000000000B /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		AA120000000000000000000C /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		AA1200000000000000000001 /* FieldCrm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldCrm.swift; sourceTree = "<group>"; };
 		AA1100000000000000000001 /* FieldNoteSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldNoteSummary.swift; sourceTree = "<group>"; };
 		AA1100000000000000000003 /* Firebase */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Firebase; sourceTree = "<group>"; };
@@ -89,6 +91,8 @@
 			isa = PBXGroup;
 			children = (
 				AA120000000000000000000A /* FirebaseSettings.xcconfig */,
+				AA120000000000000000000B /* Debug.xcconfig */,
+				AA120000000000000000000C /* Release.xcconfig */,
 				AA1200000000000000000001 /* FieldCrm.swift */,
 				AA1100000000000000000001 /* FieldNoteSummary.swift */,
 				AA1100000000000000000003 /* Firebase */,
@@ -262,7 +266,7 @@
 		};
 		504EC3171FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = AA120000000000000000000A /* FirebaseSettings.xcconfig */;
+			baseConfigurationReference = AA120000000000000000000B /* Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
@@ -285,7 +289,7 @@
 		};
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = AA120000000000000000000A /* FirebaseSettings.xcconfig */;
+			baseConfigurationReference = AA120000000000000000000C /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
