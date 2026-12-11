@@ -7,6 +7,23 @@
 
 import { queryOverpass } from './overpass';
 import {
+  boardPhotos,
+  closeupProbePoints,
+  closeupShots,
+  isRulerSource,
+  streetCamera,
+  treeMarker,
+  treePhotoCandidates,
+  treePhotoLimit,
+  treeShots,
+  wallRulers,
+  yardZones,
+  type AimedShot,
+} from './captureExtras';
+import { drawPlantAerial, drawTreeMarker, drawWallRulers, drawZoneBoard } from './captureDrawing';
+import { captureWalls, yardDescription } from './captureReport';
+import { wallHeight } from './captureDesign';
+import {
   bearingDeg,
   compass,
   renderContextMarkdown,
@@ -125,6 +142,10 @@ export interface CaptureOptions {
   usgsAerial: boolean;
   osmMap: boolean;
   streetView: boolean;
+  /** Aimed Street View close-ups of the front, beds and side yards, with wall rulers (on by default with Street View). */
+  closeups?: boolean;
+  /** Street View photos of each tree on the lot, for naming species (needs lidar; on by default). */
+  treePhotos?: boolean;
   googleSatellite: boolean;
   /** Google Photorealistic 3D Tiles views around the property (Map Tiles API, uses the Google key). */
   google3d?: boolean;
@@ -627,6 +648,64 @@ export async function runPropertyCapture(params: {
   };
 
   let buildingSize: number | undefined;
+  /** The plain and annotated top-down aerial and its meters per pixel: the base of the plant aerial and zone boards. */
+  let plantBase: { plain: HTMLCanvasElement; annotated: HTMLCanvasElement; mpp: number; source: string } | undefined;
+  /** Billable Street View images downloaded in this capture. */
+  let streetViewImages = 0;
+  const closeupsOn = options.closeups !== false;
+
+  type Pano = { id: string; lat: number; lon: number; date?: string };
+  /** The nearest outdoor panorama to a point (metadata requests are free). */
+  const nearestPano = async (lat: number, lon: number, radius: number): Promise<Pano | undefined> => {
+    try {
+      const r = await nativeFetchText(
+        `https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat},${lon}&radius=${radius}&source=outdoor&key=${encodeURIComponent(googleKey)}`,
+      );
+      const m = JSON.parse(r.text) as { status?: string; pano_id?: string; location?: { lat: number; lng: number }; date?: string };
+      if (m.status !== 'OK' || !m.pano_id || !m.location) return undefined;
+      return { id: m.pano_id, lat: m.location.lat, lon: m.location.lng, date: m.date };
+    } catch {
+      return undefined;
+    }
+  };
+  const localToLatLon = (x: number, y: number) => ({
+    lat: report.lat + y / 111320,
+    lon: report.lon + x / (111320 * Math.cos((report.lat * Math.PI) / 180)),
+  });
+  /** Takes one aimed Street View image and records where it was taken from and how it was aimed. */
+  const streetViewShot = async (p: Pano, aim: AimedShot): Promise<CapturedImage | undefined> => {
+    const h = ((aim.heading % 360) + 360) % 360;
+    const url =
+      `https://maps.googleapis.com/maps/api/streetview?size=640x640&pano=${encodeURIComponent(p.id)}` +
+      `&heading=${h.toFixed(1)}&pitch=${aim.pitch.toFixed(1)}&fov=${aim.fov.toFixed(1)}&return_error_code=true&key=${encodeURIComponent(googleKey)}`;
+    const res = await nativeFetchDataUrl(url).catch(() => null);
+    if (!res || res.status !== 200) return undefined;
+    await saveJpeg(aim.file, res.dataUrl);
+    streetViewImages++;
+    const pos = toLocal(report.lat, report.lon, p.lat, p.lon);
+    const im: CapturedImage = {
+      file: aim.file,
+      source: 'Google Street View',
+      kind: 'street',
+      description: aim.description,
+      headingDeg: Math.round(h * 10) / 10,
+      lookDownDeg: -aim.pitch,
+      distanceM: Math.round(Math.hypot(pos.x, pos.y)),
+      camera: [Math.round(pos.x * 10) / 10, Math.round(pos.y * 10) / 10, 2.5],
+      fovDeg: aim.fov,
+      key: aim.key,
+      date: p.date,
+      panoID: p.id,
+      panoLatLon: [p.lat, p.lon],
+      focalPx: Math.round((320 / Math.tan(((aim.fov / 2) * Math.PI) / 180)) * 10) / 10,
+    };
+    report.images.push(im);
+    return im;
+  };
+  const savedCanvas = async (file: string) => {
+    const url = savedImages.get(file);
+    return url ? loadImgFromDataUrl(url).catch(() => undefined) : undefined;
+  };
 
   /** Google 3D views: one billed root request per capture, every view framed on the lot. */
   const captureGoogle3D = async (coverage: CoverageLevel) => {
@@ -1038,6 +1117,7 @@ export async function runPropertyCapture(params: {
           report.parcelOutline,
           report.neighbors,
         );
+        plantBase = { plain: esri.canvas, annotated: annotatedCanvas, mpp: esri.mpp, source: 'Esri World Imagery' };
         const annotatedUrl = canvasToJpegDataUrl(annotatedCanvas, 0.9);
         await saveJpeg('aerial/esri_top_down_annotated.jpg', annotatedUrl);
         const annotatedParts = [
@@ -1233,12 +1313,18 @@ export async function runPropertyCapture(params: {
               const pos = toLocal(report.lat, report.lon, p.lat, p.lon);
               const toHouse = bearingDeg(pos, { x: 0, y: 0 });
               const dist = Math.hypot(pos.x, pos.y);
-              const shots: Array<{ h: number; fov: number; pitch: number; what: string }> = [
-                { h: toHouse, fov: 75, pitch: 8, what: 'facing the building' },
-                { h: toHouse, fov: 40, pitch: 10, what: 'zoomed on the building' },
-                { h: toHouse - 40, fov: 75, pitch: 5, what: 'left of the building' },
-                { h: toHouse + 40, fov: 75, pitch: 5, what: 'right of the building' },
-              ];
+              // With close-ups on, the aimed close-ups cover the detail: one wide view per panorama here.
+              const wide = { h: toHouse, fov: 75, pitch: 8, what: 'facing the building' };
+              const shots: Array<{ h: number; fov: number; pitch: number; what: string }> =
+                closeupsOn && report.footprint
+                  ? [wide]
+                  : [
+                      wide,
+                      { h: toHouse, fov: 40, pitch: 10, what: 'zoomed on the building' },
+                      { h: toHouse - 40, fov: 75, pitch: 5, what: 'left of the building' },
+                      { h: toHouse + 40, fov: 75, pitch: 5, what: 'right of the building' },
+                    ];
+              if (shots.length === 1) total -= 3;
               for (const s of shots) {
                 checkAbort();
                 const h = ((s.h % 360) + 360) % 360;
@@ -1253,6 +1339,7 @@ export async function runPropertyCapture(params: {
                 }
                 const rel = `street-level/streetview_${String(n + 1).padStart(2, '0')}_h${String(Math.round(h)).padStart(3, '0')}_fov${String(Math.round(s.fov)).padStart(2, '0')}.jpg`;
                 await saveJpeg(rel, res.dataUrl);
+                streetViewImages++;
                 report.images.push({
                   file: rel,
                   source: 'Google Street View',
@@ -1272,6 +1359,30 @@ export async function runPropertyCapture(params: {
                 step('Street View image saved', res.dataUrl, rel);
               }
             }
+          }
+        }
+        // Aimed close-ups of the front, the beds and the side yards from up to three panoramas.
+        if (!denied && closeupsOn && report.footprint) {
+          checkAbort();
+          emit('Taking Street View close-ups of the house…');
+          const panos: Pano[] = [];
+          for (const pt of closeupProbePoints(report)) {
+            const ll = localToLatLon(pt.x, pt.y);
+            const pano = await nearestPano(ll.lat, ll.lon, 30);
+            if (pano && !panos.some((q) => q.id === pano.id)) panos.push(pano);
+          }
+          for (let i = 0; i < panos.length; i++) {
+            checkAbort();
+            const pos = toLocal(report.lat, report.lon, panos[i].lat, panos[i].lon);
+            for (const aim of closeupShots(report, i, pos)) {
+              const im = await streetViewShot(panos[i], aim);
+              if (im) emit(`Close-up saved (${aim.file.split('/').pop()})`, savedImages.get(im.file), im.file);
+            }
+          }
+          if (panos.length) {
+            report.notes.push(
+              'Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Groundwork design has a saved view matching each one ("Photo: <file name>").',
+            );
           }
         }
         await writeReportFiles();
@@ -1298,6 +1409,128 @@ export async function runPropertyCapture(params: {
     checkAbort();
     if (report.lidar) {
       await writeReportFiles();
+    }
+
+    // Landscape first: with the trees known, number them on the aerial, photograph the ones the
+    // street can see, rule the walls on the front close-ups, and make a board for each part of the yard.
+    if (plantBase && report.lidar) {
+      emit('Numbering the trees and shrubs on the aerial…');
+      const numbered = drawPlantAerial(plantBase.annotated, plantBase.mpp, report.lidar);
+      if (numbered) {
+        const url = canvasToJpegDataUrl(numbered, 0.9);
+        await saveJpeg('aerial/plants_numbered.jpg', url);
+        report.images.push({
+          file: 'aerial/plants_numbered.jpg',
+          source: `Groundwork over ${plantBase.source}`,
+          kind: 'aerial',
+          description:
+            'Top-down aerial with every lidar tree circled at its crown and labeled T1…, shrub patches labeled S1…, the house outline (red) and lot lines (dashed yellow); the labels match the plant table',
+          lookDownDeg: 90,
+          key: true,
+        });
+        emit('Numbered the plants on the aerial', url, 'aerial/plants_numbered.jpg');
+      }
+    }
+    if (options.streetView && googleKey && options.treePhotos !== false && report.lidar) {
+      checkAbort();
+      const limit = treePhotoLimit(options.coverage);
+      let taken = 0;
+      let lookups = 0;
+      emit('Finding street views of the trees…');
+      for (const t of treePhotoCandidates(report)) {
+        checkAbort();
+        if (taken >= limit || lookups >= 30) break;
+        lookups++;
+        const ll = localToLatLon(t.x, t.y);
+        const pano = await nearestPano(ll.lat, ll.lon, 50);
+        if (!pano) continue;
+        const shots = treeShots(report, t, toLocal(report.lat, report.lon, pano.lat, pano.lon), yardDescription(report, t.x, t.y));
+        if (!shots) continue;
+        taken++;
+        emit(`Photographing tree ${t.id}…`);
+        const whole = await streetViewShot(pano, { ...shots.whole, key: taken <= 4 });
+        if (whole) {
+          whole.plantID = t.id;
+          // Mark the tree's trunk and top, so a neighboring tree isn't mistaken for it.
+          const cam = streetCamera(whole);
+          const marker = cam && treeMarker(cam, t);
+          const img = marker && (await savedCanvas(whole.file));
+          if (cam && marker && img) await saveJpeg(whole.file, canvasToJpegDataUrl(drawTreeMarker(img, cam, t, marker), 0.9));
+          emit(`Tree ${t.id} photographed`, savedImages.get(whole.file), whole.file);
+        }
+        const crown = await streetViewShot(pano, shots.crown);
+        if (crown) crown.plantID = t.id;
+      }
+      if (taken > 0) {
+        report.notes.push(
+          "Tree photos (street-level/trees/) are aimed at the trees the street can see, biggest first; each file starts with the tree's ID from the plant table. Trees behind the house have no street view: name them from the 3D views and the aerial, with lower confidence.",
+        );
+      }
+      await writeReportFiles();
+    }
+    if (options.streetView && googleKey && closeupsOn) {
+      const walls = captureWalls(report);
+      const eave = wallHeight(report) + 0.3;
+      let made = 0;
+      if (walls.length) emit('Drawing wall rulers on the close-ups…');
+      for (const im of walls.length ? report.images.filter(isRulerSource) : []) {
+        const cam = streetCamera(im);
+        const img = cam && (await savedCanvas(im.file));
+        if (!cam || !img) continue;
+        const rulers = wallRulers(walls, eave, cam);
+        if (!rulers.length) continue;
+        const file = im.file.replace(/\.jpg$/, '_ruler.jpg');
+        const url = canvasToJpegDataUrl(drawWallRulers(img, cam, rulers), 0.9);
+        await saveJpeg(file, url);
+        const drawn = rulers.map((r) => r.wall.index);
+        report.images.push({
+          ...im,
+          file,
+          description: `Same view as \`${im.file}\` with a measuring overlay on wall${drawn.length === 1 ? '' : 's'} ${drawn.map((w) => `E${w}`).join(', ')}: ground line, eave line, corners, and a tick every meter from each wall's start corner`,
+          walls: drawn,
+        });
+        made++;
+      }
+      if (made > 0) {
+        report.notes.push(
+          `The \`_ruler\` close-ups are drawn from each photo's recorded camera with the eaves at ${eave.toFixed(1)} m. Street View's camera height and the street's grade can shift the lines up or down by about half a meter; the meter ticks along each wall are the reliable part.`,
+        );
+      }
+    }
+    if (plantBase) {
+      checkAbort();
+      emit('Making a board for each part of the yard…');
+      let made = 0;
+      for (const zone of yardZones(report)) {
+        const photos: Array<{ im: CapturedImage; img: HTMLImageElement }> = [];
+        for (const im of boardPhotos(report, zone)) {
+          const img = await savedCanvas(im.file);
+          if (img) photos.push({ im, img });
+        }
+        const url = canvasToJpegDataUrl(drawZoneBoard(zone, report, plantBase.plain, plantBase.mpp, photos), 0.88);
+        await saveJpeg(zone.file, url);
+        report.images.push({
+          file: zone.file,
+          source: 'Groundwork',
+          kind: 'board',
+          description: `${zone.title}: the aerial with a 1 m grid in this file's coordinates (labels every 5 m), plant IDs, house outline and lot lines${photos.length ? `, beside ${photos.map((p) => `\`${p.im.file}\``).join(' and ')}` : ''}`,
+          lookDownDeg: 90,
+          key: true,
+        });
+        emit(`${zone.title} board saved`, url, zone.file);
+        made++;
+      }
+      if (made > 0) {
+        report.notes.push(
+          "Zone boards (boards/) put each part of the yard on one image: the aerial with a 1 m grid in this file's coordinates, plus the best street photo and 3D view of it.",
+        );
+      }
+      await writeReportFiles();
+    }
+    if (streetViewImages > 0) {
+      report.notes.push(
+        `This capture downloaded ${streetViewImages} Google Street View images (billable after Google's free monthly allowance; metadata lookups are free).`,
+      );
     }
 
     // 8. Contact sheets
