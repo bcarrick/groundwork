@@ -156,6 +156,45 @@ export function closeupShots(report: Pick<PropertyReport, 'footprint' | 'street'
   }));
 }
 
+// MARK: House numbers
+
+/** The bearing range (unwrapped around its center) a building outline spans from a panorama, and its distance. */
+export function angularSpan(pano: Vec2, outline: Vec2[]): { center: number; width: number; distance: number } {
+  const c = { x: outline.reduce((s, p) => s + p.x, 0) / outline.length, y: outline.reduce((s, p) => s + p.y, 0) / outline.length };
+  const toCenter = bearingDeg(pano, c);
+  let lo = 0;
+  let hi = 0;
+  for (const v of outline) {
+    let d = bearingDeg(pano, v) - toCenter;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+  }
+  return { center: toCenter + (lo + hi) / 2, width: hi - lo, distance: Math.hypot(c.x - pano.x, c.y - pano.y) };
+}
+
+/**
+ * Narrow shots at door height across the street side of a building, for reading its house number:
+ * numbers are a few inches tall, so only a field of view under about 10° makes them readable.
+ * `which` names the files: "target", "neighbor1"…
+ */
+export function houseNumberShots(pano: Vec2, outline: Vec2[], which: string, what: string): AimedShot[] {
+  const span = angularSpan(pano, outline);
+  const fov = Math.min(12, Math.max(6, (8 * 30) / Math.max(span.distance, 10)));
+  const step = fov * 0.85;
+  const n = Math.min(7, Math.max(1, Math.ceil((span.width + 2) / step)));
+  const start = span.center - ((n - 1) * step) / 2;
+  return Array.from({ length: n }, (_, i) => ({
+    heading: start + i * step,
+    pitch: 0,
+    fov,
+    file: `street-level/numbers/${which}_${i + 1}.jpg`,
+    description: `Narrow shot across the front of ${what}, for reading the house number`,
+    key: false,
+  }));
+}
+
 // MARK: Tree photos
 
 /** Lidar trees on the lot (or within 30 m when the lot is unknown), in ID order. */
