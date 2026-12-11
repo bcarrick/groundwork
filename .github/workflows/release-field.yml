@@ -277,6 +277,9 @@ jobs:
           name: native-inputs
           path: apps/field
 
+      - name: Add the Google 3D views page
+        run: cp dist-native/google3d.html ios/App/App/Google3D/google3d.html
+
       - name: Sync Capacitor projects
         run: |
           set -euo pipefail

@@ -38,10 +38,10 @@ try {
     assert.equal(imported.visit.tasks.length, 1, `${path}: 1 checklist task`);
     assert.ok(imported.terrain && imported.terrain.size === 41, `${path}: 41x41 terrain patch`);
 
-    // 2. Verify Blender context.md
-    assert.match(imported.context, /### Blender field visit instructions/, `${path}: Blender instructions section`);
-    assert.match(imported.context, /Client wants flagstone patio/, `${path}: note in Blender context`);
-    assert.match(imported.context, /Client wants patio/, `${path}: checklist item in Blender context`);
+    // 2. Verify context.md
+    assert.match(imported.context, /### (?:Groundwork|Blender) field visit instructions/, `${path}: field visit instructions section`);
+    assert.match(imported.context, /Client wants flagstone patio/, `${path}: note in context`);
+    assert.match(imported.context, /Client wants patio/, `${path}: checklist item in context`);
     assert.match(imported.context, /tape 98\.5 ft/, `${path}: tape ft in context`);
     assert.match(imported.context, /tape 610(?:\.0)? sq ft/, `${path}: tape sq ft in context`);
     assert.match(imported.context, /photos\/[a-f0-9-]+\.jpg/, `${path}: photo link in context`);
@@ -60,7 +60,7 @@ try {
     assert.ok(project.terrain.gis && project.terrain.gis.nx === 41, `${path}: 3D GIS terrain grid populated`);
     assert.equal(project.cameras.filter((c) => c.id.startsWith('field-')).length, 1, `${path}: 3D saved camera from tagged field photo`);
     assert.equal(project.crm?.fieldChecklist?.length, 1, `${path}: proposal checklist populated`);
-    assert.match(project.info.notes, /### Blender field visit instructions/, `${path}: notes include Blender instructions`);
+    assert.match(project.info.notes, /### (?:Groundwork|Blender) field visit instructions/, `${path}: notes include field visit instructions`);
 
     // 4. Verify idempotent mergeVisit into existing georeferenced project
     const merged1 = mergeVisit(project, imported);

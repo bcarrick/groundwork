@@ -27,19 +27,23 @@ enum FieldExport {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Where the package's local east/north meters are measured from: the house's center, or the visit's
+    /// target when no house outline is known. The 3D views use the same origin for their camera positions.
+    static func exportOrigin(visit: Visit, pack: JobPack?) -> Position {
+        if let pts = FieldGeo.buildingsOnSite(visit, pack).first?.points, !pts.isEmpty {
+            let sx = pts.reduce(0.0) { $0 + $1[0] }
+            let sy = pts.reduce(0.0) { $0 + $1[1] }
+            return [sx / Double(pts.count), sy / Double(pts.count)]
+        }
+        return visit.target
+    }
+
     static func exportVisitZip(visit: Visit, pack: JobPack?, mediaURL: (String) throws -> URL, outURL: URL) throws -> URL {
         let folder = "\(captureFolderName(visit.title)).groundwork/"
         let designName = designFileName(visit.title)
         let buildings = FieldGeo.buildingsOnSite(visit, pack)
         let main = buildings.first
-        let origin: Position = {
-            if let pts = main?.points, !pts.isEmpty {
-                let sx = pts.reduce(0.0) { $0 + $1[0] }
-                let sy = pts.reduce(0.0) { $0 + $1[1] }
-                return [sx / Double(pts.count), sy / Double(pts.count)]
-            }
-            return visit.target
-        }()
+        let origin = exportOrigin(visit: visit, pack: pack)
         let ground = pack?.terrain.flatMap { FieldGeo.terrainAt($0, origin) }
         func local(_ p: Position) -> [Double] {
             let xy = FieldGeo.projectPoint(origin: origin, point: p)
@@ -76,6 +80,21 @@ enum FieldExport {
             reportImages.append(img)
         }
 
+        // 3D views, after the photos (readers match images to photos by position), landscape first.
+        let sets3D = visit.views3d ?? []
+        let views3D = sets3D.flatMap { set in set.views.map { (set.source, $0) } }
+            .sorted { (Field3D.ringOrder.firstIndex(of: $0.1.ring) ?? 9, $0.0) < (Field3D.ringOrder.firstIndex(of: $1.1.ring) ?? 9, $1.0) }
+        for (source, v) in views3D {
+            var img: [String: Any] = [
+                "file": v.file, "source": source, "kind": "orbit", "description": v.description,
+                "headingDeg": v.headingDeg, "lookDownDeg": v.lookDownDeg, "distanceM": v.distanceM, "key": v.key
+            ]
+            if v.camera.count == 3 { img["camera"] = v.camera }
+            if let f = v.fovDeg { img["fovDeg"] = f }
+            if let a = v.attribution, !a.isEmpty { img["attribution"] = a }
+            reportImages.append(img)
+        }
+
         // Sources
         var sources: [String] = []
         func addSource(_ s: String?) {
@@ -85,6 +104,7 @@ enum FieldExport {
         if let p = pack, !p.tiles.isEmpty { addSource(p.imagery) }
         if pack?.terrain != nil { addSource("USGS 3DEP bare-earth DEM") }
         for b in buildings { addSource(b.record.source) }
+        for set in sets3D { set.sources.forEach(addSource) }
 
         var report: [String: Any] = [
             "address": visit.title,
@@ -109,7 +129,7 @@ enum FieldExport {
             },
             "features": [Any](),
             "images": reportImages,
-            "notes": visit.notes.filter { !$0.text.isEmpty }.map { $0.text },
+            "notes": visit.notes.filter { !$0.text.isEmpty }.map { $0.text } + sets3D.flatMap(\.notes),
             "sources": sources,
             "designFile": designName
         ]
@@ -141,6 +161,7 @@ enum FieldExport {
         if let parcel = visit.parcel { fieldVisit["parcel"] = try jsonObject(parcel) }
         if let pid = visit.projectId { fieldVisit["projectId"] = pid }
         if let pname = visit.projectName { fieldVisit["projectName"] = pname }
+        if !sets3D.isEmpty { fieldVisit["views3d"] = try sets3D.map { try jsonObject($0) } }
 
         var metadata = report
         metadata["fieldVisit"] = fieldVisit
@@ -199,6 +220,12 @@ enum FieldExport {
             let fileURL = try mediaURL(photo.file)
             if FileManager.default.fileExists(atPath: fileURL.path) {
                 entries.append((folder + photo.file, try Data(contentsOf: fileURL)))
+            }
+        }
+        for (_, v) in views3D {
+            let fileURL = try mediaURL(v.file)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                entries.append((folder + v.file, try Data(contentsOf: fileURL)))
             }
         }
         for note in visit.notes {
@@ -265,9 +292,21 @@ enum FieldExport {
             let tilt = photo.lookDown.map { String(format: "%.1f° look-down", $0) } ?? "tilt unavailable"
             lines.append("- [\(desc)](\(file)) · \(geo) · \(heading) · \(tilt)")
         }
+        let sets3D = visit.views3d ?? []
+        if !sets3D.isEmpty {
+            lines.append(contentsOf: ["", "### 3D views (landscape, yard, then house)", ""])
+            for set in sets3D { lines.append(contentsOf: set.notes.map { "- \(oneLine($0))" }) }
+            for ring in Field3D.ringOrder {
+                for set in sets3D {
+                    for v in set.views where v.ring == ring {
+                        lines.append("- [\(oneLine(v.description))](\(v.file)) · \(set.source) · camera \(v.camera.map { String(format: "%.1f", $0) }.joined(separator: ", ")) m")
+                    }
+                }
+            }
+        }
         lines.append(contentsOf: [
-            "", "### Blender field visit instructions", "",
-            "> Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.", ""
+            "", "### Groundwork field visit instructions", "",
+            "> Build the property in Groundwork through its MCP tools, landscape first, then the yard, then the house. Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.", ""
         ])
         return lines.joined(separator: "\n")
     }

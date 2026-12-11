@@ -14,6 +14,8 @@ export const MAX_EXPANDED_BYTES = 2 * MAX_PACKAGE_BYTES;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PHOTO = /^photos\/([0-9a-f-]{36})\.(jpg|png|webp)$/;
 const MEMO = /^memos\/([0-9a-f-]{36})\.(m4a|webm)$/;
+/** Google (orbit_*) and Apple (flyover_*) 3D views of the property, listed in fieldVisit.views3d. */
+const VIEW3D = /^3d-orbit\/(?:orbit|flyover)_[a-z0-9_-]+\.jpg$/;
 const ROOT_FILES = ['metadata.json', 'zones.geojson', 'context.md', 'elevation.json'];
 
 type Json = Record<string, any>;
@@ -49,7 +51,7 @@ export function checkVisitPackage(zip: Uint8Array): string[] {
   const files = new Map(names.map((n) => [n.slice(root.length + 1), entries[n]]));
   const designs = [...files.keys()].filter((f) => !f.includes('/') && f.endsWith('.gwnative'));
   for (const f of files.keys()) {
-    if (!ROOT_FILES.includes(f) && !designs.includes(f) && !PHOTO.test(f) && !MEMO.test(f)) problem(`Unexpected file "${f}".`);
+    if (!ROOT_FILES.includes(f) && !designs.includes(f) && !PHOTO.test(f) && !MEMO.test(f) && !VIEW3D.test(f)) problem(`Unexpected file "${f}".`);
   }
   for (const f of ['metadata.json', 'zones.geojson', 'context.md']) if (!files.has(f)) problem(`Missing ${f}.`);
   if (designs.length !== 1) problem(`Expected one .gwnative design; found ${designs.length}.`);
@@ -85,7 +87,7 @@ export function checkVisitPackage(zip: Uint8Array): string[] {
       checkVisit(meta.fieldVisit, zoneIds, files, referenced, problem);
     }
   }
-  for (const f of files.keys()) if ((PHOTO.test(f) || MEMO.test(f)) && !referenced.has(f)) problem(`${f} isn't referenced by any photo or note.`);
+  for (const f of files.keys()) if ((PHOTO.test(f) || MEMO.test(f) || VIEW3D.test(f)) && !referenced.has(f)) problem(`${f} isn't referenced by any photo, note or 3D view.`);
 
   const elevation = json('elevation.json');
   if (elevation !== undefined) {
@@ -167,6 +169,23 @@ function checkVisit(v: unknown, zoneIds: Set<string>, files: Map<string, Uint8Ar
     if (n.file !== undefined && n.file !== null) media(n.file, MEMO, n.id, at);
     if (!zoneRef(n.zoneId)) problem(`${at}.zoneId must be the id of a zone in zones.geojson.`);
     if (!optional(n.transcription, (x) => x === 'recorded' || x === 'transcribed')) problem(`${at}.transcription must be "recorded" or "transcribed".`);
+  });
+
+  if (!optional(v.views3d, Array.isArray)) problem('fieldVisit.views3d must be a list.');
+  else (v.views3d ?? []).forEach((set: Json, i: number) => {
+    const at = `fieldVisit.views3d[${i}]`;
+    if (!isObj(set) || typeof set.source !== 'string' || !Array.isArray(set.views)) return problem(`${at} needs source and views.`);
+    for (const k of ['sources', 'notes']) if (!optional(set[k], (x) => Array.isArray(x) && x.every((s) => typeof s === 'string'))) problem(`${at}.${k} must be a list of strings.`);
+    set.views.forEach((view: Json, k: number) => {
+      const vat = `${at}.views[${k}]`;
+      if (!isObj(view)) return problem(`${vat} must be an object.`);
+      if (typeof view.file !== 'string' || !VIEW3D.test(view.file)) return problem(`${vat}.file must be 3d-orbit/orbit_….jpg or 3d-orbit/flyover_….jpg.`);
+      if (!files.has(view.file)) problem(`${vat} file ${view.file} is missing from the package.`);
+      referenced.add(view.file);
+      if (!['landscape', 'yard', 'yard-low', 'house'].includes(view.ring)) problem(`${vat}.ring must be landscape, yard, yard-low or house.`);
+      for (const n of ['headingDeg', 'lookDownDeg', 'distanceM']) if (!isNum(view[n])) problem(`${vat}.${n} must be a number.`);
+      if (!Array.isArray(view.camera) || view.camera.length !== 3 || !view.camera.every(isNum)) problem(`${vat}.camera must be [x, y, z] meters.`);
+    });
   });
 
   if (!Array.isArray(v.tasks)) problem('fieldVisit.tasks must be a list.');

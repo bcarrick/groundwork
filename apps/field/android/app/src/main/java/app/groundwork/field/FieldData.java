@@ -25,6 +25,8 @@ final class FieldData {
     String appearance = "system";
     String serverUrl = "";
     String teamKey = "";
+    /** Google Maps key for the Google 3D views (Map Tiles API). Stays on this phone. */
+    String googleKey = "";
 
     FieldData(Context context) throws IOException, JSONException {
         this(new File(context.getFilesDir(), "native-field"));
@@ -46,6 +48,7 @@ final class FieldData {
         if (!Arrays.asList("system", "light", "dark").contains(appearance)) appearance = "system";
         serverUrl = document.optString("serverUrl", "");
         teamKey = document.optString("teamKey", "");
+        googleKey = document.optString("googleKey", "");
     }
 
     JSONObject current() {
@@ -60,6 +63,7 @@ final class FieldData {
                     "appearance", appearance,
                     "serverUrl", serverUrl,
                     "teamKey", teamKey,
+                    "googleKey", googleKey,
                     "visits", visits
             );
             output.write(doc.toString().getBytes(StandardCharsets.UTF_8));
@@ -116,7 +120,7 @@ final class FieldData {
 
     File media(String visit, String relative) throws IOException {
         if (visit == null || !visit.matches("[a-f0-9-]{36}") || relative == null
-                || !relative.matches("(photos|memos|maps)/[a-zA-Z0-9_.-]+$") || relative.contains("..")) {
+                || !relative.matches("(photos|memos|maps|3d-orbit)/[a-zA-Z0-9_.-]+$") || relative.contains("..")) {
             throw new IOException("Invalid visit file.");
         }
         File file = new File(new File(root, visit), relative);

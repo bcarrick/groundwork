@@ -147,7 +147,7 @@ async function run(name, engine) {
     assert.equal(trace.properties.method, 'gps');
     assert(trace.properties.mapFeet > 20);
     assert(file('.gwnative') && file('/elevation.json'));
-    assert.match(strFromU8(contents[file('/context.md')]), /Blender field visit instructions/);
+    assert.match(strFromU8(contents[file('/context.md')]), /Groundwork field visit instructions/);
     assert(Object.keys(contents).some((f) => f.endsWith('.jpg')));
     if (name === 'Chromium') { assert.equal(report.fieldVisit.photos[0].heading, 0); assert.equal(report.fieldVisit.photos[0].fix.accuracy, 2); }
 

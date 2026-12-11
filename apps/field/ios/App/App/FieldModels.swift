@@ -192,6 +192,8 @@ struct Visit: Codable, Identifiable, Equatable {
     var practice: Bool?
     var projectId: String?
     var projectName: String?
+    /// Google and Apple 3D views of the property (Field3DViews.swift), one set per source.
+    var views3d: [Views3DSet]? = nil
 }
 
 struct PerimeterStop: Identifiable, Equatable {

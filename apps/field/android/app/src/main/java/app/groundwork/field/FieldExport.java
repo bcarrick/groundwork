@@ -36,6 +36,20 @@ final class FieldExport {
         return fmt.format(new Date(epochMs));
     }
 
+    /** Where the package's local meters are measured from: the house's center, or the visit's target.
+     *  The 3D views use the same origin for their camera positions. */
+    static JSONArray exportOrigin(JSONObject visit, JSONObject pack) {
+        List<JSONObject> buildings = buildingsOnSite(visit, pack);
+        JSONArray pts = buildings.isEmpty() ? null : buildings.get(0).optJSONArray("points");
+        if (pts == null || pts.length() == 0) return items(visit, "target");
+        double sx = 0, sy = 0;
+        for (int i = 0; i < pts.length(); i++) {
+            sx += lon(pts.optJSONArray(i));
+            sy += lat(pts.optJSONArray(i));
+        }
+        return point(sx / pts.length(), sy / pts.length());
+    }
+
     static File exportVisitZip(FieldData data, JSONObject visit, JSONObject pack, File outZip) throws IOException, JSONException {
         String visitId = visit.optString("id");
         String title = visit.optString("title", "Field visit");
@@ -45,15 +59,7 @@ final class FieldExport {
         List<JSONObject> buildings = buildingsOnSite(visit, pack);
         JSONObject main = buildings.isEmpty() ? null : buildings.get(0);
         JSONArray mainPoints = main == null ? null : main.optJSONArray("points");
-        JSONArray origin = items(visit, "target");
-        if (mainPoints != null && mainPoints.length() > 0) {
-            double sx = 0, sy = 0;
-            for (int i = 0; i < mainPoints.length(); i++) {
-                sx += lon(mainPoints.optJSONArray(i));
-                sy += lat(mainPoints.optJSONArray(i));
-            }
-            origin = point(sx / mainPoints.length(), sy / mainPoints.length());
-        }
+        JSONArray origin = exportOrigin(visit, pack);
 
         JSONObject terrain = pack == null ? null : pack.optJSONObject("terrain");
         Double ground = terrain != null ? terrainAt(terrain, origin) : null;
@@ -98,6 +104,27 @@ final class FieldExport {
             JSONObject mp = new JSONObject(ph.toString());
             set(mp, "file", file);
             metaPhotos.put(mp);
+        }
+
+        // 3D views, after the photos (readers match images to photos by position), landscape first.
+        JSONArray sets3D = items(visit, "views3d");
+        List<JSONObject> views3D = Field3DViews.orderedViews(sets3D);
+        for (JSONObject v : views3D) {
+            JSONObject img = obj(
+                    "file", v.optString("file"),
+                    "source", v.optString("source"),
+                    "kind", "orbit",
+                    "description", v.optString("description"),
+                    "headingDeg", v.optDouble("headingDeg", 0),
+                    "lookDownDeg", v.optDouble("lookDownDeg", 0),
+                    "distanceM", v.optDouble("distanceM", 0),
+                    "key", v.optBoolean("key")
+            );
+            JSONArray cam = v.optJSONArray("camera");
+            if (cam != null && cam.length() == 3) set(img, "camera", cam);
+            if (!v.isNull("fovDeg")) set(img, "fovDeg", v.optDouble("fovDeg"));
+            if (!v.optString("attribution", "").isEmpty()) set(img, "attribution", v.optString("attribution"));
+            reportImages.put(img);
         }
 
         // Metadata notes
@@ -166,6 +193,13 @@ final class FieldExport {
             String src = b.optJSONObject("record").optString("source", "");
             if (!src.isEmpty()) sources.add(src);
         }
+        for (int i = 0; i < sets3D.length(); i++) {
+            JSONObject set = sets3D.optJSONObject(i);
+            JSONArray list = items(set, "sources");
+            for (int k = 0; k < list.length(); k++) sources.add(list.optString(k));
+            JSONArray more = items(set, "notes");
+            for (int k = 0; k < more.length(); k++) reportNotes.put(more.optString(k));
+        }
         JSONArray sourcesArr = arr();
         for (String s : sources) sourcesArr.put(s);
 
@@ -210,6 +244,7 @@ final class FieldExport {
         if (parcel != null) set(fieldVisit, "parcel", parcel);
         if (!visit.isNull("projectId")) set(fieldVisit, "projectId", visit.optString("projectId"));
         if (!visit.isNull("projectName")) set(fieldVisit, "projectName", visit.optString("projectName"));
+        if (sets3D.length() > 0) set(fieldVisit, "views3d", sets3D);
 
         JSONObject metadata = new JSONObject(report.toString());
         set(metadata, "fieldVisit", fieldVisit);
@@ -274,6 +309,10 @@ final class FieldExport {
                     File f = data.media(visitId, rel);
                     if (f.isFile()) writeZipFileStored(zos, folder + rel, f);
                 }
+            }
+            for (JSONObject v : views3D) {
+                File f = data.media(visitId, v.optString("file"));
+                if (f.isFile()) writeZipFileStored(zos, folder + v.optString("file"), f);
             }
             for (int i = 0; i < metaNotes.length(); i++) {
                 String rel = metaNotes.optJSONObject(i).optString("file", "");
@@ -362,8 +401,24 @@ final class FieldExport {
                     .append(") · ").append(geo).append(" · ").append(heading).append(" · ").append(tilt).append("\n");
         }
 
-        sb.append("\n### Blender field visit instructions\n\n");
-        sb.append("> Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.\n");
+        JSONArray sets3D = items(visit, "views3d");
+        if (sets3D.length() > 0) {
+            sb.append("\n### 3D views (landscape, yard, then house)\n\n");
+            for (int i = 0; i < sets3D.length(); i++) {
+                JSONArray more = items(sets3D.optJSONObject(i), "notes");
+                for (int k = 0; k < more.length(); k++) sb.append("- ").append(contextLine(more.optString(k))).append("\n");
+            }
+            for (JSONObject v : Field3DViews.orderedViews(sets3D)) {
+                JSONArray cam = items(v, "camera");
+                StringBuilder c = new StringBuilder();
+                for (int k = 0; k < cam.length(); k++) c.append(k == 0 ? "" : ", ").append(String.format(Locale.US, "%.1f", cam.optDouble(k)));
+                sb.append("- [").append(contextLine(v.optString("description"))).append("](").append(v.optString("file"))
+                        .append(") · ").append(v.optString("source")).append(" · camera ").append(c).append(" m\n");
+            }
+        }
+
+        sb.append("\n### Groundwork field visit instructions\n\n");
+        sb.append("> Build the property in Groundwork through its MCP tools, landscape first, then the yard, then the house. Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.\n");
         return sb.toString();
     }
 

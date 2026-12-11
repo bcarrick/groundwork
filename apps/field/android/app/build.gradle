@@ -57,6 +57,10 @@ tasks.register('prepareFieldAssets', Sync) {
     from('../../public/field/speech') {
         include 'en-us.model', 'LICENSE.txt', 'English-model-README.txt'
     }
+    // The Google 3D views page (npm run build:native or build:google3d); without it the app says so.
+    from('../../dist-native') {
+        include 'google3d.html'
+    }
     into fieldAssets
     doFirst {
         if (!file('../../public/field/speech/en-us.model').isFile()) {
