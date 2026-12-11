@@ -81,6 +81,7 @@ public final class PropertyCaptureEngine {
         if o.flyover { n += PropertyCapture.orbitPlan(o.coverage).count }
         if o.lookAround { n += PropertyCapture.ringPoints(o.coverage).count }
         if o.streetView { n += streetViewPanoLimit(o.coverage) * (o.closeups ? 1 : 4) + (o.closeups ? 15 : 0) }
+        if o.streetView && o.treePhotos && o.lidar { n += treePhotoLimit(o.coverage) * 2 }
         return n
     }
 
@@ -105,6 +106,8 @@ public final class PropertyCaptureEngine {
     var skippedViews = 0
     /// Billable Street View images downloaded in this capture.
     var streetViewImages = 0
+    /// The sharpest north-up aerial and its meters per pixel, for the numbered plant aerial.
+    var plantBase: (file: String, mpp: Double)?
 
     init(match: AddressMatch, address: String, options: CaptureOptions, googleKey: String?, folder: URL, onEvent: @escaping (CaptureEvent) -> Void) {
         self.match = match
@@ -130,6 +133,7 @@ public final class PropertyCaptureEngine {
         total = (o.siteInfo ? 2 : 0) + (o.lidar ? 1 : 0) + (o.aerial ? 4 : 0) + (o.flyover ? PropertyCapture.orbitPlan(o.coverage).count : 0)
             + (o.lookAround ? PropertyCapture.ringPoints(o.coverage).count : 0)
             + (o.streetView ? PropertyCapture.ringPoints(o.coverage).count + Self.streetViewPanoLimit(o.coverage) * 4 : 0) + 2
+            + (o.streetView && o.treePhotos && o.lidar ? Self.treePhotoLimit(o.coverage) * 2 : 0)
         emit("Starting capture of \(report.address)…")
         report.sources.append("Address match: \(match.source)")
         // Partial results are still worth keeping, so write what was collected even after a cancel,
@@ -162,6 +166,14 @@ public final class PropertyCaptureEngine {
         await lidarRun
         await terrainTask?.value
         try? writeReport()
+        try Task.checkCancellation()
+        // Landscape first: with the trees known, number them on the aerial, photograph the ones the
+        // street can see, and rule the walls on the front close-ups (eave height comes from lidar).
+        if o.aerial { emit("Numbering the trees and shrubs on the aerial…"); plantAerial() }
+        if o.streetView, let key = googleKey {
+            if o.treePhotos, o.lidar { try await treeShots(key: key); try? writeReport() }
+            if o.closeups { emit("Drawing wall rulers on the close-ups…"); rulerPhotos(); try? writeReport() }
+        }
         try Task.checkCancellation()
         emit("Reading house numbers in the street photos…")
         readNumbersInStreetPhotos()
@@ -428,7 +440,9 @@ public final class PropertyCaptureEngine {
                     self.emit("")
                 }
             }
-            report.lidar = summary
+            var labeled = summary
+            labeled.assignPlantIDs()
+            report.lidar = labeled
             report.sources.append("Lidar: USGS 3DEP \(summary.survey) (public domain), read with laspy")
             finish("Done: " + (summary.building.map { String(format: "roof ridge %.1f m, ", $0.ridgeM) } ?? "") + "\(summary.trees.count) trees, survey \(summary.survey)")
         } catch is CancellationError {
@@ -447,6 +461,7 @@ public final class PropertyCaptureEngine {
         emit("Downloading Esri aerial imagery…")
         if let a = await GIS.fetchAerial(lat: report.lat, lon: report.lon, sizeM: span, source: "esri"), let img = GIS.image(a.jpeg) {
             let plain = try save(img, "aerial/esri_top_down.jpg")
+            plantBase = (plain, a.mpp)
             add(CapturedImage(file: plain, source: "Esri World Imagery", kind: "aerial",
                               description: String(format: "Top-down aerial photo, north up, %.0f m square, %.2f m per pixel", Double(a.px) * a.mpp, a.mpp),
                               headingDeg: nil, lookDownDeg: 90))
@@ -487,6 +502,8 @@ public final class PropertyCaptureEngine {
                 let rect = CGRect(x: max(0, cx - side / 2), y: max(0, cy - side / 2), width: side, height: side).integral
                 if side < Double(img.width) * 0.95, let crop = img.cropping(to: rect) {
                     try save(crop, f)
+                    // Apple's satellite is usually sharper than Esri's: number the plants on it.
+                    plantBase = (f, mpp)
                     desc = String(format: "Apple satellite view, north up, %.0f m square, %.3f m per pixel (cropped from a %.0f m view MapKit returned)",
                                   Double(crop.width) * mpp, mpp, Double(img.width) * mpp)
                     if let annotated = annotate(crop, mpp: mpp) {

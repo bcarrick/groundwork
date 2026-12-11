@@ -4,7 +4,7 @@
 // - 1 m bare-earth terrain from the USGS 3DEP elevation service, read here (US only).
 // - The lidar point cloud, through lidar_analyze.py in a Python environment the app sets up on first
 //   use (laspy, numpy, pyproj): building heights and roof planes, trees with heights and crowns,
-//   and a point cloud and terrain mesh for Blender. The point data is public domain (USGS).
+//   and a point cloud and terrain mesh. The point data is public domain (USGS).
 
 import Foundation
 
@@ -34,6 +34,8 @@ public struct LidarTree: Codable, Sendable, Equatable {
     public var crownRadiusM: Double
     /// Inside the tax parcel's lot lines, when the lot is known.
     public var onLot: Bool?
+    /// T1, T2…: the label in context.md, on the numbered aerial and on the tree's photos.
+    public var id: String?
 }
 
 /// A patch of low vegetation (0.5–3 m): a shrub, a hedge or a group of them.
@@ -43,6 +45,8 @@ public struct LidarShrub: Codable, Sendable, Equatable {
     public var areaM2: Double
     public var heightM: Double
     public var lengthM: Double
+    /// S1, S2…: the label in context.md and on the numbered aerial.
+    public var id: String?
 }
 
 public struct LidarSummary: Codable, Sendable, Equatable {
@@ -61,6 +65,23 @@ public struct LidarSummary: Codable, Sendable, Equatable {
     public var files: [String]
     /// Which survey was used and why, when a newer one was passed over.
     public var notes: [String]?
+
+    /// Labels every tree T1, T2… (on the lot first, then nearest the house) and every shrub patch
+    /// S1, S2… (nearest first), and keeps both lists in that order, so the plant table, the numbered
+    /// aerial, the tree photos and a returned survey all name the same plant the same way.
+    public mutating func assignPlantIDs() {
+        func onLot(_ t: LidarTree) -> Bool { t.onLot ?? (hypot(t.x, t.y) < 30) }
+        trees.sort { a, b in
+            if onLot(a) != onLot(b) { return onLot(a) }
+            return hypot(a.x, a.y) < hypot(b.x, b.y)
+        }
+        for i in trees.indices { trees[i].id = "T\(i + 1)" }
+        if var s = shrubs {
+            s.sort { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
+            for i in s.indices { s[i].id = "S\(i + 1)" }
+            shrubs = s
+        }
+    }
 }
 
 public enum LidarHelper {

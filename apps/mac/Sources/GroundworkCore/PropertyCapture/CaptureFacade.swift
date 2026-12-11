@@ -47,7 +47,10 @@ extension CaptureImport {
             entrance = nil
         }
 
-        for edge in ring.indices {
+        // Walls the capture photographed with a measuring overlay are left bare: the assistant adds
+        // their real windows and doors from those photos, so estimates there would only be in the way.
+        let surveyed = Set(report.images.flatMap { $0.walls ?? [] })
+        for edge in ring.indices where !surveyed.contains(edge) {
             let a = ring[edge], b = ring[(edge + 1) % ring.count]
             let length = hypot(b.x - a.x, b.y - a.y)
             guard length >= 2.2 else { continue }

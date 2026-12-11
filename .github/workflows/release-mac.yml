@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+      # Claude's working branches publish a test build as a prerelease, so a pull request can be tried
+      # on a Mac before it merges.
+      - "claude/**"
     paths:
       - "apps/mac/**"
       - ".github/workflows/release-mac.yml"
@@ -50,12 +53,19 @@ jobs:
             RELEASE_TITLE="Groundwork Native $APP_VERSION (build $GITHUB_RUN_NUMBER)"
             VERIFY_TAG="0"
           fi
+          PRERELEASE="0"
+          if [[ "$GITHUB_REF_TYPE" = "branch" && "$GITHUB_REF_NAME" != "main" ]]; then
+            RELEASE_TAG="mac-test-$GITHUB_RUN_NUMBER-$(git rev-parse --short=12 "$GITHUB_SHA")"
+            RELEASE_TITLE="Groundwork Native $APP_VERSION test build $GITHUB_RUN_NUMBER ($GITHUB_REF_NAME)"
+            PRERELEASE="1"
+          fi
 
           {
             echo "version=$APP_VERSION"
             echo "tag=$RELEASE_TAG"
             echo "title=$RELEASE_TITLE"
             echo "verify_tag=$VERIFY_TAG"
+            echo "prerelease=$PRERELEASE"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run tests
@@ -141,6 +151,7 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_TITLE: ${{ steps.release.outputs.title }}
           VERIFY_TAG: ${{ steps.release.outputs.verify_tag }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
@@ -154,6 +165,12 @@ jobs:
               --verify-tag \
               --title "$RELEASE_TITLE" \
               --generate-notes
+          elif [[ "$PRERELEASE" = "1" ]]; then
+            gh release create "$RELEASE_TAG" "$DMG" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes "Test build of branch $GITHUB_REF_NAME, before it merges. Unsigned: right-click the app and choose Open the first time." \
+              --prerelease
           else
             gh release create "$RELEASE_TAG" "$DMG" \
               --target "$GITHUB_SHA" \

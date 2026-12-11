@@ -1,5 +1,5 @@
 // Property Capture window: enter an address, collect imagery and facts about the property from public
-// sources into a folder named after it, with a context.md for modeling it in Blender or another 3D app.
+// sources into a folder named after it, with a context.md for building it in Groundwork through Claude or ChatGPT (MCP).
 
 import AppKit
 import GroundworkCore
@@ -255,11 +255,14 @@ struct PropertyCaptureView: View {
                 toggle("Street level (Apple Look Around)", "Photos from the street toward the house", $model.options.lookAround)
                 toggle("Top-down imagery", "Esri aerial photo to scale with the outline marked, plus Apple satellite and street map", $model.options.aerial)
                 toggle("Site facts and address check", "Building outline and address (USA Structures, OpenStreetMap), lot lines and assessor record, nearby street and features, slope", $model.options.siteInfo)
-                toggle("USGS lidar (US)", "Measured roof heights and pitch, trees with heights and crowns, a point cloud and 1 m terrain for Blender. The first time, sets up a small Python environment (about a minute)", $model.options.lidar)
+                toggle("USGS lidar (US)", "Measured roof heights and pitch, trees with heights and crowns, a point cloud and 1 m terrain. The first time, sets up a small Python environment (about a minute)", $model.options.lidar)
                 toggle("Google Street View", "Needs your own Google Maps Platform API key with the Street View Static API enabled", $model.options.streetView)
                 if model.options.streetView {
                     Toggle("Close-ups of the front, entry, beds and side yards (about 15 more images)", isOn: $model.options.closeups)
                         .font(.callout)
+                    Toggle("Photos of each tree the street can see, for naming species (needs lidar; up to \(PropertyCaptureEngine.treePhotoLimit(model.options.coverage) * 2) more images)", isOn: $model.options.treePhotos)
+                        .font(.callout)
+                        .disabled(!model.options.lidar)
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
                     HStack {
                         Text("Saved in your keychain and sent only to Google.").font(.caption).foregroundStyle(.secondary)

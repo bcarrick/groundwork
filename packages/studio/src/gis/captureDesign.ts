@@ -272,6 +272,8 @@ export function projectFromReport(r: PropertyReport): Project {
       plant.scale = Math.max(0.12, Math.min(3, tree.heightM / def.height));
       plant.crownScale = Math.max(0.3, Math.min(3, (tree.crownRadiusM * 2) / (def.spread * plant.scale)));
       plant.estimatedExisting = true;
+      // The capture's label (T1…), so a species named for that tree is easy to match up.
+      if (tree.id) plant.name = `${tree.id} (species to confirm)`;
       p.objects.push(plant);
     }
     for (const shrub of r.lidar.shrubs ?? []) {
@@ -286,6 +288,7 @@ export function projectFromReport(r: PropertyReport): Project {
         Math.min(3, Math.sqrt((shrub.areaM2 * 4) / Math.PI) / (def.spread * plant.scale)),
       );
       plant.estimatedExisting = true;
+      if (shrub.id) plant.name = `${shrub.id} (species to confirm)`;
       p.objects.push(plant);
     }
   }
