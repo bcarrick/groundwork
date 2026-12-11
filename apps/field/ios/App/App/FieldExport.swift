@@ -306,7 +306,9 @@ enum FieldExport {
         }
         lines.append(contentsOf: [
             "", "### Groundwork field visit instructions", "",
-            "> Build the property in Groundwork through its MCP tools, landscape first, then the yard, then the house. Integrate the field visit with the property model. Use the recorded zone geometry and manual tape dimensions as field references. Place observed trees and utilities at their recorded points. Use the notes, proposal checklist, audio transcripts, and field photos to document existing conditions and distinguish them from proposed work.", ""
+            "Paste these into Claude as two messages, with this file and the photos attached:", "",
+            "> Message 1, survey: don't change the design yet. From the field photos, zones, tape measurements and notes, list each tree and shrub with its species and a confidence, each bed, lawn and hardscape area, and the house's windows, doors and materials. Field photos and tape measurements outrank every map source. Mark what is existing and what is proposed work.", "",
+            "> Message 2, build: after I check the survey, build it in the open Groundwork design with the Groundwork tools, landscape first, then the yard, then the house. The field zones and trees are already placed at their recorded points: keep them, correct their species and outlines, and save_project.", ""
         ])
         return lines.joined(separator: "\n")
     }

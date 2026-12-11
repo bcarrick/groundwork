@@ -343,306 +343,81 @@ extension PropertyReport {
 
     func f(_ v: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", v) }
 
-    /// The Markdown file a person hands to Claude or ChatGPT along with the images.
+    /// The Markdown file a person hands to Claude along with the images: only what helps build the
+    /// model, landscape first. Everything else the capture found stays in `metadata.json`.
     public func contextMarkdown() -> String {
         var md: [String] = []
         let date = ISO8601DateFormatter.string(from: createdAt, timeZone: .current, formatOptions: [.withFullDate])
         md.append("# Property context: \(address)")
         md.append("")
-        md.append("Collected by Groundwork on \(date) from public map sources, for building this property as it is today in Groundwork, through Groundwork's MCP tools (Assistants > Connect Claude). The images are in the folders next to this file; `metadata.json` holds the same information for scripts.")
+        if resolvedAddress != address { md.append("Matched as: \(resolvedAddress)."); md.append("") }
+        md.append("Captured by Groundwork on \(date), for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an `m` unit, like \"4.2m\", since the design may be in feet). Everything else the capture found, including each photo's camera, is in `metadata.json`.")
         md.append("")
 
-        md.append("## Location")
-        md.append("")
-        md.append("- Address: \(address)")
-        if resolvedAddress != address { md.append("- Matched as: \(resolvedAddress)") }
-        md.append("- Coordinates: \(f(lat, 6)), \(f(lon, 6))" + (footprint != nil ? " (center of the main building)" : " (geocoded point; no building outline was found)"))
-        md.append("- 3D views to look around in (online; Google's terms don't allow exporting its 3D models, so use the lidar files for measurements): [Google Earth](https://earth.google.com/web/@\(f(lat, 6)),\(f(lon, 6)),\(f((lidar?.groundZ ?? 100) + 10, 0))a,150d,35y,0h,60t,0r) · [Google Maps 3D](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),120a,35y,0h,60t/data=!3m1!1e3) · [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19)")
-        md.append("- Maps: [Apple Maps](https://maps.apple.com/?ll=\(f(lat, 6)),\(f(lon, 6))&t=k&z=19) · [Google Maps](https://www.google.com/maps/@\(f(lat, 6)),\(f(lon, 6)),40m/data=!3m1!1e3) · [OpenStreetMap](https://www.openstreetmap.org/?mlat=\(f(lat, 6))&mlon=\(f(lon, 6))#map=19/\(f(lat, 6))/\(f(lon, 6)))")
-        md.append("")
-
-        if let c = addressCheck {
+        if let c = addressCheck, c.verdict != .confirmed {
             md.append("## Address check")
             md.append("")
-            switch c.verdict {
-            case .confirmed: md.append("**Confirmed:** this is \(address). \(c.summary)")
-            case .mismatch: md.append("**Warning: this may not be \(address).** \(c.summary) Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.")
-            case .unverified: md.append("**Not verified.** \(c.summary)")
-            }
-            if let m = targetMethod { md.append(""); md.append("Target building chosen by: \(m).") }
-            if !c.sightings.isEmpty {
-                md.append("")
-                md.append("House numbers read in photos:")
-                md.append("")
-                for s in c.sightings.prefix(20) {
-                    md.append("- `\(s.file)`: \(s.numbers.joined(separator: ", "))" + (s.building == "target" ? " (aimed at this building)" : s.building.map { " (aimed at \($0))" } ?? ""))
-                }
-            }
-            if !c.neighborAddresses.isEmpty {
-                md.append("")
-                md.append("Neighboring buildings by record: \(c.neighborAddresses.joined(separator: "; ")).")
-            }
-            md.append("")
-        }
-
-        md.append("## Coordinate system")
-        md.append("")
-        md.append("All positions are in meters from the center of the main building's footprint at ground level: **x = east, y = north, z = up**. These are the Groundwork design's own coordinates, so a position here goes straight into a Groundwork tool call (add an `m` unit, as in \"4.2m\", since the design may be in feet). Headings are compass bearings (0° north, 90° east) of the direction the camera looks. \"Look-down\" is how far below the horizon the camera points (0° level, 90° straight down).")
-        md.append("")
-
-        md.append("## Main building")
-        md.append("")
-        if let s = stats {
-            md.append(buildingRecord != nil && buildingTags.isEmpty ? "From the USA Structures outline (traced from recent aerial imagery; usually within about a meter, but check it against the images):" : "From the mapped outline (traced from aerial imagery; usually within about a meter, but check it against the images):")
-            md.append("")
-            md.append("- Footprint area: \(f(s.areaM2, 0)) m² (\(f(s.areaM2 * 10.7639, 0)) sq ft)")
-            md.append("- Overall size: \(f(s.lengthM)) m × \(f(s.widthM)) m (\(f(s.lengthM * 3.28084, 0)) ft × \(f(s.widthM * 3.28084, 0)) ft), smallest enclosing rectangle")
-            md.append("- Long side runs \(f(s.longAxisBearingDeg, 0))° / \(f(s.longAxisBearingDeg + 180, 0))° (\(PropertyCapture.compass(s.longAxisBearingDeg))–\(PropertyCapture.compass(s.longAxisBearingDeg + 180)))")
-            md.append("- Perimeter: \(f(s.perimeterM)) m, \(s.vertexCount) corners")
-        } else {
-            md.append("No building outline was found at this address. Estimate the size from `aerial/` (the Esri image has a scale bar) and the 3D views.")
-        }
-        let interesting = ["building", "building:levels", "roof:levels", "height", "roof:height", "roof:shape", "roof:orientation", "roof:material", "roof:colour",
-                           "building:material", "building:colour", "building:facade:material", "start_date", "building:architecture"]
-        let tagLines = interesting.compactMap { k in buildingTags[k].map { "- `\(k)`: \($0)" } }
-        if !tagLines.isEmpty {
-            md.append("")
-            md.append("OpenStreetMap tags on the building:")
-            md.append("")
-            md.append(contentsOf: tagLines)
-        }
-        if let b = lidar?.building {
-            md.append("")
-            md.append("Measured by USGS lidar (\(lidar!.survey)): roof ridge \(f(b.ridgeM)) m (\(f(b.ridgeM * 3.28084, 0)) ft) above the ground at the house" + (b.eaveM.map { ", eaves about \(f($0)) m (\(f($0 * 3.28084, 0)) ft)" } ?? "") + ". See \"Lidar measurements\" below for the roof planes.")
-        } else if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
-            md.append("")
-            md.append("Mapped height: \(f(h)) m to the top of the roof.")
-        } else if let lv = buildingTags["building:levels"].flatMap(Double.init) ?? parcel?.stories {
-            md.append("")
-            md.append("No height is mapped. With \(f(lv, 0)) level\(lv == 1 ? "" : "s"), expect about \(f(lv * 3)) m to the eaves plus the roof (≈2.7–3 m per floor for houses); confirm in the street and 3D views.")
-        } else {
-            md.append("")
-            md.append("No height or floor count is mapped: count floors in the street-level and 3D views and allow about 2.7–3 m per floor.")
-        }
-        if let fp = footprint, !fp.isEmpty {
-            md.append("")
-            md.append("Footprint outline (x, y in meters, counter-clockwise):")
-            md.append("")
-            md.append("```")
-            md.append(fp.map { "(\(f($0[0], 2)), \(f($0[1], 2)))" }.joined(separator: ", "))
-            md.append("```")
-        }
-        md.append("")
-
-        let wallList = walls()
-        if !wallList.isEmpty {
-            md.append("## Walls")
-            md.append("")
-            md.append("Each wall is one edge of the footprint, numbered E0, E1… in the same order Groundwork numbers a house's walls. A window or door sits on a wall at an **offset**: the distance in meters from the wall's start corner to the opening's center. The `_ruler` close-ups draw each visible wall's ground line, eave line and a tick every meter from its start corner, so an offset can be read straight off the photo.")
-            md.append("")
-            md.append("| Wall | Start corner (x, y) | End corner (x, y) | Length | Outside faces | Seen from the street as | Ruler photos |")
-            md.append("|---|---|---|---|---|---|---|")
-            for w in wallList {
-                let photos = images.filter { $0.walls?.contains(w.index) == true }.map { "`\($0.file)`" }
-                md.append("| \(w.name) | (\(f(w.start.x)), \(f(w.start.y))) | (\(f(w.end.x)), \(f(w.end.y))) | \(f(w.length)) m (\(f(w.length * 3.28084, 0)) ft) | \(f(w.facesDeg, 0))° \(PropertyCapture.compass(w.facesDeg)) | \(w.side ?? "") | \(photos.isEmpty ? "none" : photos.joined(separator: ", ")) |")
-            }
-            md.append("")
-            md.append("Groundwork's model puts the floor about 0.3 m above the ground; an opening's sill is measured from the floor.")
-            md.append("")
-        }
-
-        if let p = parcel {
-            md.append("## Lot and assessor record")
-            md.append("")
-            md.append("From \(p.source)\(p.parcelID.map { ", parcel \($0)" } ?? ""). Assessor data can lag behind renovations; trust the photos for what you see.")
-            md.append("")
-            var facts: [String] = []
-            if let a = p.address { facts.append("Parcel address: \(a)") }
-            if let a = p.acres { facts.append("Lot: \(f(a, 2)) acres (\(f(a * 4046.86, 0)) m², \(f(a * 43560, 0)) sq ft)") }
-            if let fr = p.frontageFt, let dp = p.depthFt { facts.append("Frontage × depth: \(f(fr, 0)) ft × \(f(dp, 0)) ft") }
-            if let y = p.yearBuilt { facts.append("Year built: \(y)") }
-            if let st = p.style { facts.append("Style: \(st)") }
-            if let n = p.stories { facts.append("Stories: \(f(n, n == n.rounded() ? 0 : 1))") }
-            if let la = p.livingAreaSqFt { facts.append("Living area: \(f(la, 0)) sq ft (\(f(la / 10.7639, 0)) m²)") }
-            if let w = p.exteriorWall { facts.append("Exterior walls: \(w)") }
-            if let b = p.bedrooms { facts.append("Bedrooms: \(b)") }
-            if p.fullBaths != nil || p.halfBaths != nil { facts.append("Bathrooms: \(p.fullBaths ?? 0) full, \(p.halfBaths ?? 0) half") }
-            if let b = p.basement { facts.append("Basement: \(b)") }
-            if let c = p.propertyClass { facts.append("Property class: \(c)") }
-            if let l = p.lotDescription { facts.append("Recorded as: \(l)") }
-            for fact in facts { md.append("- \(fact)") }
-            if let lot = parcelOutline, lot.count > 2 {
-                md.append("")
-                md.append("Lot lines (x, y in meters from the building center, \(lot.count) points; curved fronts have many points):")
-                md.append("")
-                md.append("```")
-                md.append(lot.map { "(\(f($0[0], 1)), \(f($0[1], 1)))" }.joined(separator: ", "))
-                md.append("```")
-            }
-            md.append("")
-        }
-
-        md.append("## Site")
-        md.append("")
-        if let st = street {
-            md.append("- Nearest street: \(st.name ?? "unnamed"), \(f(st.distanceM, 0)) m to the \(PropertyCapture.compass(st.bearingDeg)) (bearing \(f(st.bearingDeg, 0))°). The front of the house most likely faces \(PropertyCapture.compass(st.bearingDeg)); confirm with the street-level images.")
-        }
-        if let sl = slope {
-            if let d = sl.downhillBearingDeg {
-                md.append("- Terrain: about \(f(sl.gradePercent)) % average grade falling toward the \(PropertyCapture.compass(d)), \(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square (\(terrainSource ?? "public elevation data")).")
+            if c.verdict == .mismatch {
+                md.append("**Warning: this may not be \(address).** \(c.summary) Check the street-level photos before modeling, and recapture with the right address or pick the house on the map.")
             } else {
-                md.append("- Terrain: essentially flat (\(f(sl.rangeM)) m of relief over \(f(sl.sampledSizeM, 0)) m square, \(terrainSource ?? "public elevation data")).")
+                md.append("**Not verified.** \(c.summary)")
             }
+            md.append("")
         }
-        if !neighbors.isEmpty {
-            md.append("- Nearby buildings (center x, y from this building; outlines are in `metadata.json`):")
-            for n in neighbors.prefix(12) {
-                md.append("  - \(n.address ?? "unaddressed building"): (\(f(n.center[0], 0)), \(f(n.center[1], 0))), \(f(hypot(n.center[0], n.center[1]), 0)) m \(PropertyCapture.compass(PropertyCapture.bearing(Vec2(0, 0), Vec2(n.center[0], n.center[1]))))" + (n.areaM2.map { ", \(f($0, 0)) m² footprint" } ?? ""))
-            }
-        } else if nearbyBuildings > 0 { md.append("- Other buildings within 60 m: \(nearbyBuildings)") }
-        if !features.isEmpty {
-            md.append("- Mapped features nearby (OpenStreetMap; small things like trees and fences are often missing):")
-            for ft in features.prefix(25) {
-                md.append("  - \(ft.kind)\(ft.name.map { " \"\($0)\"" } ?? ""): \(f(ft.distanceM, 0)) m \(PropertyCapture.compass(ft.bearingDeg))")
-            }
-        }
-        if street == nil && slope == nil && features.isEmpty && nearbyBuildings == 0 { md.append("No site information was collected.") }
+
+        let design = designFile.map { "`\($0)`" } ?? "the capture's Groundwork design"
+        md.append("## How to use this file")
         md.append("")
-
-        if let l = lidar {
-            md.append("## Lidar measurements")
-            md.append("")
-            md.append("USGS 3DEP lidar, survey \(l.survey): \(l.pointCount) points within \(f(l.radiusM, 0)) m. Heights are above the ground at the house; positions use this file's coordinates. Lidar shows the property as it was on the survey date, so newer trees and additions won't be in it.")
-            for n in l.notes ?? [] { md.append(""); md.append(n) }
-            md.append("")
-            if let b = l.building {
-                md.append("- Roof ridge: \(f(b.ridgeM)) m (\(f(b.ridgeM * 3.28084, 0)) ft); average roof surface \(f(b.meanRoofM)) m" + (b.eaveM.map { "; eaves about \(f($0)) m (\(f($0 * 3.28084, 0)) ft)" } ?? ""))
-                if !b.roofPlanes.isEmpty {
-                    md.append("- Roof planes (the faces of the roof, from \(b.roofPoints) roof points):")
-                    md.append("")
-                    md.append("| Faces | Pitch | Rise per 12 | Area |")
-                    md.append("|---|---|---|---|")
-                    for p in b.roofPlanes {
-                        md.append("| \(p.facesDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "flat") | \(f(p.pitchDeg, 0))° | \(p.pitch12.map { "\(f($0, 1))/12" } ?? "") | \(f(p.areaM2, 0)) m² |")
-                    }
-                    md.append("")
-                    md.append("  Large planes facing opposite directions mark a gable or hip ridge running between them; four similar planes facing all sides mean a hip roof.")
-                }
-            }
-            md.append("- Ground: \(f(l.terrainRangeM)) m of relief within \(f(l.radiusM, 0)) m; the bare-earth mesh is `lidar/terrain_1m.obj`.")
-            if !l.trees.isEmpty {
-                let near = l.trees.filter { hypot($0.x, $0.y) < 35 }.sorted { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
-                md.append("- Trees: \(l.trees.count) treetops found (tallest \(f(l.trees.map(\.heightM).max() ?? 0)) m). Nearest the house:")
-                md.append("")
-                md.append("| x, y (m) | Height | Crown radius |")
-                md.append("|---|---|---|")
-                for t in near.prefix(25) { md.append("| (\(f(t.x)), \(f(t.y))) | \(f(t.heightM)) m | \(f(t.crownRadiusM)) m |") }
-                md.append("")
-                md.append("  All trees are in `metadata.json` under `lidar.trees`.")
-            }
-            md.append("- Files: `lidar/points.ply` (point cloud colored by class: ground brown, buildings red, vegetation green) and `lidar/terrain_1m.obj`, both in this file's coordinates with z = 0 at the ground by the house.")
-            md.append("")
-        }
-
-        if lidar != nil || features.contains(where: { $0.kind.hasPrefix("tree") }) || images.contains(where: { $0.file.contains("/closeups/") }) {
-            md.append("## Landscape inventory")
-            md.append("")
-            md.append("The landscape matters most in this model, so start here. Lidar measured each plant's position, height and spread; it can't tell species. Every tree has an ID (T1…) and every shrub patch an ID (S1…): the same IDs are drawn on `aerial/plants_numbered.jpg` and start the file names of the tree photos.")
-            md.append("")
-            if let l = lidar {
-                if let c = l.canopyOnLotPercent { md.append("- Tree canopy covers about \(f(c, 0)) % of the lot.") }
-                let trees = lotTrees
-                if !trees.isEmpty {
-                    md.append("- Trees \(l.trees.first?.onLot != nil ? "on the lot" : "within 30 m") (\(trees.count)), nearest first:")
-                    md.append("")
-                    md.append("| ID | Where | x, y (m) | Height | Crown spread | Photos |")
-                    md.append("|---|---|---|---|---|---|")
-                    for t in trees.prefix(30) {
-                        let photos = images.filter { t.id != nil && $0.plantID == t.id }.map { "`\($0.file)`" }
-                        md.append("| \(t.id ?? "") | \(yardDescription(t.x, t.y)) | (\(f(t.x)), \(f(t.y))) | \(f(t.heightM)) m (\(f(t.heightM * 3.28084, 0)) ft) | \(f(t.crownRadiusM * 2)) m | \(photos.isEmpty ? "aerial and orbit views only" : photos.joined(separator: ", ")) |")
-                    }
-                    md.append("")
-                }
-                if let shrubs = l.shrubs, !shrubs.isEmpty {
-                    md.append("- Low plantings (0.5–3 m tall: shrubs, hedges, bed plantings; lidar can't tell these from fences or parked cars, so check the photos):")
-                    md.append("")
-                    md.append("| ID | Where | x, y (m) | Height | Size |")
-                    md.append("|---|---|---|---|---|")
-                    for sh in shrubs.prefix(25) {
-                        md.append("| \(sh.id ?? "") | \(yardDescription(sh.x, sh.y)) | (\(f(sh.x)), \(f(sh.y))) | \(f(sh.heightM)) m | \(f(sh.areaM2, 0)) m², \(f(sh.lengthM)) m long |")
-                    }
-                    md.append("")
-                }
-            }
-            let osmTrees = features.filter { $0.kind.hasPrefix("tree") }
-            if !osmTrees.isEmpty {
-                md.append("- Trees mapped in OpenStreetMap: " + osmTrees.prefix(10).map { "\($0.kind), \(f($0.distanceM, 0)) m \(PropertyCapture.compass($0.bearingDeg))" }.joined(separator: "; ") + ".")
-            }
-            let closeups = images.filter { $0.file.contains("/closeups/") && !$0.file.contains("_ruler") }
-            if !closeups.isEmpty {
-                md.append("- Photos of the beds and yards:")
-                for im in closeups where im.file.contains("beds") || im.file.contains("yard") || im.file.contains("side") || im.file.hasSuffix("front.jpg") {
-                    md.append("  - `\(im.file)`: \(im.description)")
-                }
-            }
-            md.append("")
-            md.append("For each tree and shrub, name the species from its photos (leaf shape, needles, bark, branching, form, flowers or fruit, fall color), with a confidence: high when the photo shows leaves or bark clearly, low when only the aerial or orbit views show it. Then describe each bed (outline, edging, mulch, what grows in it), the lawn, hedges and hardscape.")
-            md.append("")
-            let ids = PropertyReport.speciesIDList()
-            if !ids.isEmpty {
-                md.append("### Groundwork species IDs")
-                md.append("")
-                md.append("The closest one for each plant goes in `place_plants`; `search_catalog` finds more.")
-                md.append("")
-                md.append(contentsOf: ids)
-                md.append("")
-            }
-        }
+        md.append("Open \(design) in Groundwork and choose Assistants > Connect Claude. Then, in one Claude chat:")
+        md.append("")
+        md.append("1. Attach this file and the images under \"Images to attach\", and paste the survey message (`\(Self.surveyPromptFile)` holds it as plain text). Claude reads the photos and writes down what is there, without changing the design.")
+        md.append("2. Check the survey and correct anything wrong in a reply. Then paste the build message (`\(Self.buildPromptFile)`): Claude builds the design from the survey with the Groundwork tools.")
+        md.append("")
+        md.append("### Message 1: survey")
+        md.append("")
+        md.append(contentsOf: Self.quote(surveyPrompt()))
+        md.append("")
+        md.append("### Message 2: build")
+        md.append("")
+        md.append(contentsOf: Self.quote(buildPrompt()))
+        md.append("")
 
         let keys = startImages()
         if !keys.isEmpty {
-            md.append("## Start with these images")
+            md.append("## Images to attach")
             md.append("")
-            md.append("Attach this file plus these, in this order: the landscape first, then the yard, then the house.")
+            md.append("In this order: the landscape first, then the yard, then the house.")
             md.append("")
             for im in keys { md.append("- `\(im.file)`: \(im.description)") }
             md.append("")
         }
 
-        md.append("## Image index")
+        md.append(contentsOf: landscapeSection())
+
+        md.append("## Yard")
         md.append("")
-        let groups: [(String, String)] = [("board", "Zone boards"), ("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover, and Google 3D views when captured)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
-        for (kind, title) in groups {
-            let list = images.filter { $0.kind == kind || (kind == "aerial" && $0.kind == "top-down") }
-            guard !list.isEmpty else { continue }
-            md.append("### \(title) (\(list.count))")
-            md.append("")
-            md.append("| File | Source | Heading | Look-down | Distance | Camera (x, y, z) | Notes |")
-            md.append("|---|---|---|---|---|---|---|")
-            for im in list {
-                let cam = im.camera.map { "(\($0.map { f($0) }.joined(separator: ", ")))" } ?? ""
-                md.append("| `\(im.file)` | \(im.source) | \(im.headingDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "") | \(im.lookDownDeg.map { "\(f($0, 0))°" } ?? "") | \(im.distanceM.map { "\(f($0, 0)) m" } ?? "") | \(cam) | \(im.description)\(im.fovDeg.map { "; \(f($0, 0))° field of view" } ?? "")\(im.date.map { " (\($0))" } ?? "") |")
+        if let st = street {
+            md.append("- Street: \(st.name ?? "unnamed"), \(f(st.distanceM, 0)) m to the \(PropertyCapture.compass(st.bearingDeg)). The front of the house most likely faces \(PropertyCapture.compass(st.bearingDeg)); confirm with the street-level photos.")
+        }
+        if let sl = slope {
+            if let d = sl.downhillBearingDeg {
+                md.append("- Terrain: about \(f(sl.gradePercent)) % grade falling toward the \(PropertyCapture.compass(d)), \(f(sl.rangeM)) m of relief (already in the design).")
+            } else {
+                md.append("- Terrain: essentially flat, \(f(sl.rangeM)) m of relief.")
             }
-            md.append("")
         }
-        if images.isEmpty { md.append("No images were captured."); md.append("") }
-
-        if let d = designFile {
-            md.append("## Groundwork design")
+        if let a = parcel?.acres { md.append("- Lot: \(f(a, 2)) acres (\(f(a * 4046.86, 0)) m²)" + (parcel?.parcelID.map { ", parcel \($0)" } ?? "") + ".") }
+        if let lot = parcelOutline, lot.count > 2 {
+            md.append("- Lot lines (x, y), already in the design:")
             md.append("")
-            md.append("`\(d)` opens in Groundwork with the aerial photo and terrain, the house from its outline\(lidar?.building != nil ? " and lidar heights" : ""), the lot lines, neighboring buildings\(lidar != nil ? ", trees and shrubs at their measured positions and sizes (species are placeholders)" : ""), and a saved view for each Street View photo, named after the photo. Plants carry their IDs (T1…, S1…) in their names for the assistant to replace with the real species, and walls with `_ruler` photos are left without windows for it to fill in from those photos.")
-            md.append("")
+            md.append("```")
+            md.append(lot.map { "(\(f($0[0], 1)), \(f($0[1], 1)))" }.joined(separator: ", "))
+            md.append("```")
         }
+        if street == nil && slope == nil && parcel == nil { md.append("Nothing was found about the yard beyond the images.") }
+        md.append("")
 
-        md.append("## Prompt to build the model")
-        md.append("")
-        let designName = designFile.map { "`\($0)`" } ?? "the capture's Groundwork design"
-        md.append("Open \(designName) in Groundwork, choose Assistants > Connect Claude, then attach the images listed under \"Start with these images\" and this file to Claude, and paste:")
-        md.append("")
-        md.append(contentsOf: buildPrompt().split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? ">" : "> \($0)" })
-        md.append("")
-        md.append("Comparing with the photos: the Groundwork design has a saved view named \"Photo: <file name>\" for each Street View photo, at that photo's camera position, heading and field of view, so `render_3d` with that view lines up with the photo.")
-        md.append("")
+        md.append(contentsOf: houseSection())
 
         if !notes.isEmpty {
             md.append("## Notes from the capture")
@@ -651,32 +426,108 @@ extension PropertyReport {
             md.append("")
         }
 
-        md.append("## Sources and terms")
+        md.append("## Sources")
         md.append("")
-        for s in sources { md.append("- \(s)") }
-        md.append("- Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.")
+        md.append((sources.isEmpty ? "" : sources.joined(separator: "; ") + ". ") + "Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.")
         md.append("")
-        return Self.landscapeFirst(md).joined(separator: "\n")
+        return md.joined(separator: "\n")
     }
 
-    /// Puts the sections in the order they matter for the model: what to attach and how to read
-    /// the file, then the landscape, the yard, and the house, with reference material last.
-    static func landscapeFirst(_ lines: [String]) -> [String] {
-        var head: [String] = []
-        var sections: [(title: String, lines: [String])] = []
-        for line in lines {
-            if line.hasPrefix("## ") { sections.append((String(line.dropFirst(3)), [line])) }
-            else if sections.isEmpty { head.append(line) }
-            else { sections[sections.count - 1].lines.append(line) }
+    static func quote(_ text: String) -> [String] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? ">" : "> \($0)" }
+    }
+
+    /// Trees and shrubs by ID with where lidar measured them, and the species IDs to pick from.
+    func landscapeSection() -> [String] {
+        let osmTrees = features.filter { $0.kind.hasPrefix("tree") }
+        guard lidar != nil || !osmTrees.isEmpty else { return [] }
+        var md = ["## Landscape", ""]
+        if let l = lidar {
+            md.append("Lidar (USGS 3DEP, survey \(l.survey)) measured where each plant is, how tall and how wide; it can't tell species, and plants may have grown or gone since. Every tree has an ID (T1…) and every shrub patch one (S1…), the same IDs drawn on `aerial/plants_numbered.jpg`, the zone boards and the tree photos' file names. The design holds each one as a placeholder named \"T1 (species to confirm)\".")
+            for n in l.notes ?? [] { md.append(""); md.append(n) }
+            md.append("")
+            let trees = lotTrees
+            if !trees.isEmpty {
+                md.append("Trees \(l.trees.first?.onLot != nil ? "on the lot" : "within 30 m"):")
+                md.append("")
+                md.append("| ID | Where | x, y | Height | Crown spread | Photos |")
+                md.append("|---|---|---|---|---|---|")
+                for t in trees.prefix(30) {
+                    let photos = images.filter { t.id != nil && $0.plantID == t.id }.map { "`\($0.file)`" }
+                    md.append("| \(t.id ?? "") | \(yardDescription(t.x, t.y)) | (\(f(t.x)), \(f(t.y))) | \(f(t.heightM)) m | \(f(t.crownRadiusM * 2)) m | \(photos.isEmpty ? "aerial only" : photos.joined(separator: ", ")) |")
+                }
+                md.append("")
+            }
+            if let shrubs = l.shrubs, !shrubs.isEmpty {
+                md.append("Shrubs, hedges and bed plantings 0.5–3 m tall (lidar can't tell these from fences or parked cars, so check the photos):")
+                md.append("")
+                md.append("| ID | Where | x, y | Height | Size |")
+                md.append("|---|---|---|---|---|")
+                for sh in shrubs.prefix(25) {
+                    md.append("| \(sh.id ?? "") | \(yardDescription(sh.x, sh.y)) | (\(f(sh.x)), \(f(sh.y))) | \(f(sh.heightM)) m | \(f(sh.areaM2, 0)) m², \(f(sh.lengthM)) m long |")
+                }
+                md.append("")
+            }
+        } else {
+            md.append("Trees mapped in OpenStreetMap: " + osmTrees.prefix(10).map { "\($0.kind), \(f($0.distanceM, 0)) m \(PropertyCapture.compass($0.bearingDeg))" }.joined(separator: "; ") + ".")
+            md.append("")
         }
-        let order = ["Address check", "Prompt to build the model", "Start with these images", "Coordinate system", "Landscape inventory", "Site",
-                     "Lot and assessor record", "Main building", "Walls", "Lidar measurements", "Location", "Groundwork design", "Image index",
-                     "Notes from the capture", "Sources and terms"]
-        let ranked = sections.enumerated().sorted { a, b in
-            let ia = order.firstIndex(of: a.element.title) ?? order.count, ib = order.firstIndex(of: b.element.title) ?? order.count
-            return ia != ib ? ia < ib : a.offset < b.offset
+        return md
+    }
+
+    /// The house: size, height, roof and the numbered walls that openings go on.
+    func houseSection() -> [String] {
+        var md = ["## House", ""]
+        var facts: [String] = []
+        if let s = stats {
+            facts.append("Footprint: \(f(s.areaM2, 0)) m², \(f(s.lengthM)) m × \(f(s.widthM)) m, long side running \(PropertyCapture.compass(s.longAxisBearingDeg))–\(PropertyCapture.compass(s.longAxisBearingDeg + 180)) (traced from aerial imagery; usually within about a meter)")
+        } else {
+            facts.append("No building outline was found: estimate the size from the aerial (it has a scale bar)")
         }
-        return head + ranked.flatMap { $0.element.lines }
+        let levels = buildingTags["building:levels"].flatMap(Double.init) ?? parcel?.stories
+        if let b = lidar?.building {
+            facts.append("Height (lidar): roof ridge \(f(b.ridgeM)) m" + (b.eaveM.map { ", eaves about \(f($0)) m" } ?? "") + " above the ground")
+        } else if let h = buildingTags["height"].flatMap({ Double($0.split(separator: " ").first ?? "") }) {
+            facts.append("Height (mapped): \(f(h)) m to the top of the roof")
+        } else if let lv = levels {
+            facts.append("Height: none measured. With \(f(lv, 0)) level\(lv == 1 ? "" : "s"), expect about \(f(lv * 3)) m to the eaves plus the roof")
+        } else {
+            facts.append("Height: none measured; count floors in the photos and allow about 2.7–3 m per floor")
+        }
+        var record: [String] = []
+        if let lv = levels { record.append("\(f(lv, lv == lv.rounded() ? 0 : 1)) stor\(lv == 1 ? "y" : "ies")") }
+        if let st = parcel?.style { record.append(st) }
+        if let y = parcel?.yearBuilt { record.append("built \(y)") }
+        if let w = parcel?.exteriorWall { record.append("\(w) walls") }
+        for (k, label) in [("roof:shape", "roof"), ("roof:material", "roof material"), ("building:material", "wall material"), ("building:colour", "wall color")] {
+            if let v = buildingTags[k] { record.append("\(label) \(v)") }
+        }
+        if !record.isEmpty { facts.append("On record: " + record.joined(separator: ", ") + " (records can lag behind renovations; trust the photos)") }
+        for fact in facts { md.append("- \(fact).") }
+        if let planes = lidar?.building?.roofPlanes, !planes.isEmpty {
+            md.append("")
+            md.append("Roof planes from lidar (opposite planes mark a gable or hip ridge between them; four similar planes facing all sides mean a hip roof):")
+            md.append("")
+            md.append("| Faces | Pitch | Area |")
+            md.append("|---|---|---|")
+            for p in planes {
+                md.append("| \(p.facesDeg.map { "\(f($0, 0))° \(PropertyCapture.compass($0))" } ?? "flat") | \(f(p.pitchDeg, 0))°\(p.pitch12.map { " (\(f($0, 1))/12)" } ?? "") | \(f(p.areaM2, 0)) m² |")
+            }
+        }
+        md.append("")
+        let wallList = walls()
+        if !wallList.isEmpty {
+            md.append("Walls, numbered as Groundwork numbers the house's edges. An opening sits at an **offset**: meters from the wall's start corner to the opening's center. The `_ruler` photos draw each wall's ground line, eave line and a tick every meter from its start corner. The floor is about 0.3 m above the ground, and sills are measured from the floor.")
+            md.append("")
+            md.append("| Wall | Start (x, y) | End (x, y) | Length | Faces | Seen as | Ruler photos |")
+            md.append("|---|---|---|---|---|---|---|")
+            for w in wallList {
+                let photos = images.filter { $0.walls?.contains(w.index) == true }.map { "`\($0.file)`" }
+                md.append("| \(w.name) | (\(f(w.start.x)), \(f(w.start.y))) | (\(f(w.end.x)), \(f(w.end.y))) | \(f(w.length)) m | \(f(w.facesDeg, 0))° \(PropertyCapture.compass(w.facesDeg)) | \(w.side ?? "") | \(photos.isEmpty ? "none" : photos.joined(separator: ", ")) |")
+            }
+            md.append("")
+        }
+        return md
     }
 
     /// The images to attach, most useful first and at most 19 (claude.ai takes 20 files in a message,
@@ -713,41 +564,59 @@ extension PropertyReport {
         return Array(ranked.map { $0.2 }.prefix(19))
     }
 
-    /// Tree and shrub species IDs from Groundwork's catalog, one line per category.
-    static func speciesIDList() -> [String] {
-        let groups: [(String, String)] = [("shade-tree", "Shade trees"), ("ornamental-tree", "Ornamental trees"), ("conifer", "Conifers"),
-                                          ("evergreen-tree", "Evergreen trees"), ("fruit-tree", "Fruit trees"), ("palm", "Palms"),
-                                          ("shrub", "Shrubs"), ("flowering-shrub", "Flowering shrubs"), ("hedge", "Hedges"),
-                                          ("grass", "Ornamental grasses"), ("groundcover", "Groundcovers")]
-        let plants = Catalog.shared.plants
-        return groups.compactMap { cat, title in
-            let list = plants.filter { $0.category == cat }
-            guard !list.isEmpty else { return nil }
-            return "- \(title): " + list.map { "`\($0.id)` (\($0.botanical))" }.joined(separator: ", ")
-        }
+    /// The two messages as plain text files next to context.md.
+    public static let surveyPromptFile = "prompt-1-survey.txt"
+    public static let buildPromptFile = "prompt-2-build.txt"
+
+    /// Message 1: Claude reads the photos and writes down the landscape, the yard and the house,
+    /// without touching the design, so the person can check it before anything is built.
+    public func surveyPrompt() -> String {
+        let hasTrees = !(lidar?.trees.isEmpty ?? true) || !(lidar?.shrubs?.isEmpty ?? true)
+        let ruled = Set(images.flatMap { $0.walls ?? [] }).sorted()
+        let boards = images.contains { $0.kind == "board" }
+        let treePhotos = images.contains { $0.file.contains("/trees/") }
+        let google3D = images.contains { $0.kind == "orbit" && $0.source.hasPrefix("Google") }
+        var p: [String] = []
+        p.append("Survey this property for a Groundwork design. Don't change the design yet: from the attached photos and the property context (context.md), write the survey below. Priority: the landscape first, then the yard, then the house. Mark anything you're guessing.")
+        p.append("")
+        var plantPhotos: [String] = []
+        if treePhotos { plantPhotos.append("`street-level/trees/<ID>_*.jpg`") }
+        if boards { plantPhotos.append("the zone boards") }
+        if hasTrees { plantPhotos.append("`aerial/plants_numbered.jpg`") }
+        plantPhotos.append("the street-level close-ups")
+        p.append("1. Plants. " + (hasTrees
+            ? "A table of every tree (T1…) and shrub patch (S1…) in the Landscape section: ID, species (common and botanical name), confidence (high when a photo shows leaves or bark clearly, low when only the aerial does) and what you saw: leaves, needles, bark, form, flowers or fruit. Use \(plantPhotos.joined(separator: ", "))."
+            : "A table of every tree and shrub you can see: species (common and botanical name), confidence (high, medium, low), what you saw, x, y and rough height.")
+            + " Then list plants lidar missed (perennials, groundcovers, small shrubs) with species and x, y.")
+        p.append("2. Yard. Each bed, lawn, driveway, walk, patio, fence and garden wall: kind, outline corners as x, y in meters" + (boards ? " (read them off the zone boards' 1 m grid)" : " (measure them on the aerial; it has a scale bar)") + (google3D ? ", using the Google 3D views (`3d-orbit/orbit_yard_*`) for the back and side yards" : "") + ", material, edging, and what grows in each bed.")
+        p.append("3. House. " + (ruled.isEmpty
+            ? "For each wall the street photos show (E numbers from the House section): every window, door and garage door with kind, offset from the wall's start corner, width, height and sill above the floor."
+            : "For walls " + ruled.map { "E\($0)" }.joined(separator: ", ") + ", from their `_ruler` photos: every window, door and garage door with kind, offset read off the meter ticks from the wall's start corner, width, height and sill above the floor.")
+            + " Then the siding, trim and roof: materials and colors.")
+        p.append("4. Gaps. What no photo shows, and anything in context.md the photos contradict.")
+        return p.joined(separator: "\n")
     }
 
-    /// What to ask Claude for: build the property in the open Groundwork design through Groundwork's
-    /// MCP tools, the landscape first (species for each measured plant), then the yard, then the house.
+    /// Message 2: build the surveyed property in the open Groundwork design through Groundwork's MCP
+    /// tools, the landscape first, then the yard, then the house.
     public func buildPrompt() -> String {
-        let hasTrees = !(lidar?.trees.isEmpty ?? true)
+        let hasTrees = !(lidar?.trees.isEmpty ?? true) || !(lidar?.shrubs?.isEmpty ?? true)
         let ruled = Set(images.flatMap { $0.walls ?? [] }).sorted()
         let design = designFile.map { "`\($0)`" } ?? "the capture's Groundwork design"
         var p: [String] = []
-        p.append("Using the Groundwork tools, turn the open Groundwork design into this property as it is today, using the attached property context and photos. The result is a Groundwork design the homeowner will recognize. Priority: the landscape first, then the yard, then the house. Say when something is a guess.")
+        p.append("Now build it with the Groundwork tools, from your survey and my corrections. Give every length and position with a unit, like \"4.2m\" (the design may be in feet); positions are x east, y north, in meters from the house center.")
         p.append("")
-        let placeholders = hasTrees ? " and every measured tree and shrub as a placeholder named after its ID (\"T1 (species to confirm)\", \"S1 (species to confirm)\")" : ""
-        p.append("0. Setup. Call `get_design`. It should be \(design), which already has the terrain, the aerial photo, the lot lines, the house from its outline\(placeholders). If a different design is open, stop and ask me to open that file in Groundwork and connect Claude. Give every length and position with a unit, like \"4.2m\" (the design may be in feet). Positions are this file's coordinates: x east, y north, meters from the house center.")
+        let placeholders = hasTrees ? " and each measured tree and shrub as a placeholder named after its ID (\"T1 (species to confirm)\")" : ""
+        p.append("0. Call `get_design`. It should be \(design), which already has the terrain, the aerial photo, the lot lines, the house from its outline\(placeholders). If a different design is open, stop and ask me to open that file in Groundwork and connect Claude.")
         p.append("1. Plants. " + (hasTrees
-            ? "For every tree (T1…) and shrub patch (S1…) in the Landscape inventory, name the species from its photos (`street-level/trees/<ID>_*.jpg`, the bed and yard close-ups, `aerial/plants_numbered.jpg`), with a confidence (high, medium, low) and what you saw. Then replace its placeholder: `delete_objects` the placeholder, `place_plants` the species (find its id with `search_catalog`) at the same x, y with scale = measured height ÷ the species' mature height, and `update_object` its name to \"<ID> <common name> (<confidence>)\". Add the plants lidar missed (perennials, groundcover, small shrubs) where the photos show them."
-            : "Find each tree and shrub in the aerial and street photos, name its species with a confidence (high, medium, low), and `place_plants` it (find its id with `search_catalog`) at its x, y with a scale that matches its size."))
-        let google3D = images.contains { $0.kind == "orbit" && $0.source.hasPrefix("Google") }
-        p.append("2. Yard. Trace beds, lawn, driveway, walks and patio from the aerial (it has a scale bar)\(google3D ? ", the Google 3D views (`3d-orbit/orbit_yard_*`, `orbit_yard-low_*`: beds, lawn and plant masses, back and side yards too; trees look melted, so take species from the photos)" : "") and the yard close-ups, and add each with `add_object` type hardscape and kind bed, lawn, driveway, walkway, patio or gravel, with a matching material. Add fences and garden walls with `add_object` type fence or wall.")
+            ? "For each surveyed plant, `delete_objects` its placeholder, `place_plants` the species (its catalog id from `search_catalog`) at the same x, y with scale = measured height ÷ the species' mature height, and `update_object` its name to \"<ID> <common name> (<confidence>)\". Then place the plants lidar missed."
+            : "`place_plants` each surveyed plant at its x, y with a scale that matches its size."))
+        p.append("2. Yard. `add_object` type hardscape for each surveyed area, kind bed, lawn, driveway, walkway, patio or gravel, with a matching material; fences and garden walls with type fence or wall.")
         p.append("3. House. " + (ruled.isEmpty
-            ? "From the street photos, add the windows, doors and garage doors on the street-facing walls with `add_opening` (wall by edge number from the Walls table, offset from the wall's start corner, width, height, sill above the floor, kind). Set the siding and roof materials with `update_object`."
-            : "Walls " + ruled.map { "E\($0)" }.joined(separator: ", ") + " start with no windows or doors in the design. Add every window, door and garage door you see in their `_ruler` photos with `add_opening`: the house id, `edge` (the E number), `offset` read off the meter ticks from the wall's start corner, width, height, sill above the floor, and kind (window, picture, door, french, slider, garage). The other walls keep their estimated windows. Set the siding and roof materials with `update_object`."))
-        p.append("4. Check. `render_3d` each saved view named \"Photo: …\" and compare it with the photo of the same name, and `render_plan` against the aerial. Fix what differs: plant sizes and positions first, then beds, then the house.")
-        p.append("5. Finish. `save_project`, then list each plant's species and confidence, what you added, and what no photo showed.")
+            ? "`add_opening` each surveyed window, door and garage door (house id, `edge` = the E number, offset, width, height, sill, kind: window, picture, door, french, slider or garage). Set the siding and roof materials with `update_object`."
+            : "Walls " + ruled.map { "E\($0)" }.joined(separator: ", ") + " start with no windows or doors. `add_opening` each surveyed opening (house id, `edge` = the E number, offset, width, height, sill, kind: window, picture, door, french, slider or garage). The other walls keep their estimated windows. Set the siding and roof materials with `update_object`."))
+        p.append("4. Check. `render_3d` each saved view named \"Photo: …\" and compare it with the photo of the same name, and `render_plan` against the aerial. Fix what differs: plants first, then beds, then the house.")
+        p.append("5. `save_project`, then list what is still a guess.")
         return p.joined(separator: "\n")
     }
 }

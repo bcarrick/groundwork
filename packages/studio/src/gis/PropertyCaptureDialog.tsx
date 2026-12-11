@@ -20,6 +20,7 @@ import {
 } from '@groundwork/platform';
 import {
   buildCapturePrompt,
+  surveyCapturePrompt,
   runPropertyCapture,
   searchAddresses,
   type AddressMatch,
@@ -116,7 +117,7 @@ export function PropertyCaptureDialog({
   const [lastReport, setLastReport] = useState<PropertyReport | null>(null);
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState<'survey' | 'build' | null>(null);
   // Groundwork Windows saves captures into a folder on disk; the web keeps them in memory for a ZIP download.
   const [baseFolder, setBaseFolder] = useState(() => {
     try {
@@ -426,7 +427,7 @@ export function PropertyCaptureDialog({
           {phase === 'setup' ? (
             <>
               <div className="tip" style={{ marginTop: 0 }}>
-                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos and 3D views, contact sheets, and a <code>context.md</code> with the prompt for building the property in Groundwork through its MCP tools, plus a Groundwork design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
+                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos and 3D views, contact sheets, and a <code>context.md</code> with two messages for Claude (survey the photos, then build the property in Groundwork through its MCP tools), plus a Groundwork design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
               </div>
 
               <form
@@ -718,23 +719,29 @@ export function PropertyCaptureDialog({
           ) : (
             <>
               <Button onClick={() => setPhase('setup')}>New Capture</Button>
-              {lastReport && (
-                <Button
-                  icon={copiedPrompt ? <Check size={14} /> : <Copy size={14} />}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(buildCapturePrompt(lastReport));
-                      setCopiedPrompt(true);
-                      store.toast('Copied capture prompt to clipboard', 'success');
-                      setTimeout(() => setCopiedPrompt(false), 2000);
-                    } catch {
-                      store.toast('Could not copy prompt — open context.md in the ZIP', 'info');
-                    }
-                  }}
-                >
-                  {copiedPrompt ? 'Copied' : 'Copy Prompt'}
-                </Button>
-              )}
+              {lastReport &&
+                ([
+                  ['survey', 'Copy Survey Prompt', () => surveyCapturePrompt(lastReport)],
+                  ['build', 'Copy Build Prompt', () => buildCapturePrompt(lastReport)],
+                ] as const).map(([which, label, text]) => (
+                  <Button
+                    key={which}
+                    icon={copiedPrompt === which ? <Check size={14} /> : <Copy size={14} />}
+                    title={which === 'survey' ? 'Message 1: Claude surveys the photos without changing the design' : 'Message 2: Claude builds the design from its survey'}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(text());
+                        setCopiedPrompt(which);
+                        store.toast(`Copied the ${which} prompt to the clipboard`, 'success');
+                        setTimeout(() => setCopiedPrompt(null), 2000);
+                      } catch {
+                        store.toast('Could not copy the prompt: open context.md in the capture folder', 'info');
+                      }
+                    }}
+                  >
+                    {copiedPrompt === which ? 'Copied' : label}
+                  </Button>
+                ))}
               {outputFolder && isTauri() && (
                 <>
                   <Button icon={<FolderOpen size={14} />} onClick={() => void openInExplorerNative(`${outputFolder}\\context.md`)}>

@@ -102,19 +102,16 @@ import Testing
         #expect(md.hasPrefix("# Property context: 1 Test Lane"))
         #expect(md.contains("Matched as: 1 Test Lane, Testville"))
         #expect(md.contains("x = east, y = north, z = up"))
-        #expect(md.contains("Footprint area: 80 m²"))
-        #expect(md.contains("10.0 m × 8.0 m"))
-        #expect(md.contains("`roof:shape`: gabled"))
+        #expect(md.contains("Footprint: 80 m², 10.0 m × 8.0 m"))
+        #expect(md.contains("roof gabled"))
         #expect(md.contains("With 2 levels, expect about 6.0 m"))
-        #expect(md.contains("(-5.00, -4.00), (5.00, -4.00)"))
+        #expect(md.contains("| E0 | (-5.0, -4.0) | (5.0, -4.0) |"))
         #expect(md.contains("most likely faces south"))
-        #expect(md.contains("## Start with these images"))
-        #expect(md.contains("| `3d-orbit/a.jpg` | Apple Maps 3D Flyover | 0° north | 45° | 150 m | (0.0, -106.1, 106.1) |"))
+        #expect(md.contains("## Images to attach"))
+        #expect(md.contains("- `3d-orbit/a.jpg`: Building seen from the south"))
         #expect(md.contains("render_3d"))
-        #expect(md.contains("[Google Earth](https://earth.google.com/web/@40.100000,-75.200000,"))
-        #expect(md.contains("### Street level (1)"))
         #expect(md.contains("get_design") && !md.contains("Blender"))
-        #expect(md.contains("- Test source"))
+        #expect(md.contains("Test source"))
     }
 
     @Test func reportRoundTripsThroughJSON() throws {
@@ -232,9 +229,9 @@ import Testing
         r.neighbors = [NearbyBuilding(address: "472 Aria Lane", center: [30, 3], outline: [], areaM2: 225)]
         let md = r.contextMarkdown()
         #expect(md.contains("**Warning: this may not be 478 Aria Lane.**"))
-        #expect(md.contains("## Lot and assessor record"))
-        #expect(md.contains("Year built: 2001"))
-        #expect(md.contains("472 Aria Lane: (30, 3)"))
+        #expect(md.contains("- Lot: 0.50 acres"))
+        #expect(md.contains("Colonial, built 2001"))
+        #expect(md.contains("(-10.0, -20.0), (10.0, -20.0)"))
         #expect(md.contains("With 2 levels"))
     }
 }
@@ -255,11 +252,10 @@ import Testing
                                                        roofPlanes: [LidarRoofPlane(pitchDeg: 43, pitch12: 11.1, facesDeg: 90, areaM2: 24)]),
                                trees: [LidarTree(x: 6.5, y: -5.5, heightM: 6.6, crownRadiusM: 1.6)], files: [])
         let md = r.contextMarkdown()
-        #expect(md.contains("## Lidar measurements"))
-        #expect(md.contains("roof ridge 9.5 m (31 ft)"))
-        #expect(md.contains("| 90° east | 43° | 11.1/12 | 24 m² |"))
-        #expect(md.contains("| (6.5, -5.5) | 6.6 m | 1.6 m |"))
-        #expect(md.contains("## Landscape inventory"))
+        #expect(md.contains("roof ridge 9.5 m, eaves about 4.9 m"))
+        #expect(md.contains("| 90° east | 43° (11.1/12) | 24 m² |"))
+        #expect(md.contains("| (6.5, -5.5) | 6.6 m | 3.2 m | aerial only |"))
+        #expect(md.contains("## Landscape"))
     }
 
     @Test func contextExplainsAPassedOverSurvey() {

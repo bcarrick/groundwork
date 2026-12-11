@@ -885,6 +885,9 @@ public final class PropertyCaptureEngine {
         enc.dateEncodingStrategy = .iso8601
         try enc.encode(report).write(to: folder.appendingPathComponent("metadata.json"))
         try report.contextMarkdown().write(to: folder.appendingPathComponent("context.md"), atomically: true, encoding: .utf8)
+        // The two messages as plain text, to paste into Claude without the quote marks.
+        try report.surveyPrompt().write(to: folder.appendingPathComponent(PropertyReport.surveyPromptFile), atomically: true, encoding: .utf8)
+        try report.buildPrompt().write(to: folder.appendingPathComponent(PropertyReport.buildPromptFile), atomically: true, encoding: .utf8)
     }
 }
 

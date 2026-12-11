@@ -30,10 +30,10 @@ import Testing
             CapturedImage(file: "3d-orbit/orbit_yard_d060_tilt60_h000.jpg", source: "Google Photorealistic 3D Tiles", kind: "orbit", description: "yard",
                           headingDeg: 0, lookDownDeg: 60, distanceM: 60, camera: [0, -30, 52], fovDeg: 45, key: true),
         ]
+        #expect(r.surveyPrompt().contains("3d-orbit/orbit_yard_*"))
         let prompt = r.buildPrompt()
-        #expect(prompt.contains("3d-orbit/orbit_yard_*"))
         #expect(prompt.contains("Groundwork tools"))
-        #expect(!prompt.lowercased().contains("blender"))
+        #expect(!(r.surveyPrompt() + prompt).lowercased().contains("blender"))
         let start = r.startImages().map(\.file)
         #expect(start.firstIndex(of: "3d-orbit/orbit_yard_d060_tilt60_h000.jpg")! < start.firstIndex(of: "3d-orbit/orbit_d120_tilt35_h000.jpg")!)
     }
