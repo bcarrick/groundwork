@@ -15,7 +15,7 @@ const extra = process.argv.slice(2);
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 const { checkVisitPackage } = await server.ssrLoadModule('/src/field/packageSpec.ts');
-const { decodeVisit, exportVisit } = await server.ssrLoadModule('/src/field/files.ts');
+const { decodeVisit, exportVisit, visitPackageText } = await server.ssrLoadModule('/src/field/files.ts');
 const { practiceVisit } = await server.ssrLoadModule('/src/field/practice.ts');
 const read = async (name) => new Uint8Array(await readFile(new URL(name, fixtures)));
 
@@ -108,6 +108,42 @@ test('3D views from the phones conform, and stray or broken ones are reported', 
   files[root + '3d-orbit/orbit_yard_d060_tilt60_h000.jpg'] = jpeg;
   const { visit } = await decodeVisit(new Blob([zipSync(files)]));
   assert.equal(visit.title, 'Practice property');
+});
+
+test('a phone-shaped visit (media as files, with 3D views) writes a conforming package from the shared code', async () => {
+  // The iPhone and Android apps call visitPackageText through their engine page (window.gwFieldPackage) with
+  // their stored visit JSON, then add the media files it lists.
+  const { visit, pack } = practiceVisit();
+  const [lawn, bed] = visit.zones;
+  const photoId = crypto.randomUUID(), noteId = crypto.randomUUID();
+  const view = (file, ring) => ({ file, ring, description: `The ${ring}`, headingDeg: 0, lookDownDeg: 50, fovDeg: 45, distanceM: 60, camera: [0, -30, 40], key: true });
+  const phone = {
+    ...visit,
+    photos: [{ id: photoId, file: `photos/${photoId}.jpg`, created: Date.now(), fix: { point: visit.target, accuracy: 4, altitude: null, time: Date.now() },
+      zoneId: lawn.id, parcelId: 'training', checkpointId: null, parcelMatch: 'gps', heading: 20, lookDown: 6, reference: 'true', fovDeg: 63 }],
+    notes: [{ id: noteId, zoneId: bed.id, created: Date.now(), text: 'Bed edge is sinking.', file: `memos/${noteId}.m4a`, transcription: 'recorded' }],
+    tasks: [{ zoneId: lawn.id, tag: 'Drainage issue', done: false }],
+    views3d: [
+      { source: 'Google Photorealistic 3D Tiles', captured: Date.now(), views: [view('3d-orbit/orbit_house_d045_tilt22_h000.jpg', 'house'), view('3d-orbit/orbit_landscape_d200_tilt45_h000.jpg', 'landscape')], sources: ['Google Photorealistic 3D Tiles'], notes: ['Google 3D note.'] },
+      { source: 'Apple Maps 3D Flyover', captured: Date.now(), views: [view('3d-orbit/flyover_yard_d060_tilt60_h000.jpg', 'yard')], sources: ['Apple Maps'], notes: [] },
+    ],
+  };
+  const tilesFree = { ...pack, tiles: pack.tiles.map(({ blob: _b, ...t }) => t) };
+  const out = JSON.parse(JSON.stringify(visitPackageText(JSON.parse(JSON.stringify(phone)), JSON.parse(JSON.stringify(tilesFree)))));
+  assert.equal(out.folder, 'Practice property.groundwork');
+  assert.deepEqual(out.media, [`photos/${photoId}.jpg`, '3d-orbit/orbit_landscape_d200_tilt45_h000.jpg', '3d-orbit/flyover_yard_d060_tilt60_h000.jpg', '3d-orbit/orbit_house_d045_tilt22_h000.jpg', `memos/${noteId}.m4a`]);
+  const files = {};
+  for (const [name, body] of Object.entries(out.files)) files[name] = strToU8(body);
+  for (const name of out.media) files[name] = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  assert.deepEqual(checkVisitPackage(zipSync({ [out.folder]: files })), []);
+  const context = out.files['context.md'];
+  assert.match(context, /### 3D views \(landscape, yard, then house\)/);
+  assert.match(context, /Google 3D/);
+  assert.ok(!/Blender/.test(context), 'no Blender in context.md');
+  const meta = JSON.parse(out.files['metadata.json']);
+  assert.deepEqual(meta.images.map((i) => i.kind), ['street', 'orbit', 'orbit', 'orbit']);
+  assert.equal(meta.fieldVisit.views3d.length, 2);
+  assert.ok(meta.sources.includes('Apple Maps'));
 });
 
 for (const path of extra) {

@@ -4,7 +4,7 @@ This is the format Groundwork Field uses to hand a site visit to Groundwork Stud
 
 | | Code |
 |---|---|
-| Writers | Field web app: `src/field/files.ts` (`exportVisit`) · Field for iOS: `ios/App/App/FieldExport.swift` (`exportVisitZip`) · Field for Android: `android/.../FieldExport.java` (`exportVisitZip`) |
+| Writers | One shared writer, `src/field/files.ts` (`visitPackageText`), makes every text file. The Field web app zips it with its blobs (`exportVisit`). Field for iOS (`ios/App/App/FieldExport.swift`, `FieldPackageWriter`) and Android (`android/.../FieldPackageWriter.java`) run it in the bundled engine page (`google3d.html`, `window.gwFieldPackage`) and add the media files it lists (`exportVisitZip`). |
 | Firestore record writers | Field for iOS: `ios/App/App/FieldCrm.swift` (`uploadVisit`) · Field for Android: `android/.../FieldCrm.java` (`uploadVisit`) |
 | Readers | Field: `apps/field/src/field/files.ts` (`decodeVisit`) · Groundwork web app: `packages/studio/src/app/fieldVisitImport.ts`, `packages/studio/src/cloud/fieldVisitModel.ts` and `apps/web/firestore.rules` / `storage.rules` · Groundwork Native (Mac), design only: `apps/mac/Sources/GroundworkCore/Model/FieldDesign.swift` · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
 | Checker | `src/field/packageSpec.ts` (`checkVisitPackage`) lists every way a ZIP differs from this spec |

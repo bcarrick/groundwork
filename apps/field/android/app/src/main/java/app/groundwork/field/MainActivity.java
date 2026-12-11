@@ -2154,7 +2154,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 File exportsDir = new File(getCacheDir(), "exports");
                 File zipFile = new File(exportsDir, FieldExport.captureFolderName(visit.optString("title")) + ".groundwork.zip");
-                FieldExport.exportVisitZip(data, visit, activePack, zipFile);
+                FieldExport.exportVisitZip(this, data, visit, activePack, zipFile);
                 ui.post(() -> {
                     busyText = "";
                     render();
@@ -2213,7 +2213,7 @@ public class MainActivity extends AppCompatActivity {
                 String id = v.optString("id");
                 File tmp = new File(tmpDir, id + "-" + rev + ".zip");
                 try {
-                    FieldExport.exportVisitZip(data, v, data.loadPack(id), tmp);
+                    FieldExport.exportVisitZip(this, data, v, data.loadPack(id), tmp);
                     int ack = FieldExport.uploadVisitZip(data.serverUrl, data.teamKey, id, rev, tmp);
                     if (ack >= rev) data.acknowledgeSync(id, ack);
                 } catch (Exception ignored) {
@@ -2275,7 +2275,7 @@ public class MainActivity extends AppCompatActivity {
                 String id = visit.optString("id");
                 File zip = new File(new File(getCacheDir(), "cloud-sync"), "visit-" + uuid() + ".zip");
                 try {
-                    FieldExport.exportVisitZip(data, visit, data.loadPack(id), zip);
+                    FieldExport.exportVisitZip(this, data, visit, data.loadPack(id), zip);
                     int revision = FieldCrm.uploadVisit(this, visit, zip, owner);
                     data.acknowledgeCloudVisit(id, owner, revision);
                 } catch (Exception error) {

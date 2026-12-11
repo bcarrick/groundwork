@@ -34,6 +34,8 @@ export interface CapturedImage {
   plantID?: string;
   /** House walls (E numbers) a `_ruler` photo measures. */
   walls?: number[];
+  /** Data credit to show with the image (Google 3D tiles). */
+  attribution?: string;
 }
 
 export interface FootprintStats {
