@@ -1,6 +1,15 @@
 import SwiftUI
 import UIKit
 
+struct FieldMapState {
+    var centerLon: Double = -77.64
+    var centerLat: Double = 43.13
+    var pxPerMeter: Double = 5.0
+    var isFitted = false
+    var nysImages: [String: UIImage] = [:]
+    var esriImages: [String: UIImage] = [:]
+}
+
 struct FieldMapCanvas: View {
     let visit: Visit
     let pack: JobPack?
@@ -14,15 +23,9 @@ struct FieldMapCanvas: View {
     let mediaURL: (String) throws -> URL
     let onTap: (Position) -> Void
 
-    @State private var centerLon: Double = -77.64
-    @State private var centerLat: Double = 43.13
-    @State private var pxPerMeter: Double = 5.0
-    @State private var initializedVisitId: String = ""
-
+    @Binding var mapState: FieldMapState
     @State private var dragStartCenter: (Double, Double)?
     @State private var pinchStartScale: Double?
-    @State private var nysImages: [String: UIImage] = [:]
-    @State private var esriImages: [String: UIImage] = [:]
 
     var body: some View {
         GeometryReader { geo in
@@ -34,30 +37,30 @@ struct FieldMapCanvas: View {
                 .gesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { value in
-                            if dragStartCenter == nil { dragStartCenter = (centerLon, centerLat) }
+                            if dragStartCenter == nil { dragStartCenter = (mapState.centerLon, mapState.centerLat) }
                             guard let start = dragStartCenter else { return }
-                            let dx = Double(value.translation.width) / (pxPerMeter * FieldGeo.lonScale(centerLat))
-                            let dy = Double(value.translation.height) / (pxPerMeter * FieldGeo.metersPerDegLat)
-                            centerLon = start.0 - dx
-                            centerLat = start.1 + dy
+                            let dx = Double(value.translation.width) / (mapState.pxPerMeter * FieldGeo.lonScale(mapState.centerLat))
+                            let dy = Double(value.translation.height) / (mapState.pxPerMeter * FieldGeo.metersPerDegLat)
+                            mapState.centerLon = start.0 - dx
+                            mapState.centerLat = start.1 + dy
                         }
                         .onEnded { _ in dragStartCenter = nil }
                 )
                 .simultaneousGesture(
                     MagnificationGesture()
                         .onChanged { scale in
-                            if pinchStartScale == nil { pinchStartScale = pxPerMeter }
+                            if pinchStartScale == nil { pinchStartScale = mapState.pxPerMeter }
                             if let base = pinchStartScale {
-                                pxPerMeter = max(0.5, min(60.0, base * Double(scale)))
+                                mapState.pxPerMeter = max(0.5, min(60.0, base * Double(scale)))
                             }
                         }
                         .onEnded { _ in pinchStartScale = nil }
                 )
                 .onTapGesture { location in
-                    let dx = (Double(location.x) - Double(size.width) / 2.0) / pxPerMeter
-                    let dy = (Double(size.height) / 2.0 - Double(location.y)) / pxPerMeter
-                    let lon = centerLon + dx / FieldGeo.lonScale(centerLat)
-                    let lat = centerLat + dy / FieldGeo.metersPerDegLat
+                    let dx = (Double(location.x) - Double(size.width) / 2.0) / mapState.pxPerMeter
+                    let dy = (Double(size.height) / 2.0 - Double(location.y)) / mapState.pxPerMeter
+                    let lon = mapState.centerLon + dx / FieldGeo.lonScale(mapState.centerLat)
+                    let lat = mapState.centerLat + dy / FieldGeo.metersPerDegLat
                     onTap([lon, lat])
                 }
 
@@ -74,8 +77,8 @@ struct FieldMapCanvas: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                             if let fix, !(visit.practice ?? false) {
                                 Button("My GPS") {
-                                    centerLon = fix.point[0]
-                                    centerLat = fix.point[1]
+                                    mapState.centerLon = fix.point[0]
+                                    mapState.centerLat = fix.point[1]
                                 }
                                 .font(.caption.bold())
                                 .padding(.horizontal, 10)
@@ -95,7 +98,7 @@ struct FieldMapCanvas: View {
                     }
                     Spacer()
                     HStack {
-                        Text("\(Int(niceScaleFeet(72.0 / pxPerMeter * FieldGeo.feetPerMeter))) ft")
+                        Text("\(Int(niceScaleFeet(72.0 / mapState.pxPerMeter * FieldGeo.feetPerMeter))) ft")
                             .font(.caption2.bold())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -114,23 +117,15 @@ struct FieldMapCanvas: View {
                 }
                 .padding(10)
             }
-            .onAppear {
-                if initializedVisitId != visit.id {
-                    fitToVisit(size: size)
-                    initializedVisitId = visit.id
+            .onChange(of: size, initial: true) { _, newSize in
+                if !mapState.isFitted { fitToVisit(size: newSize) }
+            }
+            .task(id: pack?.tiles) { await loadNysTiles() }
+            .task(id: useEsri && online && visit.practice != true) {
+                if useEsri && online && visit.practice != true {
+                    await loadEsriTiles()
                 }
-                loadNysTiles()
-                loadEsriTilesIfNeeded()
             }
-            .onChange(of: visit.id) { _, _ in
-                fitToVisit(size: size)
-                initializedVisitId = visit.id
-                nysImages = [:]
-                loadNysTiles()
-                loadEsriTilesIfNeeded()
-            }
-            .onChange(of: useEsri) { _, _ in loadEsriTilesIfNeeded() }
-            .onChange(of: pack?.tiles.count ?? 0) { _, _ in loadNysTiles() }
         }
         .frame(height: 320)
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -147,31 +142,46 @@ struct FieldMapCanvas: View {
     }
 
     private func fitToVisit(size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
         let b = FieldGeo.packBounds(visit)
-        centerLon = (b[0] + b[2]) / 2.0
-        centerLat = (b[1] + b[3]) / 2.0
+        mapState.centerLon = (b[0] + b[2]) / 2.0
+        mapState.centerLat = (b[1] + b[3]) / 2.0
         let span = FieldGeo.projectPoint(origin: [b[0], b[1]], point: [b[2], b[3]])
         let w = max(15.0, span.x), h = max(15.0, span.y)
-        pxPerMeter = min(Double(size.width) / w, Double(size.height) / h) * 0.90
+        mapState.pxPerMeter = min(Double(size.width) / w, Double(size.height) / h) * 0.90
+        mapState.isFitted = true
     }
 
-    private func loadNysTiles() {
+    private func loadNysTiles() async {
         guard let tiles = pack?.tiles else { return }
-        for tile in tiles where nysImages[tile.id] == nil {
-            if let url = try? mediaURL(tile.file), let img = UIImage(contentsOfFile: url.path) {
-                nysImages[tile.id] = img
-            }
+        let files = tiles.compactMap { tile -> (String, URL)? in
+            guard mapState.nysImages[tile.id] == nil,
+                  let url = try? mediaURL(tile.file) else { return nil }
+            return (tile.id, url)
         }
+        guard !files.isEmpty else { return }
+        let images = await Task.detached(priority: .userInitiated) {
+            files.compactMap { id, url in UIImage(contentsOfFile: url.path).map { (id, $0) } }
+        }.value
+        guard !Task.isCancelled else { return }
+        for (id, image) in images { mapState.nysImages[id] = image }
     }
 
-    private func loadEsriTilesIfNeeded() {
-        guard useEsri && online && !(visit.practice ?? false) else { return }
+    private func loadEsriTiles() async {
         let tiles = FieldGis.esriTiles(bounds: FieldGeo.packBounds(visit))
-        for tile in tiles where esriImages[tile.id] == nil {
-            Task {
-                if let (data, _) = try? await URLSession.shared.data(from: tile.url),
-                   let img = UIImage(data: data) {
-                    await MainActor.run { esriImages[tile.id] = img }
+            .filter { mapState.esriImages[$0.id] == nil }
+        await withTaskGroup(of: (String, Data?).self) { group in
+            for tile in tiles {
+                let (id, url) = (tile.id, tile.url)
+                group.addTask {
+                    let response = try? await URLSession.shared.data(from: url)
+                    return (id, response?.0)
+                }
+            }
+            for await (id, data) in group {
+                guard !Task.isCancelled else { return }
+                if let data, let image = UIImage(data: data) {
+                    mapState.esriImages[id] = image
                 }
             }
         }
@@ -179,17 +189,17 @@ struct FieldMapCanvas: View {
 
     private func drawMap(ctx: inout GraphicsContext, size: CGSize) {
         func toScreen(_ p: Position) -> CGPoint {
-            let dx = (p[0] - centerLon) * FieldGeo.lonScale(centerLat)
-            let dy = (p[1] - centerLat) * FieldGeo.metersPerDegLat
-            return CGPoint(x: Double(size.width) / 2.0 + dx * pxPerMeter,
-                           y: Double(size.height) / 2.0 - dy * pxPerMeter)
+            let dx = (p[0] - mapState.centerLon) * FieldGeo.lonScale(mapState.centerLat)
+            let dy = (p[1] - mapState.centerLat) * FieldGeo.metersPerDegLat
+            return CGPoint(x: Double(size.width) / 2.0 + dx * mapState.pxPerMeter,
+                           y: Double(size.height) / 2.0 - dy * mapState.pxPerMeter)
         }
 
         // Background
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(darkMode ? Color(hex: 0x15221B) : Color(hex: 0xE8EFE7)))
 
         // Subtle grid
-        let step = max(24.0, 10.0 * pxPerMeter)
+        let step = max(24.0, 10.0 * mapState.pxPerMeter)
         var gridPath = Path()
         var gx = (Double(size.width) / 2.0).truncatingRemainder(dividingBy: step)
         while gx < Double(size.width) {
@@ -208,7 +218,7 @@ struct FieldMapCanvas: View {
         // Imagery tiles
         if useEsri && online && !(visit.practice ?? false) {
             for tile in FieldGis.esriTiles(bounds: FieldGeo.packBounds(visit)) {
-                if let img = esriImages[tile.id] {
+                if let img = mapState.esriImages[tile.id] {
                     let tl = toScreen([tile.bounds[0], tile.bounds[3]])
                     let br = toScreen([tile.bounds[2], tile.bounds[1]])
                     let rect = CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y)
@@ -219,7 +229,7 @@ struct FieldMapCanvas: View {
             }
         } else if let tiles = pack?.tiles {
             for tile in tiles {
-                if let img = nysImages[tile.id], tile.bounds.count == 4 {
+                if let img = mapState.nysImages[tile.id], tile.bounds.count == 4 {
                     let tl = toScreen([tile.bounds[0], tile.bounds[3]])
                     let br = toScreen([tile.bounds[2], tile.bounds[1]])
                     let rect = CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y)
@@ -322,7 +332,7 @@ struct FieldMapCanvas: View {
         // GPS blue dot
         if let fix, !(visit.practice ?? false) {
             let sp = toScreen(fix.point)
-            let accR = max(8.0, fix.accuracy * pxPerMeter)
+            let accR = max(8.0, fix.accuracy * mapState.pxPerMeter)
             ctx.fill(Path(ellipseIn: CGRect(x: sp.x - accR, y: sp.y - accR, width: accR * 2, height: accR * 2)),
                      with: .color(Color(hex: 0x4EA8FF, alpha: 0.22)))
             ctx.fill(Path(ellipseIn: CGRect(x: sp.x - 7, y: sp.y - 7, width: 14, height: 14)), with: .color(.white))

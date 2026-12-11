@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 
 @main
 struct GroundworkFieldApp: App {
@@ -30,36 +31,28 @@ struct RootFieldView: View {
     var body: some View {
         VStack(spacing: 0) {
             HeaderBar(palette: palette)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !store.bannerText.isEmpty {
-                        BannerView(text: store.bannerText, warning: store.bannerWarning, palette: palette) {
-                            store.bannerText = ""
+                .disabled(store.audio.isRecording)
+            if store.page == .workspace, let visit = store.activeVisit {
+                VisitWorkspaceView(visit: visit, palette: palette)
+                    .id(visit.id)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        FieldStatusView(palette: palette)
+                        switch store.page {
+                        case .visits: VisitsHomeView(palette: palette)
+                        case .setup: NewVisitSetupView(palette: palette)
+                        case .settings: FieldSettingsView(palette: palette)
+                        case .privacy: PrivacyView(palette: palette)
+                        case .inbox: SyncInboxView(palette: palette)
+                        case .workspace: EmptyView()
                         }
                     }
-                    if !store.busyText.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView().tint(palette.primaryBg)
-                            Text(store.busyText).font(.caption).foregroundColor(palette.muted)
-                        }
-                    }
-                    switch store.page {
-                    case .visits: VisitsHomeView(palette: palette)
-                    case .setup: NewVisitSetupView(palette: palette)
-                    case .workspace:
-                        if let visit = store.activeVisit {
-                            VisitWorkspaceView(visit: visit, palette: palette)
-                        }
-                    case .settings: FieldSettingsView(palette: palette)
-                    case .privacy: PrivacyView(palette: palette)
-                    case .inbox: SyncInboxView(palette: palette)
-                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 32)
             }
-            .background(palette.bg.ignoresSafeArea())
         }
         .background(palette.bg.ignoresSafeArea())
         .sheet(isPresented: Binding(get: { store.shareURL != nil }, set: { if !$0 { store.shareURL = nil } })) {
@@ -71,6 +64,25 @@ struct RootFieldView: View {
 }
 
 // MARK: - Header & Shared Components
+
+private struct FieldStatusView: View {
+    @EnvironmentObject var store: FieldStore
+    let palette: FieldPalette
+
+    var body: some View {
+        if !store.bannerText.isEmpty {
+            BannerView(text: store.bannerText, warning: store.bannerWarning, palette: palette) {
+                store.bannerText = ""
+            }
+        }
+        if !store.busyText.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView().tint(palette.primaryBg)
+                Text(store.busyText).font(.caption).foregroundColor(palette.muted)
+            }
+        }
+    }
+}
 
 private struct HeaderBar: View {
     @EnvironmentObject var store: FieldStore
@@ -418,9 +430,40 @@ private struct VisitWorkspaceView: View {
 
     @State private var showCamera = false
     @State private var activeCheckpoint: PerimeterStop?
+    @State private var mapState = FieldMapState()
+    @State private var noteDrafts: [String?: NoteDraft] = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 0) {
+            workspaceHeader
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(palette.bg)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    FieldStatusView(palette: palette)
+                    tabContent
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 32)
+            }
+            .id(store.tab)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(isPresented: $showCamera) {
+            CameraCaptureSheet(
+                title: activeCheckpoint?.title ?? visit.title,
+                fix: (visit.practice ?? false) ? nil : store.location.fix
+            ) { jpeg, fix, pose in
+                store.savePhoto(jpegData: jpeg, fix: fix, pose: pose, checkpointId: activeCheckpoint?.id)
+            }
+        }
+    }
+
+    private var workspaceHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button("← My visits") { store.go(.visits) }
                     .font(.subheadline.bold())
@@ -430,11 +473,11 @@ private struct VisitWorkspaceView: View {
                 PillBadge(text: store.syncLabel(for: visit), palette: palette)
             }
 
-            Text(visit.title).font(.title2.bold()).foregroundColor(palette.ink)
+            Text(visit.title).font(.title2.bold()).foregroundColor(palette.ink).lineLimit(2)
             let subtitle = (visit.practice ?? false)
                 ? "Practice visit · Fictional site · Practice GPS off"
                 : "\(visit.parcel.map { "Monroe County parcel \($0.record.parcelID ?? $0.id)" } ?? "Parcel unavailable") · \(store.location.fix.map { "GPS ±\(Int($0.accuracy.rounded())) m" } ?? (store.location.gpsError.isEmpty ? "Locating…" : store.location.gpsError))"
-            Text(subtitle).font(.caption).foregroundColor(palette.muted)
+            Text(subtitle).font(.caption).foregroundColor(palette.muted).lineLimit(2)
 
             // 4-tab bar
             HStack(spacing: 4) {
@@ -447,42 +490,43 @@ private struct VisitWorkspaceView: View {
                         Text(title)
                             .font(.caption.bold())
                             .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .background(active ? palette.paper : Color.clear)
                             .foregroundColor(active ? palette.ink : palette.muted)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
             .padding(4)
             .background(palette.well)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-
-            switch store.tab {
-            case .map:
-                MapTabView(visit: visit, palette: palette) { cp in
-                    activeCheckpoint = cp
-                    showCamera = true
-                }
-            case .photos:
-                PhotosTabView(visit: visit, palette: palette) {
-                    activeCheckpoint = nil
-                    showCamera = true
-                }
-            case .notes:
-                NotesTabView(visit: visit, palette: palette)
-            case .pack:
-                PackTabView(visit: visit, palette: palette)
-            }
         }
-        .sheet(isPresented: $showCamera) {
-            CameraCaptureSheet(
-                title: activeCheckpoint?.title ?? visit.title,
-                fix: (visit.practice ?? false) ? nil : store.location.fix
-            ) { jpeg, fix, pose in
-                store.savePhoto(jpegData: jpeg, fix: fix, pose: pose, checkpointId: activeCheckpoint?.id)
+    }
+
+    @ViewBuilder private var tabContent: some View {
+        switch store.tab {
+        case .map:
+            MapTabView(visit: visit, palette: palette, mapState: $mapState) { cp in
+                activeCheckpoint = cp
+                showCamera = true
             }
+        case .photos:
+            PhotosTabView(visit: visit, palette: palette) {
+                activeCheckpoint = nil
+                showCamera = true
+            }
+        case .notes:
+            let scope = store.selectedZoneId
+            NotesTabView(visit: visit, palette: palette, draft: Binding(
+                get: { noteDrafts[scope] ?? NoteDraft() },
+                set: { noteDrafts[scope] = $0 }
+            ))
+        case .pack:
+            PackTabView(visit: visit, palette: palette)
         }
     }
 }
@@ -491,6 +535,7 @@ private struct MapTabView: View {
     @EnvironmentObject var store: FieldStore
     let visit: Visit
     let palette: FieldPalette
+    @Binding var mapState: FieldMapState
     let onCaptureCheckpoint: (PerimeterStop) -> Void
 
     @State private var tapeFeet = ""
@@ -528,7 +573,8 @@ private struct MapTabView: View {
                     useEsri: store.useEsriLayer,
                     darkMode: palette.dark,
                     mediaURL: { rel in try store.mediaURL(visitId: visit.id, relative: rel) },
-                    onTap: { pt in store.handleMapTap(point: pt) }
+                    onTap: { pt in store.handleMapTap(point: pt) },
+                    mapState: $mapState
                 )
 
                 if store.walkPerimeter {
@@ -744,68 +790,105 @@ private struct PhotosTabView: View {
         let stops = FieldGeo.perimeterStops(visit.parcel)
         let doneCount = Set(visit.photos.compactMap { $0.checkpointId }).count
 
-        FieldCard(palette: palette) {
-            HStack {
-                Text("Field photos").font(.headline).foregroundColor(palette.ink)
-                Spacer()
-                Button("+ Add photo", action: onAddPhoto)
-                    .font(.caption.bold())
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-
-            if !stops.isEmpty {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            FieldCard(palette: palette) {
                 HStack {
-                    Text("\(doneCount) of \(stops.count) perimeter checkpoints")
-                        .font(.caption).foregroundColor(palette.ink)
+                    Text("Field photos").font(.headline).foregroundColor(palette.ink)
                     Spacer()
-                    Button("Walk perimeter") {
-                        store.walkPerimeter = true
-                        store.tab = .map
-                    }
-                    .font(.caption.bold())
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Button("+ Add photo", action: onAddPhoto)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(palette.primaryBg).foregroundColor(palette.primaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
-                .padding(10)
-                .background(palette.well)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
 
-            if visit.photos.isEmpty {
-                Text("No photos captured yet.").font(.caption).foregroundColor(palette.muted)
-            } else {
-                ForEach(visit.photos.reversed()) { ph in
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let url = try? store.mediaURL(visitId: visit.id, relative: ph.file),
-                           let img = UIImage(contentsOfFile: url.path) {
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 180)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                if !stops.isEmpty {
+                    HStack {
+                        Text("\(doneCount) of \(stops.count) perimeter checkpoints")
+                            .font(.caption).foregroundColor(palette.ink)
+                        Spacer()
+                        Button("Walk perimeter") {
+                            store.walkPerimeter = true
+                            store.tab = .map
                         }
-                        let scope = visit.zones.first(where: { $0.id == ph.zoneId })?.name ?? "Whole property"
-                        Text(scope).font(.subheadline.bold()).foregroundColor(palette.ink)
-                        let line1 = (ph.fix.map { "GPS ±\(Int($0.accuracy.rounded())) m" } ?? "GPS unavailable")
-                            + (ph.heading.map { " · \(Int($0.rounded()))° \(ph.reference ?? "")" } ?? "")
-                            + (ph.lookDown.map { " · \(Int($0.rounded()))° tilt" } ?? "")
-                        Text(line1).font(.caption).foregroundColor(palette.muted)
-                        let match = ph.parcelMatch == "gps" ? "GPS matched parcel"
-                            : ph.parcelMatch == "visit" ? "Tagged to visit parcel" : "Parcel unavailable"
-                        Text(match + (ph.checkpointId.map { " · Perimeter \($0)" } ?? ""))
-                            .font(.caption2).foregroundColor(palette.muted)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(palette.secondaryBg).foregroundColor(palette.secondaryInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .padding(10)
                     .background(palette.well)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
+
+                if visit.photos.isEmpty {
+                    Text("No photos captured yet.").font(.caption).foregroundColor(palette.muted)
+                }
+            }
+            ForEach(visit.photos.reversed()) { ph in
+                VStack(alignment: .leading, spacing: 6) {
+                    FieldPhotoThumbnail {
+                        try? store.mediaURL(visitId: visit.id, relative: ph.file)
+                    }
+                    let scope = visit.zones.first(where: { $0.id == ph.zoneId })?.name ?? "Whole property"
+                    Text(scope).font(.subheadline.bold()).foregroundColor(palette.ink)
+                    let line1 = (ph.fix.map { "GPS ±\(Int($0.accuracy.rounded())) m" } ?? "GPS unavailable")
+                        + (ph.heading.map { " · \(Int($0.rounded()))° \(ph.reference ?? "")" } ?? "")
+                        + (ph.lookDown.map { " · \(Int($0.rounded()))° tilt" } ?? "")
+                    Text(line1).font(.caption).foregroundColor(palette.muted)
+                    let match = ph.parcelMatch == "gps" ? "GPS matched parcel"
+                        : ph.parcelMatch == "visit" ? "Tagged to visit parcel" : "Parcel unavailable"
+                    Text(match + (ph.checkpointId.map { " · Perimeter \($0)" } ?? ""))
+                        .font(.caption2).foregroundColor(palette.muted)
+                }
+                .padding(10)
+                .background(palette.well)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
     }
+}
+
+private struct FieldPhotoThumbnail: View {
+    let mediaURL: () -> URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.clear.frame(height: 180)
+            .overlay {
+                GeometryReader { geometry in
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+            .task {
+                guard image == nil, let url = mediaURL() else { return }
+                let thumbnail = await Task.detached(priority: .userInitiated) {
+                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                          let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 1200,
+                            kCGImageSourceShouldCacheImmediately: true
+                          ] as CFDictionary) else { return nil as UIImage? }
+                    return UIImage(cgImage: thumbnail)
+                }.value
+                guard !Task.isCancelled else { return }
+                image = thumbnail
+            }
+    }
+}
+
+private struct NoteDraft {
+    var text = ""
+    var editingId: String?
 }
 
 private struct NotesTabView: View {
@@ -813,8 +896,7 @@ private struct NotesTabView: View {
     let visit: Visit
     let palette: FieldPalette
 
-    @State private var noteText = ""
-    @State private var editingId: String?
+    @Binding var draft: NoteDraft
     @State private var summaryInput: FieldNoteSummary.Input?
 
     var body: some View {
@@ -831,7 +913,8 @@ private struct NotesTabView: View {
                 }
                 .pickerStyle(.menu)
 
-                TextEditor(text: $noteText)
+                TextEditor(text: $draft.text)
+                    .accessibilityLabel("Note text")
                     .frame(minHeight: 80)
                     .scrollContentBackground(.hidden)
                     .padding(8)
@@ -849,12 +932,11 @@ private struct NotesTabView: View {
                             .foregroundColor(store.audio.isRecording ? palette.dangerInk : palette.secondaryInk)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
-                    Button(editingId != nil ? "Update note" : "Save note") {
-                        store.saveNote(text: noteText, editingId: editingId)
-                        noteText = ""
-                        editingId = nil
+                    Button(draft.editingId != nil ? "Update note" : "Save note") {
+                        store.saveNote(text: draft.text, editingId: draft.editingId)
+                        draft = NoteDraft()
                     }
-                    .disabled(noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .font(.caption.bold())
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(palette.primaryBg).foregroundColor(palette.primaryInk)
@@ -886,8 +968,7 @@ private struct NotesTabView: View {
                         }
                         HStack(spacing: 8) {
                             Button(n.text.isEmpty ? "Add transcript" : "Edit text") {
-                                editingId = n.id
-                                noteText = n.text
+                                draft = NoteDraft(text: n.text, editingId: n.id)
                             }
                             .font(.caption.bold())
                             .foregroundColor(palette.secondaryInk)
