@@ -12,6 +12,7 @@ import { getPlantDef } from '../plants/catalog';
 import { loadGis } from './gis';
 import { fetch3DEP, type LidarTree } from './lidar';
 import type { PropertyReport } from './propertyCapture';
+import { eaveEstimate, FLOOR_ABOVE_GROUND_M } from './captureReport';
 
 /** The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside). */
 export const DESIGN_EXTENSION = 'gwnative';
@@ -37,13 +38,10 @@ export function designFileName(address: string): string {
 const isUS = (r: PropertyReport) =>
   Boolean(r.buildingRecord || r.parcel || /united states|\busa\b/i.test(r.resolvedAddress));
 
-/** Eave height above the floor: LiDAR eave height when measured, else assessor's or OpenStreetMap's floor count. */
+/** Eave height above the floor: LiDAR eave height when measured, else assessor's or OpenStreetMap's floor
+ *  count. The same estimate as the `_ruler` overlays and context.md's House section (eaveEstimate). */
 export function wallHeight(r: PropertyReport): number {
-  const eave = r.lidar?.building?.eaveM;
-  if (eave != null && eave > 2) return eave - 0.3;
-  const osmLevels = Number(r.buildingTags['building:levels']);
-  const stories = r.parcel?.stories ?? (Number.isFinite(osmLevels) && osmLevels > 0 ? osmLevels : 2);
-  return stories * 2.75;
+  return eaveEstimate(r).m - FLOOR_ABOVE_GROUND_M;
 }
 
 /** Roof style and pitch: LiDAR roof planes when measured (four+ major faces -> hip, one -> shed, else gable),
