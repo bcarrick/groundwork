@@ -125,3 +125,14 @@ test('the capture date is the local day', () => {
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   assert.ok(renderContextMarkdown(r).includes(`Captured by Groundwork on ${day} `));
 });
+
+test('context.md opens with the build that made it, then the prompt', () => {
+  const r = { ...report([]), generator: { app: 'Groundwork Native (Mac)', version: '0.1', build: '272', commit: 'c02b278', builtAt: '2026-12-11T14:00:00Z' } };
+  const md = renderContextMarkdown(r);
+  const lines = md.split('\n');
+  assert.equal(lines[2], 'Made with Groundwork Native (Mac) 0.1, build 272, commit c02b278, built 2026-12-11.');
+  assert.equal(lines.find((l) => l.startsWith('## ')), '## Prompt: build this property in Groundwork');
+  assert.ok(md.indexOf('### Message 2: build') < md.indexOf('## About this capture'));
+  assert.ok(renderContextMarkdown(report([])).includes('Made with an unstamped development build of Groundwork.'));
+  assert.ok(!/blender/i.test(md));
+});

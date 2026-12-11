@@ -35527,6 +35527,15 @@ How to work
 		].join("\n\n");
 	}
 	// src/gis/captureReport.ts
+	/** "Groundwork Native (Mac) 0.1, build 812, commit c02b278, built 2026-12-11". */
+	function generatorLabel(g) {
+		if (!g) return "an unstamped development build of Groundwork";
+		const parts = [g.version ? `${g.app} ${g.version}` : g.app];
+		if (g.build) parts.push(`build ${g.build}`);
+		parts.push(g.commit ? `commit ${g.commit}` : "development build");
+		if (g.builtAt) parts.push(`built ${g.builtAt.slice(0, 10)}`);
+		return parts.join(", ");
+	}
 	function bearingDeg(a, b) {
 		let d = Math.atan2(b.x - a.x, b.y - a.y) * 180 / Math.PI;
 		if (d < 0) d += 360;
@@ -35730,11 +35739,7 @@ How to work
 		const md = [];
 		md.push(`# Property context: ${report.address}`);
 		md.push("");
-		if (report.resolvedAddress !== report.address) {
-			md.push(`Matched as: ${report.resolvedAddress}.`);
-			md.push("");
-		}
-		md.push(`Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`);
+		md.push(`Made with ${generatorLabel(report.generator)}.`);
 		md.push("");
 		const check = report.addressCheck;
 		if (check && check.verdict !== "confirmed") {
@@ -35744,7 +35749,7 @@ How to work
 			md.push("");
 		}
 		const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
-		md.push("## How to use this file");
+		md.push("## Prompt: build this property in Groundwork");
 		md.push("");
 		md.push(`Open ${design} in Groundwork and connect Claude (Assistants). Then, in one Claude chat:`);
 		md.push("");
@@ -35758,6 +35763,14 @@ How to work
 		md.push("### Message 2: build");
 		md.push("");
 		md.push(...quote(buildCapturePrompt(report)));
+		md.push("");
+		md.push("## About this capture");
+		md.push("");
+		if (report.resolvedAddress !== report.address) {
+			md.push(`Matched as: ${report.resolvedAddress}.`);
+			md.push("");
+		}
+		md.push(`Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`);
 		md.push("");
 		const keys = startImages(report);
 		if (keys.length) {

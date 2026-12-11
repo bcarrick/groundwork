@@ -138,7 +138,7 @@ function fieldSummary(visit: PackageVisit, report: PropertyReport) {
       ...views3D(visit).map(({ set, view }) => `- [${oneLine(view.description)}](${view.file}) · ${set.source} · camera ${view.camera.map((c) => c.toFixed(1)).join(', ')} m`)] : []),
     '',
     '### Groundwork field visit instructions', '',
-    'Paste the two messages under "How to use this file" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
+    'Paste the two messages under "Prompt: build this property in Groundwork" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
   ].join('\n');
 }
 

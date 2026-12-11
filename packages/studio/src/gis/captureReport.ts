@@ -70,6 +70,31 @@ export interface SlopeInfo {
   sampledSizeM: number;
 }
 
+/** The app and build that made a capture, so captures from different versions can be told apart. */
+export interface CaptureGenerator {
+  /** "Groundwork Native (Mac)", "Groundwork Web", "Groundwork Windows"… */
+  app: string;
+  version?: string;
+  /** Commits on main when built. */
+  build?: string;
+  /** Short git commit, "+changes" when built with uncommitted edits. */
+  commit?: string;
+  /** ISO 8601 build time. */
+  builtAt?: string;
+  /** Where the app ran from (the Mac: ~/Applications or /Applications). */
+  location?: string;
+}
+
+/** "Groundwork Native (Mac) 0.1, build 812, commit c02b278, built 2026-12-11". */
+export function generatorLabel(g: CaptureGenerator | undefined): string {
+  if (!g) return 'an unstamped development build of Groundwork';
+  const parts = [g.version ? `${g.app} ${g.version}` : g.app];
+  if (g.build) parts.push(`build ${g.build}`);
+  parts.push(g.commit ? `commit ${g.commit}` : 'development build');
+  if (g.builtAt) parts.push(`built ${g.builtAt.slice(0, 10)}`);
+  return parts.join(', ');
+}
+
 export interface PropertyReport {
   address: string;
   resolvedAddress: string;
@@ -107,6 +132,8 @@ export interface PropertyReport {
   terrainSource?: string;
   /** The Groundwork design written into the capture folder ("<address>.gwnative"). */
   designFile?: string;
+  /** The app and build that made this capture. */
+  generator?: CaptureGenerator;
 }
 
 export function bearingDeg(a: Vec2, b: Vec2): number {
@@ -339,15 +366,9 @@ export function renderContextMarkdown(report: PropertyReport): string {
   const md: string[] = [];
   md.push(`# Property context: ${report.address}`);
   md.push('');
-  if (report.resolvedAddress !== report.address) {
-    md.push(`Matched as: ${report.resolvedAddress}.`);
-    md.push('');
-  }
-  md.push(
-    `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
-  );
+  // Which build made this capture, first, so captures from different versions are never mixed up.
+  md.push(`Made with ${generatorLabel(report.generator)}.`);
   md.push('');
-
   const check = report.addressCheck;
   if (check && check.verdict !== 'confirmed') {
     md.push('## Address check');
@@ -361,7 +382,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   }
 
   const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
-  md.push('## How to use this file');
+  md.push('## Prompt: build this property in Groundwork');
   md.push('');
   md.push(`Open ${design} in Groundwork and connect Claude (Assistants). Then, in one Claude chat:`);
   md.push('');
@@ -379,6 +400,17 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push('### Message 2: build');
   md.push('');
   md.push(...quote(buildCapturePrompt(report)));
+  md.push('');
+
+  md.push('## About this capture');
+  md.push('');
+  if (report.resolvedAddress !== report.address) {
+    md.push(`Matched as: ${report.resolvedAddress}.`);
+    md.push('');
+  }
+  md.push(
+    `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
+  );
   md.push('');
 
   const keys = startImages(report);

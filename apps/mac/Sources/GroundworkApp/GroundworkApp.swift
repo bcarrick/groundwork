@@ -27,6 +27,13 @@ struct GroundworkApp: App {
             PropertyCaptureCommands()
             CRMHubCommands()
             CommandGroup(after: .appInfo) {
+                // Which build this is (also on the capture window and at the top of each capture's context.md).
+                // Choosing it copies the version, to paste into a bug report.
+                Button("Version \(BuildInfo.short)") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("Groundwork Native \(BuildInfo.short)", forType: .string)
+                }
+                Divider()
                 Button("Add Connector to Antigravity (Gemini)…") { AntigravitySetup.install() }
                 Button("Add Connector to Claude Desktop…") { ClaudeDesktopSetup.install() }
             }
