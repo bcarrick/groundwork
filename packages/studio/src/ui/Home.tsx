@@ -337,7 +337,7 @@ export function Home() {
       <aside className="home-side">
         <div className="home-brand">
           <div className="brand-logo" style={{ width: 32, height: 32, borderRadius: 9 }}>
-            <Mountain color="#e8f5e9" size={18} />
+            <Mountain color="var(--on-accent, #e8f5e9)" size={18} />
           </div>
           <div>
             <div className="home-brand-title">Groundwork</div>
@@ -452,13 +452,13 @@ export function Home() {
           )}
           <div className="home-crumb" title={dirPath ?? navTitle}>
             {activeNav === 'recents' ? (
-              <Kanban size={14} color="#a6cbb0" />
+              <Kanban size={14} color="var(--accent-bright)" />
             ) : activeNav === 'clients' ? (
-              <Users size={14} color="#a6cbb0" />
+              <Users size={14} color="var(--accent-bright)" />
             ) : activeNav === 'field-visits' ? (
-              <Smartphone size={14} color="#a6cbb0" />
+              <Smartphone size={14} color="var(--accent-bright)" />
             ) : (
-              <FolderOpen size={14} color="#a6cbb0" />
+              <FolderOpen size={14} color="var(--accent-bright)" />
             )}
             <span>{dirPath ? baseName(dirPath) : navTitle}</span>
           </div>
@@ -474,7 +474,7 @@ export function Home() {
           )}
           <div className="grow" />
           <div className="home-search">
-            <Search size={14} color="#6e7785" />
+            <Search size={14} color="var(--text-3)" />
             <input
               placeholder={dirPath ? 'Filter folder…' : activeNav === 'clients' ? 'Search clients…' : activeNav === 'field-visits' ? 'Search visits…' : 'Search projects, clients, addresses…'}
               value={query}
@@ -594,7 +594,7 @@ export function Home() {
                         {entry.is_dir && entry.preview ? (
                           <Thumb path={entry.preview} className="folder-thumb" alt={entry.name} />
                         ) : entry.is_dir ? (
-                          <Folder size={17} color={entry.is_capture ? '#a6cbb0' : '#63a4ff'} />
+                          <Folder size={17} color={entry.is_capture ? 'var(--accent-bright)' : 'var(--blue)'} />
                         ) : (
                           <svg width="22" height="24" viewBox="0 0 24 26" style={{ flex: 'none' }} aria-hidden="true">
                             <path d="M4 1.5h11.5L20.5 6.5V22.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V3.5a2 2 0 0 1 2-2Z" fill="#f7f8f4" stroke="#9db0a0" strokeWidth="1.2" />

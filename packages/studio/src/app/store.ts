@@ -2,6 +2,7 @@
 import { produce, setAutoFreeze, type Draft } from 'immer';
 import { upgradeSavedFeatures, type FeatureFlags } from './features';
 import { useSyncExternalStore, useRef } from 'react';
+import type { StudioTheme } from './themes';
 import type { AnyObject, Project, StageId, Units } from '../model/types';
 import { newProject } from '../model/defaults';
 import { SiteModel } from '../model/site';
@@ -74,6 +75,7 @@ export interface Config {
   designer: string;
   logo: string;
   theme: 'light' | 'dark';
+  webTheme?: StudioTheme;
   /** Settings → Features: which feature groups are shown. Missing entries use the defaults in features.ts. */
   features?: FeatureFlags;
 }

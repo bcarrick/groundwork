@@ -186,6 +186,7 @@ function Config({ onClose }: { onClose: () => void }) {
   const set = (patch: Partial<typeof c>) => store.set((s) => ({ config: { ...s.config, ...patch } }));
   return (
     <Modal title="Settings" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      {edition.AppearanceSettings && <edition.AppearanceSettings />}
       <FeatureSettings />
       <div className="settings-group">General</div>
       <Row label="Units">

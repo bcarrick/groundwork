@@ -37,6 +37,8 @@ export interface Edition {
   cloud: CloudSync | null;
   /** The signed-in account on Home (sign out, manage access). */
   AccountChip: ComponentType | null;
+  /** Appearance preferences provided by the web app. */
+  AppearanceSettings?: ComponentType;
   fieldVisits: FieldVisitsInbox | null;
   /** Field note summaries reviewed in Groundwork Field, for the open project. */
   FieldSummariesList: ComponentType<{ variant?: 'desktop' | 'mobile' }> | null;
