@@ -7,9 +7,15 @@ public struct PropertyEvidence: Codable, Equatable, Sendable {
         public var outline: [PathPoint]?
         public var wallHeight: Double?
         public var openings: [Opening]?
+        /// The walls (footprint edges) the openings were surveyed on. When given, only those walls'
+        /// openings are replaced and the rest keep theirs; when nil, `openings` replaces them all.
+        public var edges: [Int]?
     }
 
     public struct Plant: Codable, Equatable, Sendable {
+        /// The capture's label for the plant (T1, S2…), kept as the plant's name.
+        public var id: String?
+        /// A Groundwork species ID, or a botanical or common name that matches one.
         public var species: String
         public var location: Vec2
         public var height: Double?
@@ -53,17 +59,25 @@ public struct PropertyEvidence: Codable, Equatable, Sendable {
                     let length = hypot(b.x-a.x, b.y-a.y)
                     return opening.offset >= opening.width/2 && opening.offset <= length-opening.width/2
                 }) else { throw ToolError("A surveyed opening doesn’t fit its wall or repeats an opening ID.") }
-                house.openings = openings
+                if let edges = facade.edges, facade.outline == nil {
+                    let surveyed = Set(edges).union(openings.map(\.edge))
+                    house.openings = house.openings.filter { !surveyed.contains($0.edge) } + openings
+                } else {
+                    house.openings = openings
+                }
             }
             result.objects[index] = .house(house)
         }
         if let plants {
             let mapped = try plants.map { record -> DesignObject in
-                guard let species = Catalog.shared.plant(record.species), record.location.x.isFinite, record.location.y.isFinite,
-                      (record.height ?? 1) > 0, (record.spread ?? 1) > 0 else {
-                    throw ToolError("A field plant has an unknown species ID or invalid dimensions.")
+                guard let species = Self.species(record.species) else {
+                    throw ToolError("“\(record.species)”\(record.id.map { " (\($0))" } ?? "") isn’t a Groundwork species. Use a species ID from the capture’s context.md, or a botanical name in the catalog.")
                 }
-                var plant = Factory.plant(record.species, x: record.location.x, y: record.location.y)
+                guard record.location.x.isFinite, record.location.y.isFinite, (record.height ?? 1) > 0, (record.spread ?? 1) > 0 else {
+                    throw ToolError("A field plant has invalid dimensions.")
+                }
+                var plant = Factory.plant(species.id, x: record.location.x, y: record.location.y)
+                if let id = record.id { plant.name = "\(id) \(species.common)" }
                 plant.estimatedExisting = true
                 plant.identifiedBy = source
                 if let height = record.height, species.height > 0 { plant.scale = height / species.height }
@@ -83,5 +97,23 @@ public struct PropertyEvidence: Codable, Equatable, Sendable {
         if !sources.contains(source) { sources.append(source) }
         result.propertyEvidenceSources = sources
         project = result
+    }
+
+    /// A catalog plant by ID, else by botanical or common name (case and punctuation ignored), else
+    /// by botanical genus and species alone (so a cultivar name or a missing one still matches).
+    public static func species(_ name: String) -> PlantDef? {
+        if let p = Catalog.shared.plant(name) { return p }
+        func norm(_ s: String) -> String {
+            s.lowercased().replacingOccurrences(of: "‘", with: "'").replacingOccurrences(of: "’", with: "'")
+                .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'")).inverted).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        let n = norm(name)
+        guard !n.isEmpty else { return nil }
+        let plants = Catalog.shared.plants
+        if let p = plants.first(where: { norm($0.id) == n || norm($0.botanical) == n || norm($0.common) == n }) { return p }
+        func binomial(_ s: String) -> String { norm(s).split(separator: " ").filter { !$0.contains("'") }.prefix(2).joined(separator: " ") }
+        let b = binomial(name)
+        guard b.contains(" ") else { return nil }
+        return plants.first { binomial($0.botanical) == b }
     }
 }

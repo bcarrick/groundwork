@@ -129,6 +129,8 @@ public enum CaptureImport {
                 plant.scale = max(0.12, min(3, tree.heightM / def.height))
                 plant.crownScale = max(0.3, min(3, tree.crownRadiusM * 2 / (def.spread * plant.scale)))
                 plant.estimatedExisting = true
+                // The capture's label (T1…), so a survey naming that tree's species is easy to match up.
+                if let id = tree.id { plant.name = "\(id) (species to confirm)" }
                 p.objects.append(.plant(plant))
             }
             for shrub in (l.shrubs ?? []) where inside(shrub.x, shrub.y) {
@@ -138,6 +140,7 @@ public enum CaptureImport {
                 plant.scale = max(0.18, min(2, shrub.heightM / def.height))
                 plant.crownScale = max(0.35, min(3, sqrt(shrub.areaM2 * 4 / .pi) / (def.spread * plant.scale)))
                 plant.estimatedExisting = true
+                if let id = shrub.id { plant.name = "\(id) (species to confirm)" }
                 p.objects.append(.plant(plant))
             }
         }

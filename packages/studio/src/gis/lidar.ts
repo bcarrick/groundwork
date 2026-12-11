@@ -31,6 +31,8 @@ export interface LidarTree {
   crownRadiusM: number;
   /** Inside the tax parcel's lot lines, when the lot is known. */
   onLot?: boolean;
+  /** T1, T2…: the label in context.md and on the plant photos. */
+  id?: string;
 }
 
 /** A patch of low vegetation (0.5-3 m): a shrub, hedge, or group of them. */
@@ -40,6 +42,8 @@ export interface LidarShrub {
   areaM2: number;
   heightM: number;
   lengthM: number;
+  /** S1, S2…: the label in context.md. */
+  id?: string;
 }
 
 export interface LidarSummary {
@@ -70,6 +74,22 @@ export const USGS_3DEP_TERRAIN_CREDIT =
  * Reads an uncompressed, single-band, 32-bit IEEE754 float TIFF (tiled or stripped, little or big endian).
  * Port of `GIS.floatTIFF` in Groundwork Native's `Lidar.swift`.
  */
+/**
+ * Labels every tree T1, T2… (on the lot first, then nearest the house) and every shrub patch S1, S2…
+ * (nearest first), and keeps both lists in that order, so context.md, the photos and a returned survey
+ * name each plant the same way. Matches Groundwork Native's LidarSummary.assignPlantIDs.
+ */
+export function assignPlantIDs(summary: LidarSummary): LidarSummary {
+  const onLot = (t: LidarTree) => t.onLot ?? Math.hypot(t.x, t.y) < 30;
+  const trees = [...summary.trees]
+    .sort((a, b) => (onLot(a) !== onLot(b) ? (onLot(a) ? -1 : 1) : Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)))
+    .map((t, i) => ({ ...t, id: `T${i + 1}` }));
+  const shrubs = summary.shrubs
+    ? [...summary.shrubs].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)).map((s, i) => ({ ...s, id: `S${i + 1}` }))
+    : undefined;
+  return { ...summary, trees, ...(shrubs ? { shrubs } : {}) };
+}
+
 export function floatTIFF(bytes: Uint8Array): { width: number; height: number; pixels: Float32Array } | null {
   if (bytes.byteLength <= 8) return null;
   const b0 = bytes[0];

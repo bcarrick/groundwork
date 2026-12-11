@@ -260,6 +260,9 @@ struct PropertyCaptureView: View {
                 if model.options.streetView {
                     Toggle("Close-ups of the front, entry, beds and side yards (about 15 more images)", isOn: $model.options.closeups)
                         .font(.callout)
+                    Toggle("Photos of each tree the street can see, for naming species (needs lidar; up to \(PropertyCaptureEngine.treePhotoLimit(model.options.coverage) * 2) more images)", isOn: $model.options.treePhotos)
+                        .font(.callout)
+                        .disabled(!model.options.lidar)
                     SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
                     HStack {
                         Text("Saved in your keychain and sent only to Google.").font(.caption).foregroundStyle(.secondary)

@@ -32,6 +32,7 @@ import {
 } from './captureTarget';
 import {
   analyzeLidar,
+  assignPlantIDs,
   fetch3DEP,
   USGS_3DEP_TERRAIN_CREDIT,
   type LidarSummary,
@@ -689,6 +690,11 @@ export function buildCapturePrompt(report: PropertyReport): string {
   lines.push(
     'Task: use Groundwork (via its MCP server tools) to build and render a 3D landscaping design for this property from the inputs below and the attached context.md and photos.',
   );
+  lines.push(
+    lidar && lidar.trees.length
+      ? 'Priority: the existing landscape first, then the yard, then the house. 1) For each tree (T1…) and shrub patch (S1…) in the Landscape inventory, name the species from the photos with a confidence (high, medium, low), and swap the design\'s placeholder species (plants named "T1 (species to confirm)"…) for the closest catalog species, keeping their measured positions and sizes. 2) Trace beds, lawn, driveway, walks, patios and fences from the aerial. 3) Only then fix the house: place the windows, doors and garage doors you see in the street photos on the right walls, replacing the evenly spaced estimates.'
+      : 'Priority: the existing landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, fences), then the house (windows, doors and garage doors where the street photos show them).',
+  );
 
   const have: string[] = [];
   if (hasStreet) have.push(plural(street.length, 'Street View photo'));
@@ -1054,7 +1060,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push('## Landscape inventory');
     md.push('');
     md.push(
-      'What the data shows growing around the house. Lidar gives positions and sizes but not species; identify them in the street-level photos listed below.',
+      "The landscape matters most in this model, so start here. Lidar measured each plant's position, height and spread; it can't tell species. Every tree has an ID (T1…) and every shrub patch an ID (S1…); use them when naming species.",
     );
     md.push('');
     if (report.lidar) {
@@ -1062,18 +1068,19 @@ export function renderContextMarkdown(report: PropertyReport): string {
       if (l.canopyOnLotPercent != null) {
         md.push(`- Tree canopy covers about ${f(l.canopyOnLotPercent, 0)} % of the lot.`);
       }
+      // Already in ID order (on the lot, then nearest); older captures without IDs sort by distance.
       const lotTrees = l.trees
         .filter((t) => t.onLot ?? Math.hypot(t.x, t.y) < 30)
-        .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+        .sort((a, b) => (a.id && b.id ? 0 : Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)));
       if (lotTrees.length > 0) {
         const whereHdr = l.trees[0]?.onLot !== undefined ? 'on the lot' : 'within 30 m';
         md.push(`- Trees ${whereHdr} (${lotTrees.length}), nearest first:`);
         md.push('');
-        md.push('| Where | x, y (m) | Height | Crown spread |');
-        md.push('|---|---|---|---|');
+        md.push('| ID | Where | x, y (m) | Height | Crown spread |');
+        md.push('|---|---|---|---|---|');
         for (const t of lotTrees.slice(0, 30)) {
           md.push(
-            `| ${yardDescription(report, t.x, t.y)} | (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m (${f(t.heightM * 3.28084, 0)} ft) | ${f(t.crownRadiusM * 2)} m |`,
+            `| ${t.id ?? ''} | ${yardDescription(report, t.x, t.y)} | (${f(t.x)}, ${f(t.y)}) | ${f(t.heightM)} m (${f(t.heightM * 3.28084, 0)} ft) | ${f(t.crownRadiusM * 2)} m |`,
           );
         }
         md.push('');
@@ -1083,11 +1090,11 @@ export function renderContextMarkdown(report: PropertyReport): string {
           "- Low plantings (0.5–3 m tall: shrubs, hedges, bed plantings; lidar can't tell these from fences or parked cars, so check the photos):",
         );
         md.push('');
-        md.push('| Where | x, y (m) | Height | Size |');
-        md.push('|---|---|---|---|');
+        md.push('| ID | Where | x, y (m) | Height | Size |');
+        md.push('|---|---|---|---|---|');
         for (const sh of l.shrubs.slice(0, 25)) {
           md.push(
-            `| ${yardDescription(report, sh.x, sh.y)} | (${f(sh.x)}, ${f(sh.y)}) | ${f(sh.heightM)} m | ${f(sh.areaM2, 0)} m², ${f(sh.lengthM)} m long |`,
+            `| ${sh.id ?? ''} | ${yardDescription(report, sh.x, sh.y)} | (${f(sh.x)}, ${f(sh.y)}) | ${f(sh.heightM)} m | ${f(sh.areaM2, 0)} m², ${f(sh.lengthM)} m long |`,
           );
         }
         md.push('');
@@ -1113,7 +1120,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
     }
     md.push('');
     md.push(
-      "When modeling, list each bed's outline and each plant's species, position and mature size; ask for species from the photos where the leaves, bark or form are clear, and say when a guess is uncertain.",
+      'For each tree and shrub, name the species from the photos (leaf shape, needles, bark, branching, form, flowers or fruit, fall color), with a confidence: high when a photo shows leaves or bark clearly, low when only the aerial shows it. Then describe each bed (outline, edging, mulch, what grows in it), the lawn, hedges and hardscape.',
     );
     md.push('');
   }
@@ -1129,11 +1136,11 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push('');
   }
 
-  const keys = report.images.filter((im) => im.key);
+  const keys = startImages(report);
   if (keys.length) {
     md.push('## Start with these images');
     md.push('');
-    md.push('If you can only attach a few files, attach this file plus these:');
+    md.push('Attach this file plus these, in this order: the landscape first, then the yard, then the house.');
     md.push('');
     for (const im of keys) md.push(`- \`${im.file}\`: ${im.description}`);
     md.push('');
@@ -1192,7 +1199,61 @@ export function renderContextMarkdown(report: PropertyReport): string {
   for (const s of report.sources) md.push(`- ${s}`);
   md.push("- Imagery stays subject to its provider's terms: keep it for your own reference and modeling, and don't republish it.");
   md.push('');
-  return md.join('\n');
+  return landscapeFirst(md).join('\n');
+}
+
+const SECTION_ORDER = [
+  'Address check',
+  'Prompt to build the model',
+  'Start with these images',
+  'Coordinate system',
+  'Landscape inventory',
+  'Site',
+  'Lot and assessor record',
+  'Main building',
+  'Lidar measurements',
+  'Location',
+  'Groundwork design',
+  'Image index',
+  'Notes from the capture',
+  'Sources and terms',
+];
+
+/** Puts context.md's sections in the order they matter: what to attach, then the landscape, the yard and the house, with reference material last (as Groundwork Native does). */
+export function landscapeFirst(lines: string[]): string[] {
+  const head: string[] = [];
+  const sections: Array<{ title: string; lines: string[] }> = [];
+  for (const line of lines) {
+    if (line.startsWith('## ')) sections.push({ title: line.slice(3), lines: [line] });
+    else if (!sections.length) head.push(line);
+    else sections[sections.length - 1].lines.push(line);
+  }
+  const rank = (t: string) => {
+    const i = SECTION_ORDER.indexOf(t);
+    return i < 0 ? SECTION_ORDER.length : i;
+  };
+  const ranked = sections.map((sec, i) => ({ sec, i })).sort((a, b) => rank(a.sec.title) - rank(b.sec.title) || a.i - b.i);
+  return [...head, ...ranked.flatMap((r) => r.sec.lines)];
+}
+
+/** Images to attach, most useful for the landscape first, at most 15 (one Claude message holds about 20). */
+export function startImages(report: PropertyReport): CapturedImage[] {
+  const rank = (im: CapturedImage): number | undefined => {
+    const file = im.file;
+    if (file.includes('/closeups/') && (file.includes('beds') || file.includes('yard') || file.includes('-side'))) return 2;
+    if (file.includes('/closeups/') && file.endsWith('_front.jpg') && im.key) return 4;
+    if (!im.key) return undefined;
+    if (im.kind === 'aerial') return /annotated/.test(file) ? 0 : 6;
+    if (im.kind === 'street') return 3;
+    if (im.kind === 'contact-sheet') return 9;
+    return 8;
+  };
+  return report.images
+    .map((im, i) => ({ im, i, r: rank(im) }))
+    .filter((e): e is { im: CapturedImage; i: number; r: number } => e.r !== undefined)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .slice(0, 15)
+    .map((e) => e.im);
 }
 
 export async function runPropertyCapture(params: {
@@ -1570,7 +1631,7 @@ export async function runPropertyCapture(params: {
         },
       })
         .then((summary) => {
-          report.lidar = summary;
+          report.lidar = assignPlantIDs(summary);
           report.sources.push(`Lidar: USGS 3DEP ${summary.survey} (public domain), read with laspy`);
           const ridgeTxt = summary.building ? `roof ridge ${summary.building.ridgeM.toFixed(1)} m, ` : '';
           finishLidar(`Done: ${ridgeTxt}${summary.trees.length} trees, survey ${summary.survey}`);
