@@ -8,10 +8,12 @@
 import { queryOverpass } from './overpass';
 import {
   createUniqueFolderNative,
+  nativeFetchBytes,
   nativeFetchDataUrl,
   nativeFetchText,
   writeCaptureFileNative,
 } from '@groundwork/platform';
+import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DShot } from './orbit3d';
 import { metersPerPixel, toLocal } from './gis';
 import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
 import { projectFileText } from '../app/interop';
@@ -88,6 +90,8 @@ export interface CaptureOptions {
   osmMap: boolean;
   streetView: boolean;
   googleSatellite: boolean;
+  /** Google Photorealistic 3D Tiles views around the property (Map Tiles API, uses the Google key). */
+  google3d?: boolean;
   coverage: CoverageLevel;
   /** USGS 3DEP LiDAR point cloud from The National Map (US only; sets up Python on first use). */
   lidar?: boolean;
@@ -107,7 +111,7 @@ export interface AddressMatch {
 export interface CapturedImage {
   file: string;
   source: string;
-  kind: 'aerial' | 'map' | 'street' | 'contact-sheet';
+  kind: 'aerial' | 'map' | 'street' | 'orbit' | 'contact-sheet';
   description: string;
   headingDeg?: number;
   lookDownDeg?: number;
@@ -666,6 +670,7 @@ export function buildCapturePrompt(report: PropertyReport): string {
   };
 
   const street = report.images.filter((im) => im.kind === 'street');
+  const orbit = report.images.filter((im) => im.kind === 'orbit');
   const paidAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && isPaidImage(im));
   const publicAerial = report.images.filter((im) => (im.kind === 'aerial' || im.kind === 'map') && !isPaidImage(im));
   const sheets = report.images.filter((im) => im.kind === 'contact-sheet');
@@ -701,6 +706,7 @@ export function buildCapturePrompt(report: PropertyReport): string {
 
   const have: string[] = [];
   if (hasStreet) have.push(plural(street.length, 'Street View photo'));
+  if (orbit.length) have.push(plural(orbit.length, 'Google 3D view'));
   if (paidAerial.length) have.push(plural(paidAerial.length, 'Google satellite image'));
   if (publicAerial.length) have.push(plural(publicAerial.length, 'public aerial/map image'));
   if (hasFootprint) have.push('building outline');
@@ -728,8 +734,8 @@ export function buildCapturePrompt(report: PropertyReport): string {
   lines.push('Trust order:');
   lines.push('1) HIGHEST, field-visit photos taken on site: none in this capture (if the user attaches on-site photos, trust them over everything else).');
   lines.push(
-    hasStreet || paidAerial.length
-      ? "2) HIGH, Street View and other paid imagery (costly to reacquire): use for the facade, entries, the street-facing yard and anything field photos don't cover."
+    hasStreet || paidAerial.length || orbit.length
+      ? `2) HIGH, Street View${orbit.length ? ', Google 3D views' : ''} and other paid imagery (costly to reacquire): use for the facade, entries, the street-facing yard${orbit.length ? ', the back and side yards the street can\'t see' : ''} and anything field photos don't cover.`
       : '2) HIGH, Street View and other paid imagery: none captured.',
   );
   lines.push(
@@ -744,6 +750,11 @@ export function buildCapturePrompt(report: PropertyReport): string {
   if (report.osmLookupError) lines.push('OpenStreetMap failed: a missing outline or feature means unknown, not absent.');
 
   if (hasStreet) lines.push(`Street View files: ${street.map(imageLabel).join('; ')}.`);
+  if (orbit.length) {
+    lines.push(
+      `Google 3D view files (photogrammetry mesh, landscape first; use them for where beds, lawn, hardscape and plant masses sit and how tall they are, not for species): ${orbit.map(imageLabel).join('; ')}.`,
+    );
+  }
   const aerialFiles = [...paidAerial, ...publicAerial].map(imageLabel);
   if (aerialFiles.length || sheets.length) {
     lines.push(
@@ -751,7 +762,7 @@ export function buildCapturePrompt(report: PropertyReport): string {
     );
   }
   lines.push(
-    aerialFiles.length || hasStreet || sheets.length
+    aerialFiles.length || hasStreet || orbit.length || sheets.length
       ? 'Refer to images only by the file names above; do not invent others.'
       : 'No image files were captured; do not refer to any image by name.',
   );
@@ -1155,6 +1166,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
     ['aerial', 'Top-down aerial'],
     ['map', 'Maps'],
     ['street', 'Street level'],
+    ['orbit', '3D views (landscape, yard, then house)'],
     ['contact-sheet', 'Contact sheets'],
   ];
   for (const [kind, title] of groups) {
@@ -1248,6 +1260,8 @@ export function startImages(report: PropertyReport): CapturedImage[] {
     if (!im.key) return undefined;
     if (im.kind === 'aerial') return /annotated/.test(file) ? 0 : 6;
     if (im.kind === 'street') return 3;
+    // The yard from above in 3D shows beds and plant masses better than the flat aerial.
+    if (im.kind === 'orbit') return 5;
     if (im.kind === 'contact-sheet') return 9;
     return 8;
   };
@@ -1302,6 +1316,7 @@ export async function runPropertyCapture(params: {
     (options.osmMap ? 1 : 0) +
     (options.googleSatellite && googleKey ? 1 : 0) +
     (options.streetView && googleKey ? svRings.length + streetViewPanoLimit(options.coverage) * 4 : 0) +
+    (options.google3d && googleKey ? orbit3DPlan(options.coverage).length : 0) +
     3;
 
   let lastMessage = '';
@@ -1331,6 +1346,74 @@ export async function runPropertyCapture(params: {
   };
 
   let buildingSize: number | undefined;
+
+  /** Google 3D views: one billed root request per capture, every view framed on the lot. */
+  const captureGoogle3D = async (coverage: CoverageLevel) => {
+    const plan = orbit3DPlan(coverage);
+    const { target, baseDistance } = orbit3DFraming(report);
+    emit('Loading Google 3D tiles…');
+    let saved = 0;
+    try {
+      const { captureGoogle3DViews } = await import('./google3dTiles');
+      const res = await captureGoogle3DViews({
+        apiKey: googleKey,
+        lat: report.lat,
+        lon: report.lon,
+        target,
+        baseDistance,
+        shots: plan,
+        fetchBytes: (url) => nativeFetchBytes(url, { timeoutSecs: 60 }),
+        signal,
+        onStatus: (m) => emit(m),
+        onShot: async (r, shot: Orbit3DShot, i) => {
+          if (!r) return step('3D view failed');
+          const file = orbit3DFileName(shot, baseDistance);
+          await saveJpeg(file, r.dataUrl);
+          const from = compass(shot.headingDeg + 180);
+          const what =
+            shot.ring === 'landscape'
+              ? `Wide view of the lot, its trees and the neighbors, from the ${from}`
+              : shot.ring === 'yard'
+                ? `The yard from above, from the ${from}: beds, lawn and plantings`
+                : shot.ring === 'yard-low'
+                  ? `The yard at a low angle, from the ${from}: plant masses, heights and edges`
+                  : `The house and its foundation plantings, from the ${from}`;
+          report.images.push({
+            file,
+            source: 'Google Photorealistic 3D Tiles',
+            kind: 'orbit',
+            description: what,
+            headingDeg: shot.headingDeg,
+            lookDownDeg: shot.lookDownDeg,
+            distanceM: r.distanceM,
+            camera: r.camera,
+            fovDeg: ORBIT3D_FOV,
+            key: isKeyOrbit3D(shot),
+          });
+          saved++;
+          step(`3D view ${i + 1} of ${plan.length} saved (${shot.ring === 'yard-low' ? 'yard, low' : shot.ring})`, r.dataUrl, file);
+        },
+      });
+      if (res.error) {
+        report.notes.push(res.error);
+        total -= plan.length - saved;
+        step('Google 3D views unavailable');
+        return;
+      }
+      report.sources.push(
+        `3D views: Google Photorealistic 3D Tiles (Map Tiles API, used with your API key; Google's terms apply)${res.attribution ? `. Data: ${res.attribution}` : ''}`,
+      );
+      report.notes.push(
+        `Google 3D views (3d-orbit/) are Google's photogrammetry mesh, aimed at the ground ${target[0] || target[1] ? `at the lot's center (${target[0]}, ${target[1]})` : 'at the house'} and taken landscape first: wide views, the yard from above and low, then the house. Use them for where beds, lawn, hardscape and plant masses are and how tall they are; trees and shrubs look melted in the mesh, so name species from the street photos. Camera positions are meters from the house center, z above the ground at the aim point.`,
+      );
+      if (res.lowDetail) report.notes.push('Some Google 3D views were saved before every detailed tile loaded, so they may look soft.');
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') throw e;
+      report.notes.push(`Google 3D views failed: ${e instanceof Error ? e.message : String(e)}`);
+      total -= plan.length - saved;
+      step('Google 3D views failed');
+    }
+  };
 
   try {
     emit(`Starting capture of ${report.address}…`);
@@ -1922,6 +2005,17 @@ export async function runPropertyCapture(params: {
       }
     }
 
+    // 7. Google 3D views (Photorealistic 3D Tiles), landscape first: neighborhood, yard from above, yard low, house
+    if (options.google3d) {
+      if (!googleKey) {
+        report.notes.push('Google 3D views were skipped: no API key was set.');
+      } else {
+        checkAbort();
+        await captureGoogle3D(options.coverage);
+        await writeReportFiles();
+      }
+    }
+
     // Wait for background LiDAR analysis before building the Groundwork design
     checkAbort();
     if (lidarRunning) {
@@ -1933,12 +2027,13 @@ export async function runPropertyCapture(params: {
       await writeReportFiles();
     }
 
-    // 7. Contact sheets
+    // 8. Contact sheets
     checkAbort();
     emit('Making contact sheets…');
     for (const [kind, fileName, title] of [
       ['aerial', 'contact_sheet_aerial.jpg', 'Aerial & Maps'],
       ['street', 'contact_sheet_street_level.jpg', 'Street level'],
+      ['orbit', 'contact_sheet_3d_orbit.jpg', '3D views'],
     ] as const) {
       const list = report.images.filter((im) => im.kind === kind || (kind === 'aerial' && im.kind === 'map'));
       const entries = list
@@ -1959,7 +2054,7 @@ export async function runPropertyCapture(params: {
     }
     step('Contact sheets done');
 
-    // 8. Groundwork design: house, lot lines, neighbors, LiDAR trees/shrubs, aerial, 1 m 3DEP terrain, and Street View cameras
+    // 9. Groundwork design: house, lot lines, neighbors, LiDAR trees/shrubs, aerial, 1 m 3DEP terrain, and Street View cameras
     checkAbort();
     let design: Project | undefined;
     emit('Writing the Groundwork design…');
@@ -1978,9 +2073,9 @@ export async function runPropertyCapture(params: {
     }
     step(report.designFile ? `Groundwork design saved (${report.designFile})` : 'Groundwork design skipped');
 
-    // 9. Final context.md + metadata.json
+    // 10. Final context.md + metadata.json
     report.notes.push(
-      'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only).',
+      'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only; Google 3D views stand in for Flyover here).',
     );
     await writeReportFiles();
     step('Capture complete — context.md written');

@@ -180,7 +180,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 function photoViews(r: PropertyReport): SavedCamera[] {
   const shots = r.images.filter((im) => im.source === 'Google Street View' && im.camera && im.headingDeg !== undefined && !im.file.includes('/numbers/'));
   const chosen = [...shots.filter((im) => im.file.includes('/closeups/')), ...shots.filter((im) => !im.file.includes('/closeups/'))].slice(0, 24);
-  return chosen.map((im, i) => {
+  const views = chosen.map((im, i) => {
     const c = im.camera!;
     const h = (im.headingDeg! * Math.PI) / 180;
     const pitch = (-(im.lookDownDeg ?? 0) * Math.PI) / 180;
@@ -190,6 +190,23 @@ function photoViews(r: PropertyReport): SavedCamera[] {
     const name = (im.file.split('/').pop() ?? im.file).replace('.jpg', '');
     return { id: `capture-${i + 1}`, name: `Photo: ${name}`, position: eye.map(r3) as [number, number, number], target, fov: im.fovDeg ?? 60 };
   });
+  return [...orbitViews(r), ...views];
+}
+
+/** A saved view for each key Google 3D view (the yard from above), aimed where the photo was: landscape first. */
+function orbitViews(r: PropertyReport): SavedCamera[] {
+  return r.images
+    .filter((im) => im.kind === 'orbit' && im.key && im.camera && im.headingDeg !== undefined && im.lookDownDeg !== undefined)
+    .map((im, i) => {
+      const c = im.camera!;
+      const h = (im.headingDeg! * Math.PI) / 180, p = (im.lookDownDeg! * Math.PI) / 180;
+      const eye: [number, number, number] = [c[0], c[2], -c[1]];
+      // The aim point is on the ground, straight along the view from the camera.
+      const run = c[2] / Math.tan(p);
+      const target: [number, number, number] = [r3(c[0] + Math.sin(h) * run), 0, r3(-(c[1] + Math.cos(h) * run))];
+      const name = (im.file.split('/').pop() ?? im.file).replace('.jpg', '');
+      return { id: `capture-3d-${i + 1}`, name: `Photo: ${name}`, position: eye.map(r3) as [number, number, number], target, fov: im.fovDeg ?? 45 };
+    });
 }
 
 /** An overview from the street side of the house, 25 degrees off its front. */
