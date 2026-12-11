@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Windows runner minutes cost twice Linux minutes: a newer main push replaces a build still running. Tagged
 # releases always finish.
@@ -33,6 +33,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -43,9 +45,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './apps/windows/src-tauri/mcp -> target'
 
@@ -73,8 +75,21 @@ jobs:
           path: apps/winui/installer/Output/*
           if-no-files-found: error
 
-      - name: Publish GitHub Release on winui-v* tags
-        if: startsWith(github.ref, 'refs/tags/winui-v')
-        uses: softprops/action-gh-release@v2
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/winui-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download WinUI release artifacts
+        uses: actions/download-artifact@v4
         with:
-          files: apps/winui/installer/Output/*
+          name: Groundwork-WinUI
+          path: release-assets
+
+      - name: Publish GitHub Release on winui-v* tags
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: release-assets/*
