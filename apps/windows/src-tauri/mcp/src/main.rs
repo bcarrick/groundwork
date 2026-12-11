@@ -14,7 +14,51 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::StatusCode;
+use tungstenite::protocol::frame::coding::CloseCode;
+use tungstenite::protocol::CloseFrame;
 use tungstenite::{Message, WebSocket};
+
+/// How long a tool call waits for the app to connect before failing. The app retries every few
+/// seconds, so a call made right after the user turns the assistant on still goes through.
+const CONNECT_GRACE: Duration = Duration::from_secs(12);
+/// Sent through the outbound queue to close the app's connection with a reason.
+const CLOSE_MARKER: &str = "\u{0}close";
+const CONNECTOR_VERSION: &str = "0.2.0";
+
+/// The assistant app on the other end of MCP (from initialize's clientInfo), shown in Groundwork.
+static MCP_CLIENT: Mutex<Option<String>> = Mutex::new(None);
+
+fn pretty_client_name(name: &str, version: Option<&str>) -> String {
+    let lower = name.to_lowercase();
+    let pretty = if lower.contains("claude-ai") || lower.contains("claude desktop") {
+        "Claude Desktop".to_string()
+    } else if lower.contains("claude-code") {
+        "Claude Code".to_string()
+    } else if lower.contains("codex") {
+        "Codex".to_string()
+    } else if lower.contains("antigravity") || lower.contains("gemini") {
+        "Antigravity".to_string()
+    } else {
+        name.to_string()
+    };
+    match version {
+        Some(v) if !v.is_empty() => format!("{pretty} {v}"),
+        _ => pretty,
+    }
+}
+
+fn welcome_message(client: ClientKind, port: u16) -> String {
+    json!({
+        "type": "welcome",
+        "connector": "groundwork-mcp",
+        "version": CONNECTOR_VERSION,
+        "client": match client { ClientKind::Claude => "claude", ClientKind::ChatGpt => "chatgpt", ClientKind::Gemini => "gemini" },
+        "clientLabel": client.name(),
+        "mcpClient": MCP_CLIENT.lock().unwrap().clone(),
+        "port": port
+    })
+    .to_string()
+}
 
 const TOOL_SCHEMAS_JSON: &str = include_str!("tool_schemas.json");
 const PORTS_PER_CLIENT: u16 = 10;
@@ -113,6 +157,9 @@ struct BridgeState {
     outbound: Option<mpsc::Sender<String>>,
     pending: HashMap<String, mpsc::Sender<Value>>,
     next_id: u64,
+    /// Which app connection is current. An older one (another window) is closed when a new one arrives.
+    conn_id: u64,
+    ever_connected: bool,
 }
 
 struct Bridge {
@@ -150,13 +197,15 @@ impl Bridge {
             outbound: None,
             pending: HashMap::new(),
             next_id: 1,
+            conn_id: 0,
+            ever_connected: false,
         }));
         let state_bg = Arc::clone(&state);
 
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let st = Arc::clone(&state_bg);
-                thread::spawn(move || handle_ws(stream, st));
+                thread::spawn(move || handle_ws(stream, st, client, bound_port));
             }
         });
 
@@ -166,12 +215,40 @@ impl Bridge {
         }
     }
 
+    /// Waits up to `grace` for the app to connect.
+    fn wait_for_app(&self, grace: Duration) -> bool {
+        let until = Instant::now() + grace;
+        loop {
+            if self.state.lock().unwrap().outbound.is_some() {
+                return true;
+            }
+            if Instant::now() >= until {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Closes the app's connection with a reason it can show (the assistant closed the connector).
+    fn close_app(&self) {
+        if let Some(tx) = self.state.lock().unwrap().outbound.clone() {
+            let _ = tx.send(CLOSE_MARKER.to_string());
+        }
+    }
+
     fn call(&self, client: ClientKind, tool: &str, args: Value, timeout: Duration) -> Result<Value, String> {
+        self.wait_for_app(CONNECT_GRACE);
         let (call_id, rx) = {
             let mut guard = self.state.lock().unwrap();
+            let ever = guard.ever_connected;
             let tx_out = guard.outbound.clone().ok_or_else(|| {
+                let what = if ever {
+                    "Groundwork Windows disconnected and has not come back."
+                } else {
+                    "Groundwork Windows has not connected to this connector yet."
+                };
                 format!(
-                    "Groundwork Windows is not connected on port {}. {}",
+                    "{what} (The connector is listening on port {}.) Ask the user to open Groundwork Windows and turn the assistant on: {} No Assistants button? Turn on Settings > Features > AI assistants. The dot turns green when connected. Then try again.",
                     self.port,
                     client.connect_instructions()
                 )
@@ -184,7 +261,8 @@ impl Bridge {
                 "type": "call",
                 "id": id,
                 "tool": tool,
-                "args": args
+                "args": args,
+                "timeoutMs": timeout.as_millis() as u64
             })
             .to_string();
             if tx_out.send(payload).is_err() {
@@ -203,13 +281,16 @@ impl Bridge {
             Err(_) => {
                 let mut guard = self.state.lock().unwrap();
                 guard.pending.remove(&call_id);
-                Err(format!("Timed out waiting for Groundwork Windows to run {tool}."))
+                Err(format!(
+                    "Groundwork Windows did not finish {tool} within {} s. It may still be busy (large renders and address lookups are slow). Call get_design to see what was applied before retrying.",
+                    timeout.as_secs()
+                ))
             }
         }
     }
 }
 
-fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>) {
+fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>, client: ClientKind, port: u16) {
     let callback = |req: &Request, response: Response| -> Result<Response, ErrorResponse> {
         if let Some(origin) = req.headers().get("Origin") {
             let allowed = origin.to_str().map(is_allowed_origin).unwrap_or(false);
@@ -234,16 +315,35 @@ fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>) {
         .set_read_timeout(Some(Duration::from_millis(50)));
 
     let (tx, rx) = mpsc::channel::<String>();
-    {
+    let my_id = {
         let mut guard = state.lock().unwrap();
+        // A newer window replaces an older one; the older one is told why and closed below.
+        if let Some(old) = guard.outbound.take() {
+            let _ = old.send(CLOSE_MARKER.to_string() + ":4000");
+        }
+        guard.conn_id += 1;
+        guard.ever_connected = true;
         guard.outbound = Some(tx);
-    }
+        guard.conn_id
+    };
     log("Groundwork Windows app connected");
+    let _ = ws.send(Message::Text(welcome_message(client, port).into()));
 
     loop {
         while let Ok(out_msg) = rx.try_recv() {
+            if let Some(rest) = out_msg.strip_prefix(CLOSE_MARKER) {
+                let (code, reason) = if rest == ":4000" {
+                    (4000, "Another Groundwork window connected to this assistant".to_string())
+                } else {
+                    (4001, format!("{} closed the Groundwork connector", client.name()))
+                };
+                let _ = ws.close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() }));
+                let _ = ws.flush();
+                cleanup_connection(&state, my_id);
+                return;
+            }
             if ws.send(Message::Text(out_msg.into())).is_err() {
-                cleanup_connection(&state);
+                cleanup_connection(&state, my_id);
                 return;
             }
         }
@@ -267,7 +367,7 @@ fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>) {
                 let _ = ws.send(Message::Pong(p));
             }
             Ok(Message::Close(_)) => {
-                cleanup_connection(&state);
+                cleanup_connection(&state, my_id);
                 return;
             }
             Ok(_) => {}
@@ -277,21 +377,25 @@ fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>) {
                 // Poll outbound queue again
             }
             Err(_) => {
-                cleanup_connection(&state);
+                cleanup_connection(&state, my_id);
                 return;
             }
         }
     }
 }
 
-fn cleanup_connection(state: &Arc<Mutex<BridgeState>>) {
+/// Forgets the connection and fails its calls, unless a newer window has already taken over.
+fn cleanup_connection(state: &Arc<Mutex<BridgeState>>, my_id: u64) {
     let mut guard = state.lock().unwrap();
+    if guard.conn_id != my_id {
+        return;
+    }
     guard.outbound = None;
     for (_, tx) in guard.pending.drain() {
         let _ = tx.send(json!({
             "type": "result",
             "ok": false,
-            "error": "Groundwork Windows disconnected before the tool finished."
+            "error": "Groundwork Windows disconnected before the tool finished (the window was closed, reloaded, or the assistant was turned off). Nothing after the last finished step was applied. Call get_design once it reconnects to see where things stand."
         }));
     }
     log("Groundwork Windows app disconnected");
@@ -443,6 +547,17 @@ fn main() {
 
         match method {
             "initialize" if !is_stateless => {
+                if let Some(info) = params.get("clientInfo") {
+                    if let Some(name) = info.get("name").and_then(Value::as_str) {
+                        let pretty = pretty_client_name(name, info.get("version").and_then(Value::as_str));
+                        log(&format!("assistant connected over MCP: {pretty}"));
+                        *MCP_CLIENT.lock().unwrap() = Some(pretty);
+                        // Tell an already-connected app who is on the other end.
+                        if let Some(tx) = bridge.state.lock().unwrap().outbound.clone() {
+                            let _ = tx.send(welcome_message(client, bridge.port));
+                        }
+                    }
+                }
                 let req_ver = params
                     .get("protocolVersion")
                     .and_then(Value::as_str)
@@ -588,4 +703,7 @@ fn main() {
             }
         }
     }
+    // The assistant closed stdin (chat ended or app quit): tell Groundwork why before exiting.
+    bridge.close_app();
+    thread::sleep(Duration::from_millis(300));
 }
