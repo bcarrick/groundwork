@@ -1,0 +1,6 @@
+// Groundwork for Windows (WinUI 3): Studio in the app's WebView2, plus the link to the native window's menus and
+// title bar (hostMenu.ts). Platform services (dialogs, disk, HTTP, LiDAR, sign-in) go to C# through platform.ts.
+import '@groundwork/studio/main';
+import { installHostMenu } from './hostMenu';
+
+installHostMenu();

@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@groundwork/edition": ["./edition.tsx"],
+      "@groundwork/platform": ["./platform.ts"],
+      "@groundwork/studio/*": ["../../packages/studio/src/*"]
+    }
+  },
+  "include": ["*.ts", "*.tsx", "../../packages/studio/src"]
+}
