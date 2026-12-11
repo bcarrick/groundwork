@@ -85,7 +85,7 @@ Property Capture turns an address into a ready-to-edit Groundwork design of the 
 
 **Open in Groundwork** opens the design right away. Studio's **Download ZIP** saves everything as `<address>.groundwork.zip`; Windows and Mac write the `<address>.groundwork` folder directly. The code is in `packages/studio/src/gis` (`propertyCapture.ts`, `captureDesign.ts`) and `apps/mac/Sources/GroundworkCore/PropertyCapture`.
 
-**Finishing the design with an assistant.** `context.md` ends with a prompt (Studio's **Copy Prompt** copies it) for Claude or ChatGPT connected to Groundwork through the Groundwork MCP server (**Assistants → Connect Claude**; turn on AI assistants in Settings → Features first). The assistant works on the open capture design with Groundwork's own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Groundwork file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
+**Finishing the design with an assistant.** `context.md` ends with a prompt (Studio's **Copy Prompt** copies it) for Claude or ChatGPT connected to Groundwork through the Groundwork MCP server (**Assistants → Connect Claude**; AI assistants is on by default in Settings → Features). The assistant works on the open capture design with Groundwork's own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Groundwork file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
 
 ### Turning on the Google sources (Street View, satellite, 3D views)
 
@@ -106,13 +106,15 @@ The page is part of the web app (`apps/web/main.ts` routes `/p/…` to `packages
 
 ## Feature toggles
 
-**Settings → Features** in Studio hides the buttons and panels of tools a business doesn't use; projects keep all their data. The choices are saved with the rest of the app settings (`config.features`). **Show everything** turns them all on and **Defaults** goes back to the lean set:
+**Settings → Features** in Studio hides the buttons and panels of tools a business doesn't use; projects keep all their data. The choices are saved with the rest of the app settings (`config.features`). **Show everything** turns them all on and **Defaults** forgets your choices and goes back to the lean set, which then follows any later change to the defaults:
 
-| On by default | Off by default |
+| On by default | Off by default (listed under "Specialist tools") |
 |---|---|
-| Property capture, Presentation, Estimates & proposals | Construction plans, Site analysis, Advanced camera, AI assistants, Precision drawing aids, Field visits |
+| Property capture, Presentation, Estimates & proposals, AI assistants (Design with AI, AI proposal options, Claude and ChatGPT connectors) | Construction plans, Site analysis, Advanced camera, Precision drawing aids, Field visits |
 
-The list is in `packages/studio/src/app/features.ts` and the store wiring in `featureState.ts`. Gate new optional UI with `useFeature('<id>')` (or `isFeatureOn` outside React). Field's Studio starts with Field visits on. Groundwork Native doesn't have toggles yet.
+AI assistants came on by default in Dec 2026. Anyone who never touched it, or who last pressed the old **Defaults** button, now has it on; anyone who switched it (or anything else) themselves keeps their choice (`upgradeSavedFeatures` in `features.ts`).
+
+The list is in `packages/studio/src/app/features.ts` and the store wiring in `featureState.ts`. Gate new optional UI with `useFeature('<id>')` (or `isFeatureOn` outside React). Field's Studio starts with Field visits on. Groundwork Native doesn't have toggles: its AI features are always shown, which now matches Studio's defaults.
 
 ## Workflow stages
 
@@ -164,7 +166,7 @@ On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-frie
 
 ## AI proposal options (Gemini, in the app)
 
-Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…** (the Assistants menu appears once AI assistants is on in Settings → Features). Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
+Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…** (the Assistants menu shows while AI assistants is on in Settings → Features, which it is by default). Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
 
 Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. It runs through Firebase AI Logic with the Gemini Developer API (`src/ai/gemini.ts`). Setup:
 
@@ -174,7 +176,7 @@ Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/
 
 ## Design with AI assistants
 
-The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, turn on AI assistants under Settings → Features; then the top-bar **Assistants** menu turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
+The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu (shown while AI assistants is on under Settings → Features, the default) turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
 
 ## Differences from VizTerra
 
