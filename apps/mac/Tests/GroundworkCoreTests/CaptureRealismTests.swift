@@ -90,6 +90,21 @@ import Testing
         #expect(start.contains("3d-orbit/a.jpg"))
     }
 
+    @Test func yardZonesSurroundTheHouse() {
+        let zones = report().yardZones()
+        #expect(zones.map(\.key) == ["front", "left", "right", "back"])
+        // The street is to the south: the front yard lies south of the house, the left side yard west.
+        let front = zones[0], left = zones[1], back = zones[3]
+        #expect(front.maxY <= -6 + 2 + 1e-9 && front.minY < -15 && abs(front.bearingDeg - 180) < 1e-6)
+        #expect(left.maxX <= -10 + 2 + 1e-9 && abs(left.bearingDeg - 270) < 1e-6)
+        #expect(back.minY >= 6 - 2 - 1e-9 && abs(back.bearingDeg) < 1e-6)
+        var r = report()
+        r.images = [CapturedImage(file: "boards/zone_front.jpg", source: "Groundwork", kind: "board", description: "front", key: true),
+                    CapturedImage(file: "3d-orbit/a.jpg", source: "Apple", kind: "orbit", description: "o", key: true)]
+        #expect(r.startImages().first?.file == "boards/zone_front.jpg")
+        #expect(r.contextMarkdown().contains("### Zone boards (1)"))
+    }
+
     @Test func ruledWallsStartBareForTheAssistant() throws {
         var r = report()
         var ruler = CapturedImage(file: "street-level/closeups/pano1_front_ruler.jpg", source: "Google Street View", kind: "street", description: "ruler")
