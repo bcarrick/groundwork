@@ -39,7 +39,7 @@ const CLIENT = CLIENTS[clientArg];
 // the connector moves to the next free one. An explicit GROUNDWORK_PORT is used as-is.
 const FIXED_PORT = process.env.GROUNDWORK_PORT ? Number(process.env.GROUNDWORK_PORT) : null;
 let PORT = FIXED_PORT ?? CLIENT.port;
-const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
+const DIST = resolve(process.env.GROUNDWORK_DIST || join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'web', 'dist'));
 // Any connector may serve the app, so a page from one connector's port can reach another's socket.
 const APP_PORTS = new Set([PORT, ...Object.values(CLIENTS).flatMap((c) => [0, 1, 2, 3, 4].map((i) => c.port + i))]);
 const ALLOWED_ORIGINS = new Set([
