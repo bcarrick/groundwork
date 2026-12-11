@@ -180,6 +180,7 @@ public final class PropertyCaptureEngine {
             if o.treePhotos, o.lidar { try await treeShots(key: key); try? writeReport() }
             if o.closeups { emit("Drawing wall rulers on the close-ups…"); rulerPhotos(); try? writeReport() }
         }
+        if o.aerial { emit("Making a board for each part of the yard…"); zoneBoards(); try? writeReport() }
         try Task.checkCancellation()
         emit("Reading house numbers in the street photos…")
         readNumbersInStreetPhotos()

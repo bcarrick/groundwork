@@ -611,7 +611,7 @@ extension PropertyReport {
 
         md.append("## Image index")
         md.append("")
-        let groups: [(String, String)] = [("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover, and Google 3D views when captured)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
+        let groups: [(String, String)] = [("board", "Zone boards"), ("aerial", "Top-down"), ("map", "Maps"), ("orbit", "3D orbit (Apple Maps Flyover, and Google 3D views when captured)"), ("street", "Street level"), ("contact-sheet", "Contact sheets")]
         for (kind, title) in groups {
             let list = images.filter { $0.kind == kind || (kind == "aerial" && $0.kind == "top-down") }
             guard !list.isEmpty else { continue }
@@ -679,36 +679,38 @@ extension PropertyReport {
         return head + ranked.flatMap { $0.element.lines }
     }
 
-    /// The images to attach, most useful first and at most 15 (one Claude message holds about 20):
-    /// the numbered plant aerial, the tree photos, the beds and yards, the ruled front, then one
-    /// annotated aerial, a few orbit views, the first street view and the contact sheets.
+    /// The images to attach, most useful first and at most 19 (claude.ai takes 20 files in a message,
+    /// counting this one): the numbered plant aerial, the zone boards, the tree photos, the ruled front,
+    /// then the close-ups, one annotated aerial, a few orbit views and the contact sheets.
     public func startImages() -> [CapturedImage] {
         func rank(_ im: CapturedImage) -> Int? {
             let file = im.file
             if file == "aerial/plants_numbered.jpg" { return 0 }
-            if file.contains("/trees/"), file.hasSuffix("_whole.jpg") { return 1 }
-            if file.contains("/closeups/"), file.contains("beds") || file.contains("yard") || file.contains("-side") { return 2 }
+            if im.kind == "board" { return 1 }
+            if file.contains("/trees/"), file.hasSuffix("_whole.jpg") { return 2 }
             if file.contains("/closeups/"), file.hasSuffix("_front_ruler.jpg") { return 3 }
             if file.contains("/closeups/"), file.hasSuffix("_front.jpg"), im.key { return 4 }
             if file.contains("/trees/"), file.hasSuffix("_crown.jpg") { return 5 }
+            if file.contains("/closeups/"), file.contains("beds") || file.contains("yard") || file.contains("-side") { return 6 }
             guard im.key else { return nil }
             switch im.kind {
-            case "aerial": return 6
+            case "aerial": return 7
             // The Google yard-from-above views show beds and plant masses, the back yard too.
-            case "orbit": return im.source.hasPrefix("Google") ? 5 : 7
-            case "street": return 8
-            case "contact-sheet": return 9
-            default: return 10
+            case "orbit": return im.source.hasPrefix("Google") ? 5 : 8
+            case "street": return 9
+            case "contact-sheet": return 10
+            default: return 11
             }
         }
         // Without a numbered aerial, the annotated one leads.
         let hasPlants = images.contains { $0.file == "aerial/plants_numbered.jpg" }
         let ranked = images.enumerated().compactMap { e -> (Int, Int, CapturedImage)? in
             guard var r = rank(e.element) else { return nil }
-            if !hasPlants, r == 6 { r = 0 }
+            if !hasPlants, r == 7 { r = 0 }
             return (r, e.offset, e.element)
         }.sorted { ($0.0, $0.1) < ($1.0, $1.1) }
-        return Array(ranked.map { $0.2 }.prefix(15))
+        // claude.ai takes 20 files in a message; this file is one of them.
+        return Array(ranked.map { $0.2 }.prefix(19))
     }
 
     /// Tree and shrub species IDs from Groundwork's catalog, one line per category.
