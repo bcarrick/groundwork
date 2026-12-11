@@ -426,7 +426,7 @@ export function PropertyCaptureDialog({
           {phase === 'setup' ? (
             <>
               <div className="tip" style={{ marginTop: 0 }}>
-                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos, contact sheets, and a Blender/AI-ready <code>context.md</code>, plus a Groundwork design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
+                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos and 3D views, contact sheets, and a <code>context.md</code> with the prompt for building the property in Groundwork through its MCP tools, plus a Groundwork design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
               </div>
 
               <form
@@ -476,7 +476,7 @@ export function PropertyCaptureDialog({
               {searchError && <div style={{ color: '#c92a2a', fontSize: 12 }}>{searchError}</div>}
 
               {matches.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, flexShrink: 0, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, padding: 6 }}>
                   {matches.map((m) => (
                     <button
                       key={m.id}
@@ -513,6 +513,7 @@ export function PropertyCaptureDialog({
                   key={selectedMatch.id}
                   lat={selectedMatch.lat}
                   lon={selectedMatch.lon}
+                  address={address.trim() || selectedMatch.label}
                   pick={targetPick}
                   onPick={setTargetPick}
                 />
