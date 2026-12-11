@@ -7,7 +7,7 @@ Groundwork Windows wraps the full React + TypeScript + Three.js Groundwork engin
 ### Phase 1: Full App + One-Click Windows Installer (Done)
 - [x] Tauri v2 Rust shell with Windows NSIS (`currentUser`, silent WebView2 bootstrapper) & MSI bundles
 - [x] Groundwork app icons (`32x32.png`, `128x128.png`, `128x128@2x.png`, multi-size `icon.ico`)
-- [x] GitHub Actions cloud build workflow (`.github/workflows/build-windows.yml`)
+- [x] GitHub Actions cloud build workflow (`.github/workflows/release-windows.yml`)
 - [x] Full React + TypeScript + Three.js Groundwork engine integrated (`src/`)
 - [x] Native Windows Open/Save dialogs wired for `.groundwork.json`, `.gwnative`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports
 

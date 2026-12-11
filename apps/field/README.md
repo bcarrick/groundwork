@@ -132,7 +132,7 @@ Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../..
 - `Groundwork-Field-<version>.apk`, signed and directly installable
 - `Groundwork-Field-<version>.ipa`, signed for the supplied provisioning profile
 
-Signing is optional. Without the Android secrets, the release has a debug-signed `Groundwork-Field-<version>-debug.apk` that installs on any Android device but can't go to Google Play. Without the Apple secrets, which need a paid Apple Developer Program membership, the iOS build is skipped; install on your own iPhone from Xcode with a free Apple ID instead (the app then runs for 7 days before it needs reinstalling).
+Signing is optional. Without the Android secrets, the release has a debug-signed `Groundwork-Field-<version>-debug.apk` that installs on any Android device but can't go to Google Play. Without the Apple secrets, which need a paid Apple Developer Program membership, the release has an unsigned `Groundwork-Field-<version>-unsigned.ipa`. An iPhone won't install it as is: re-sign it with a free Apple ID (for example with a sideloading tool), or install from Xcode with a free Apple ID; either way the app runs for 7 days before it needs reinstalling.
 
 For store-ready builds, configure these encrypted repository or environment secrets in **Settings → Secrets and variables → Actions** before tagging:
 

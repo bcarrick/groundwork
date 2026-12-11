@@ -2,7 +2,7 @@
 
 A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It saves designs as `.gwnative` files (Groundwork Native designs: the same JSON as the web version's `.groundwork.json` files, with their own icon and Kind in Finder, and a double-click opens them here). It still opens `.groundwork.json` files, and Save As can still write one for the web version.
 
-It lives in the groundwork monorepo as `apps/mac`, next to the web, Windows and Field apps. It is its own Swift package (open `apps/mac/Package.swift`), and it loads catalogs, the interop bundle and the LiDAR script generated from the shared TypeScript code (`npm run catalogs:native` and `npm run interop:native` at the top of the monorepo; the Check workflow fails when they are out of date).
+It lives in the groundwork monorepo as `apps/mac`, next to the web, Windows and Field apps. It is its own Swift package (open `apps/mac/Package.swift`), and it loads catalogs, the interop bundle and the LiDAR script generated from the shared TypeScript code (`npm run catalogs:native` and `npm run interop:native` at the top of the monorepo; the Checks workflow fails when they are out of date).
 
 Groundwork Native supports the full design workflow and connects to ChatGPT, Claude Desktop, and Claude Code. See [ROADMAP.md](ROADMAP.md) for architecture and project history and [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the Realtime Landscaping Architect comparison and feature locations.
 
