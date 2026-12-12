@@ -15,12 +15,27 @@ public enum CloudConfig {
     public static let ownerEmail = "armstrongpropertycareco@gmail.com"
 
     /// Google sign-in uses the same OAuth client of type "Desktop app" as Landscape Logics for Windows (DESKTOP_OAUTH_CLIENT_ID
-    /// and _SECRET in packages/studio/src/cloud/firebase.ts). This one was created in the old Armstrong Firebase
-    /// project; replace it in both places with a Desktop app client made in landscape-logics' Google Cloud console
-    /// (APIs & Services > Credentials). Google treats a desktop client's secret as public, since it ships inside every
-    /// installed copy. Empty = not set up yet.
-    public static let desktopClientID = "286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com"
-    public static let desktopClientSecret = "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"
+    /// in packages/studio/src/cloud/firebase.ts), created in this Firebase project's Google Cloud console
+    /// (APIs & Services > Credentials). The client ID is public. The client secret is not committed to the repository:
+    /// scripts/build-app.sh stamps it into the app's Info.plist (key LLDesktopOAuthClientSecret) from the
+    /// LL_DESKTOP_OAUTH_CLIENT_SECRET environment variable, and the same variable works for swift run and tests.
+    /// Without it the app builds and runs, and Sign In says desktop sign-in isn't configured.
+    public static let desktopClientID = "604835957340-duj7dean02o98b4oldabsbt021hib1j3.apps.googleusercontent.com"
+
+    public static let desktopClientSecretEnvironmentKey = "LL_DESKTOP_OAUTH_CLIENT_SECRET"
+    public static let desktopClientSecretInfoKey = "LLDesktopOAuthClientSecret"
+
+    /// The injected desktop OAuth client secret ("" when this build has none). The Info.plist value wins; the
+    /// environment variable is for swift run, tests and local builds.
+    public static var desktopClientSecret: String { desktopClientSecret() }
+
+    static func desktopClientSecret(environment: [String: String] = ProcessInfo.processInfo.environment,
+                                    bundle: Bundle = .main) -> String {
+        let stamped = (bundle.object(forInfoDictionaryKey: desktopClientSecretInfoKey) as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !stamped.isEmpty { return stamped }
+        return (environment[desktopClientSecretEnvironmentKey] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     public static var isSignInConfigured: Bool { !desktopClientID.isEmpty && !desktopClientSecret.isEmpty }
 

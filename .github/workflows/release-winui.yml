@@ -62,6 +62,9 @@ jobs:
       - name: Build app and installer
         shell: pwsh
         working-directory: apps/winui
+        env:
+          # Vite bakes it into the app's sign-in code at build time; not stored in the repository.
+          VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET: ${{ secrets.LL_DESKTOP_OAUTH_CLIENT_SECRET }}
         run: ./build.ps1 -Installer
 
       - name: Zip the app folder (runs without installing)

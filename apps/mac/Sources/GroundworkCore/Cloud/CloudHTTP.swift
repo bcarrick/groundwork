@@ -26,7 +26,7 @@ public enum CloudError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notConfigured:
-            "Sign-in isn’t set up for Landscape Logics for Mac yet: add the desktop OAuth client ID and secret in CloudConfig.swift."
+            "Desktop sign-in isn’t configured: this build of Landscape Logics for Mac has no Google OAuth client secret. Build it with LL_DESKTOP_OAUTH_CLIENT_SECRET set (see apps/mac/README.md)."
         case .network(let message): message
         case .server(let status, let message): message.isEmpty ? "The server answered with an error (HTTP \(status))." : message
         case .interrupted: "Sign-in was interrupted. Try again."

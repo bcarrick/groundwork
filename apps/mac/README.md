@@ -71,6 +71,8 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 ## Releasing
 
+**Google sign-in secret.** The desktop sign-in OAuth client ID is in `CloudConfig.swift`; its client secret is not in the repository. Put `LL_DESKTOP_OAUTH_CLIENT_SECRET=...` in the gitignored `.env.local` at the top of the monorepo (or export it) and `scripts/build-app.sh` stamps it into the app's Info.plist; `swift run` and `swift test` read the same environment variable. The release workflow passes the `LL_DESKTOP_OAUTH_CLIENT_SECRET` Actions secret. Without it everything still builds, and Sign In says desktop sign-in isn't configured. The Windows apps take `VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET` from the same `.env.local` or from the build environment.
+
 GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `LandscapeLogics-Mac-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release, Apple silicon only), and for `mac-v*` tags (a universal, versioned release). To try a branch before it merges, run **Actions → Release · Mac → Run workflow** on it: that publishes a `mac-test-*` prerelease. macOS runner minutes cost ten times Linux minutes, so these builds don't run on their own for branches.
 
 Landscape Logics isn't in the paid Apple Developer Program, so these DMGs are signed ad hoc and not notarized. They run on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security. The Developer ID and notarization steps below only matter if that changes.

@@ -10,6 +10,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# The desktop Google sign-in client secret is not in the repository. Take LL_DESKTOP_OAUTH_CLIENT_SECRET from the
+# environment (CI passes the Actions secret) or from the gitignored .env.local at the repository root, and stamp it
+# into the app's Info.plist below. Without it the app still builds, and Sign In says desktop sign-in isn't configured.
+if [ -z "${LL_DESKTOP_OAUTH_CLIENT_SECRET:-}" ] && [ -f "$ROOT/../../.env.local" ]; then
+    LL_DESKTOP_OAUTH_CLIENT_SECRET="$(sed -n 's/^LL_DESKTOP_OAUTH_CLIENT_SECRET=//p' "$ROOT/../../.env.local" | tail -1 | tr -d '\r" ')"
+fi
 APP="$ROOT/build/Landscape Logics.app"
 CONFIG="${CONFIG:-release}"
 ARCH_FLAGS=()
@@ -40,6 +46,11 @@ if COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)"; then
     /usr/libexec/PlistBuddy -c "Add :GWGitCommit string $COMMIT" "$PLIST"
 fi
 /usr/libexec/PlistBuddy -c "Add :GWBuildDate string $(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PLIST"
+if [ -n "${LL_DESKTOP_OAUTH_CLIENT_SECRET:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Add :LLDesktopOAuthClientSecret string $LL_DESKTOP_OAUTH_CLIENT_SECRET" "$PLIST"
+else
+    echo "Note: LL_DESKTOP_OAUTH_CLIENT_SECRET is not set; this build's Google sign-in will say it isn't configured."
+fi
 cp "$ROOT"/Sources/GroundworkCore/Resources/*.json "$APP/Contents/Resources/Catalog/"
 # Property Capture's lidar analysis, run in a Python environment the app sets up on first use.
 cp "$ROOT/Sources/GroundworkCore/Resources/lidar_analyze.py" "$APP/Contents/Resources/"
