@@ -2,7 +2,7 @@
 
 Windows desktop edition of Landscape Logics, the 3D landscape and outdoor living design app, packaged with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Three.js**.
 
-It lives in the groundwork monorepo as `apps/windows`: a Tauri shell around the shared Studio code in `packages/studio`. Only `edition.tsx` (the Windows edition), `platform.ts` (Tauri dialogs, disk access, Rust HTTP, LiDAR jobs), `src-tauri/` and the scripts here are specific to Windows. Paths below that start with `src/` are in `packages/studio`.
+It lives in the landscapelogics monorepo as `apps/windows`: a Tauri shell around the shared Studio code in `packages/studio`. Only `edition.tsx` (the Windows edition), `platform.ts` (Tauri dialogs, disk access, Rust HTTP, LiDAR jobs), `src-tauri/` and the scripts here are specific to Windows. Paths below that start with `src/` are in `packages/studio`.
 
 It opens and saves `.groundwork.json` (format `"groundwork"`, version `1`) project files compatible with **Landscape Logics for Mac** (macOS).
 

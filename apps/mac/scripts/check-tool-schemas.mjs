@@ -60,7 +60,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const webRepo = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? join(root, '..', '..'));
 const lister = join(webRepo, 'mcp', 'list-tools.mjs');
 if (!existsSync(lister)) {
-  console.error(`Can't find the web connector's tool list at ${lister}. Pass the groundwork repo path.`);
+  console.error(`Can't find the web connector's tool list at ${lister}. Pass the landscapelogics repo path.`);
   process.exit(1);
 }
 const { listConnectorTools } = await import(pathToFileURL(lister).href);

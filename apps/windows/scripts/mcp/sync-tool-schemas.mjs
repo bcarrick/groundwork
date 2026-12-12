@@ -19,7 +19,7 @@ const check = args.includes('--check');
 const webRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', '..'));
 const lister = join(webRepo, 'mcp', 'list-tools.mjs');
 const out = join(root, 'src-tauri', 'mcp', 'src', 'tool_schemas.json');
-if (!existsSync(lister)) fail(`Can't find the web connector's tool list at ${lister}. Pass the groundwork repo path.`);
+if (!existsSync(lister)) fail(`Can't find the web connector's tool list at ${lister}. Pass the landscapelogics repo path.`);
 
 // Changes from the web wording. ['instructions', 'tool' or 'tool.property' (its description), web text, Windows text]
 const TEXT = [

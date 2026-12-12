@@ -88,7 +88,7 @@ const http = createServer(async (req, res) => {
     }
     if (!st) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<p style="font-family:sans-serif">The Landscape Logics app is not built yet. In the groundwork folder run <code>npm install</code> then <code>npm run build</code>, and reload this page.</p>');
+      res.end('<p style="font-family:sans-serif">The Landscape Logics app is not built yet. In the landscapelogics folder run <code>npm install</code> then <code>npm run build</code>, and reload this page.</p>');
       return;
     }
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=86400' });

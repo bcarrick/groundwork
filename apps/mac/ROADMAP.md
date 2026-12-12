@@ -6,7 +6,7 @@ Landscape Logics for Mac is a full rewrite of Landscape Logics as a Mac app in S
 
 | Topic | Decision |
 |---|---|
-| Repository | `apps/mac` in the groundwork monorepo (Dec 2026), its own Swift package next to the shared TypeScript code; it started as the separate groundwork-native repo |
+| Repository | `apps/mac` in the landscapelogics monorepo (Dec 2026), its own Swift package next to the shared TypeScript code; it started as the separate groundwork-native repo |
 | Platforms | macOS 15 and later, Apple silicon and Intel |
 | UI | SwiftUI, with AppKit views where SwiftUI falls short (the 2D plan canvas) |
 | 3D | RealityKit (`RealityView`), custom meshes built from the project model |
@@ -16,7 +16,7 @@ Landscape Logics for Mac is a full rewrite of Landscape Logics as a Mac app in S
 | Claude connector | A Swift helper (`landscapelogics-mcp`) inside the app bundle, on port 7521. No Node.js needed. The web connector keeps port 7520, so both can be installed |
 | Connecting | Manual: a **Connect to Claude** button in the app |
 | App closed | The connector launches Landscape Logics and waits for the user to connect |
-| Web app | Frozen and kept as is (bcarrick/groundwork, hosted on Firebase). The WebKit Mac wrapper was removed on 2026-11-30 |
+| Web app | Frozen and kept as is (bcarrick/landscapelogics, hosted on Firebase). The WebKit Mac wrapper was removed on 2026-11-30 |
 
 ## Architecture
 
@@ -108,7 +108,7 @@ Rough sizes are relative, not dates.
   - The neighborhood is cached, so full renders for photos, video and export are about 40% faster
   - Plan drawing (44 ms), loading and saving (11 to 12 ms), Smart Data (4 ms) were already fast
   - `GROUNDWORK_DEBUG_PERF=1` reruns the measurements and checks the live scene against a fresh build
-- [x] Retire the WebKit Mac app: removed from bcarrick/groundwork (the web app itself is unchanged) and uninstalled
+- [x] Retire the WebKit Mac app: removed from bcarrick/landscapelogics (the web app itself is unchanged) and uninstalled
 
 ## Porting notes
 

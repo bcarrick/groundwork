@@ -1,6 +1,6 @@
 # Landscape Logics Field
 
-This app lives in the groundwork monorepo as `apps/field`. It serves two things:
+This app lives in the landscapelogics monorepo as `apps/field`. It serves two things:
 
 - **Landscape Logics Field**, the site-visit app for phones: `src/field`, `field.html`, the native `ios/` (SwiftUI) and `android/` (Android Views) projects, which sit in Capacitor's project layout, and the Node `server/`. It also runs in the browser as an installable web app.
 - **Field's copy of Studio**, with the `field` edition (`edition.tsx`): projects stay in the browser, Field visits start switched on, and nothing needs sign-in. Studio itself is the shared `packages/studio`, with the web app's platform layer (`apps/web/platform.ts`).
@@ -66,7 +66,7 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 
 ## Releases
 
-Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs each platform whose secrets are set, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
+Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs each platform whose secrets are set, and publishes one [GitHub Release](https://github.com/bcarrick/landscapelogics/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
 
 - `LandscapeLogics-Field-<version>.aab` for Google Play upload
 - `LandscapeLogics-Field-<version>.apk`, signed and directly installable
