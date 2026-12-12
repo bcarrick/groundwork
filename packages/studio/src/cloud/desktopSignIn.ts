@@ -27,7 +27,7 @@ function decodeBase64Text(b64: string): string {
 export async function signInWithGoogleDesktop(): Promise<void> {
   if (!DESKTOP_OAUTH_CLIENT_ID || !DESKTOP_OAUTH_CLIENT_SECRET) {
     throw new Error(
-      'Sign-in isn’t set up for Landscape Logics for Windows yet: add the desktop OAuth client ID and secret in src/cloud/firebase.ts.',
+      'Desktop sign-in isn’t configured: this build has no Google OAuth client secret. Build it with VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET set (see the README).',
     );
   }
   const verifier = randomString(32);

@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => ({
       '@landscapelogics/studio': here('../../packages/studio/src'),
     },
   },
+  // .env.local at the repository root holds the desktop sign-in secret (VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET).
+  envDir: here('../..'),
   clearScreen: false,
   server: {
     port: 1420,

@@ -24,11 +24,13 @@ const firebaseConfig = {
 
 /**
  * Google sign-in in Landscape Logics for Windows (src/cloud/desktopSignIn.ts) uses an OAuth client of type "Desktop app" in
- * this Firebase project's Google Cloud console (APIs & Services > Credentials). Google treats a desktop client's
- * secret as public, since it ships inside every installed copy, so both values go here. Empty = not set up yet.
+ * this Firebase project's Google Cloud console (APIs & Services > Credentials). The client ID is public. The client
+ * secret is not committed: Vite injects it at build time from VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET (the gitignored
+ * .env.local at the repository root, or the build's environment; CI passes the LL_DESKTOP_OAUTH_CLIENT_SECRET Actions
+ * secret). Without it the build works and desktop sign-in says it isn't configured.
  */
-export const DESKTOP_OAUTH_CLIENT_ID = '286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com';
-export const DESKTOP_OAUTH_CLIENT_SECRET = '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';
+export const DESKTOP_OAUTH_CLIENT_ID = '604835957340-duj7dean02o98b4oldabsbt021hib1j3.apps.googleusercontent.com';
+export const DESKTOP_OAUTH_CLIENT_SECRET = ((import.meta.env.VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET as string | undefined) ?? '').trim();
 
 /** Always allowed and always an admin (also hard-coded in firestore.rules, so the list can't lock it out). */
 export const OWNER_EMAIL = 'armstrongpropertycareco@gmail.com';

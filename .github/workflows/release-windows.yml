@@ -66,6 +66,9 @@ jobs:
           Copy-Item src-tauri/mcp/target/release/landscapelogics-mcp.exe src-tauri/binaries/landscapelogics-mcp-x86_64-pc-windows-msvc.exe -Force
 
       - name: Build Windows installers (NSIS .exe & MSI)
+        env:
+          # Vite bakes it into the app's sign-in code at build time; not stored in the repository.
+          VITE_LL_DESKTOP_OAUTH_CLIENT_SECRET: ${{ secrets.LL_DESKTOP_OAUTH_CLIENT_SECRET }}
         run: npm run tauri build
 
       - name: Upload Windows installers as workflow artifact

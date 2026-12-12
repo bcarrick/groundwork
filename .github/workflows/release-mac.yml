@@ -169,6 +169,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build, sign, and notarize release
+        env:
+          # Stamped into the app's Info.plist by scripts/build-app.sh; not stored in the repository.
+          LL_DESKTOP_OAUTH_CLIENT_SECRET: ${{ secrets.LL_DESKTOP_OAUTH_CLIENT_SECRET }}
         run: scripts/release.sh
 
       - name: Create or update GitHub release
