@@ -237,6 +237,7 @@ jobs:
           GW_ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.GW_ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
+          export ANDROID_USER_HOME="${ANDROID_USER_HOME:-$HOME/.android}"
           if [[ -n "${GW_ANDROID_DEBUG_KEYSTORE_BASE64:-}" ]]; then
             # The Android Gradle plugin signs debug builds with this file and the standard debug passwords.
             android_home_dir="${ANDROID_USER_HOME:-$HOME/.android}"
