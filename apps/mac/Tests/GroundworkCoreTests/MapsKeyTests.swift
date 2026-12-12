@@ -1,0 +1,28 @@
+import Foundation
+import Testing
+@testable import GroundworkCore
+
+@Suite struct MapsKeyTests {
+    @Test func fetchesTheKeyFromTheMapsKeyFunction() async throws {
+        let fake = FakeGemini([(200, #"{"result":{"key":"maps-key"}}"#)])
+        let key = try await MapsKey.fetch(idToken: "tok", http: fake)
+        #expect(key == "maps-key")
+        let r = fake.requests[0]
+        #expect(r.url!.absoluteString == "https://us-central1-\(CloudConfig.projectID).cloudfunctions.net/mapsKey")
+        #expect(r.httpMethod == "POST")
+        #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+        #expect(fake.body(0)["data"] is [String: Any])
+    }
+
+    @Test func passesTheFunctionsErrorMessageOn() async {
+        let fake = FakeGemini([(429, #"{"error":{"status":"RESOURCE_EXHAUSTED","message":"Maps limit reached (per hour)."}}"#)])
+        await #expect(throws: CloudError.server(429, "Maps limit reached (per hour).")) {
+            _ = try await MapsKey.fetch(idToken: "tok", http: fake)
+        }
+    }
+
+    @Test func anEmptyKeyIsAnError() async {
+        let fake = FakeGemini([(200, #"{"result":{"key":""}}"#)])
+        await #expect(throws: CloudError.self) { _ = try await MapsKey.fetch(idToken: "tok", http: fake) }
+    }
+}

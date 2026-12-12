@@ -1,0 +1,32 @@
+// The Google Maps key for one Property Capture, from Landscape Logics' mapsKey Cloud Function (apps/web/functions),
+// called over the callable protocol with the signed-in Firebase ID token, as the web Studio's fetchMapsKey() and
+// the Field and Windows apps do. The function checks the sign-in and the access list and applies per-person
+// limits, so the app neither ships nor asks for a Maps key. Keep the key in memory for that capture only.
+//
+//   POST https://us-central1-{project}.cloudfunctions.net/mapsKey   {"data": {}}  →  {"result": {"key": "…"}}
+
+import Foundation
+
+public enum MapsKey {
+    static var endpoint: URL { URL(string: "https://us-central1-\(CloudConfig.projectID).cloudfunctions.net/mapsKey")! }
+
+    /// idToken is the signed-in Firebase session's ID token (AccountStore.validSession()).
+    public static func fetch(idToken: String, http: CloudHTTP) async throws -> String {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["data": [String: Any]()])
+        let (body, response) = try await http.send(request)
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        guard (200..<300).contains(response.statusCode) else {
+            // Callable errors come back as {"error": {"status": "...", "message": "..."}}.
+            let message = (json["error"] as? [String: Any])?["message"] as? String
+            throw CloudError.server(response.statusCode, message ?? "Couldn’t get Google Maps access (HTTP \(response.statusCode)).")
+        }
+        let key = ((json["result"] as? [String: Any])?["key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !key.isEmpty else { throw CloudError.server(response.statusCode, "The server sent no Google Maps key.") }
+        return key
+    }
+}
