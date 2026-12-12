@@ -1,11 +1,13 @@
-// Gemini through Firebase AI Logic (the Gemini Developer API backend) over REST, as the web app's Firebase SDK
-// calls it (firebase/ai there): the AI project's public key, no App Check (the web app sets none on that project).
+// Gemini through Landscape Logics' designGenerate Cloud Function (apps/web/functions), called over the callable
+// protocol with the signed-in Firebase ID token, as the web Studio's src/ai/gemini.ts calls it. The function
+// checks the sign-in and the access list, applies per-person limits and runs Gemini on Vertex AI, so no Gemini key
+// or separate AI project is in the app.
 //
-//   POST https://firebasevertexai.googleapis.com/v1beta/projects/{aiProject}/models/{model}:generateContent
+//   POST https://us-central1-{project}.cloudfunctions.net/designGenerate   {"data": {model, systemInstruction, ...}}
 //
-// The model fallback follows the web app's withFallback() in src/ai/gemini.ts: a model whose daily free pool is
+// The model fallback follows the web app's withFallback() in src/ai/gemini.ts: a model whose daily pool is
 // used up is remembered until it resets and the next one is tried; a brief rate limit is waited out once; a
-// timeout moves on; billing errors stop everything.
+// timeout moves on; billing errors stop everything. The function passes Gemini's own error text on.
 
 import Foundation
 
@@ -58,46 +60,41 @@ public struct GeminiRequest: @unchecked Sendable {
 }
 
 public enum Gemini {
-    static let host = "https://firebasevertexai.googleapis.com/v1beta"
+    static var endpoint: URL { URL(string: "https://us-central1-\(CloudConfig.projectID).cloudfunctions.net/designGenerate")! }
 
-    /// One generateContent call; returns the reply's text (the JSON the schema asks for).
-    public static func generate(_ r: GeminiRequest, http: CloudHTTP) async throws -> String {
-        var config: [String: Any] = ["responseMimeType": "application/json", "responseSchema": r.schema]
-        // Full Flash thinks long by default and can hit Google's ~3 min deadline; Flash-Lite takes no thinking level.
-        if r.model == AIRules.buildModel { config["thinkingConfig"] = ["thinkingLevel": "LOW"] }
-        let body: [String: Any] = [
+    /// One design request through the designGenerate function; returns the reply's text (the JSON the schema asks for).
+    /// idToken is the signed-in Firebase session's ID token (AccountStore.validSession()).
+    public static func generate(_ r: GeminiRequest, idToken: String, http: CloudHTTP) async throws -> String {
+        let data: [String: Any] = [
+            "model": r.model,
+            "systemInstruction": r.system,
+            "responseSchema": r.schema,
+            // Full Flash thinks long by default and can hit Google's ~3 min deadline; the function sets LOW for it.
+            "thinking": r.model == AIRules.buildModel,
             "contents": r.contents.map(\.json),
-            "systemInstruction": ["role": "system", "parts": [["text": r.system]]],
-            "generationConfig": config,
         ]
-        var request = URLRequest(url: URL(string: "\(host)/projects/\(CloudConfig.aiProjectID)/models/\(r.model):generateContent")!)
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 180
+        request.timeoutInterval = 300
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(CloudConfig.aiAPIKey, forHTTPHeaderField: "x-goog-api-key")
-        request.setValue("groundwork-native fire/rest", forHTTPHeaderField: "x-goog-api-client")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let data: Data, response: HTTPURLResponse
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
+        let body: Data, response: HTTPURLResponse
         do {
-            (data, response) = try await http.send(request)
+            (body, response) = try await http.send(request)
         } catch let e as URLError where e.code == .timedOut {
             throw GeminiError(message: "Timeout has expired (\(e.localizedDescription))", model: r.model)
         } catch {
             throw GeminiError(message: error.localizedDescription, model: r.model)
         }
-        let raw = String(decoding: data, as: UTF8.self)
+        let raw = String(decoding: body, as: UTF8.self)
         guard (200..<300).contains(response.statusCode) else {
             let status = HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
             throw GeminiError(message: "[\(response.statusCode) \(status)] \(raw.prefix(4000))", model: r.model)
         }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        let parts = ((json["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
-        let text = parts.filter { $0["thought"] as? Bool != true }.compactMap { $0["text"] as? String }.joined()
-        guard !text.isEmpty else {
-            let reason = (json["candidates"] as? [[String: Any]])?.first?["finishReason"] as? String
-                ?? (json["promptFeedback"] as? [String: Any])?["blockReason"] as? String ?? "no text"
-            throw GeminiError(message: "Gemini returned no answer (\(reason)).", model: r.model)
-        }
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        let text = ((json["result"] as? [String: Any])?["text"] as? String) ?? ""
+        guard !text.isEmpty else { throw GeminiError(message: "Gemini returned no answer.", model: r.model) }
         return text
     }
 }
