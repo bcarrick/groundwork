@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "604835957340-bf0p77qovv6oeatsk3vo2q0768uvrmif.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.groundwork.field",
+            "certificate_hash": "18f3705ac406b8ef773ed24f29391f6e05a28131"
+          }
+        },
+        {
           "client_id": "604835957340-8pch9173t6bq9j0qaeqorrbndii9guih.apps.googleusercontent.com",
           "client_type": 3
         }
