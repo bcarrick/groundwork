@@ -46,6 +46,7 @@ const ALLOWED_ORIGINS = new Set([
   ...[...APP_PORTS].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   'http://localhost:5178',
   'http://127.0.0.1:5178',
+  'https://app.landscapelogics.com',
   'https://landscapelogics.com',
   'https://www.landscapelogics.com',
   'https://landscape-logics.web.app',
