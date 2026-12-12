@@ -415,21 +415,22 @@ export function surveyCapturePrompt(report: PropertyReport): string {
       ' Then list plants lidar missed (perennials, groundcovers, small shrubs) with species and x, y.',
   );
   p.push(
-    `2. Yard. Each bed, lawn, driveway, walk, patio, fence and garden wall: kind, outline corners as x, y in meters (${has.boards ? "read them off the zone boards' 1 m grid" : 'measure them on the aerial; it has a scale bar'})${has.google3d ? ', using the Google 3D views (`3d-orbit/orbit_yard_*`) for the back and side yards' : ''}, material, edging, and what grows in each bed.`,
+    `2. Yard. Each bed, lawn, driveway, walk, patio, fence and garden wall: kind, outline corners as x, y in meters (${has.boards ? "read them off the zone boards' 1 m grid" : 'measure them on the aerial; it has a scale bar'})${has.google3d ? ', using the Google 3D views (`3d-orbit/orbit_yard_*`) for the back and side yards' : ''}, material, edging, and what grows in each bed. Start with the street (its edge, any cul-de-sac or curve) and the driveway from the garage to the street: trace both on the aerial, and check them against the photos that show them.`,
   );
   const ruled = has.ruledWalls;
   p.push(
-    '3. House. ' +
+    '3. House. First its massing: each part (main block, wings, garage, porch) with its x, y extent, stories, wall height, roof style and pitch, which way the ridge runs, and whether it sits forward of or behind the others. Then the openings. ' +
       (ruled.length
         ? `For walls ${ruled.map((w) => `E${w}`).join(', ')}, from their \`_ruler\` photos: every window, door and garage door with kind, offset read off the meter ticks from the wall's start corner, width, height and sill above the floor.`
         : "For each wall the photos show (E numbers from the House section): every window, door and garage door with kind, offset from the wall's start corner, width, height and sill above the floor.") +
       ' Then the siding, trim and roof: materials and colors.',
   );
   p.push('4. Gaps. What no photo shows, and anything in context.md the photos contradict.');
+  p.push("5. Limits. Anything the Groundwork tools can't show as it is (two roof heights, a garage set forward, a porch), and how you'll model it, for example as separate house objects.");
   p.push('');
   // Answers to what Claude asked before starting on a real capture, so it doesn't have to ask.
   const photoRule = [
-    'Use every photo you can see: the attached ones, and any other image in the capture folder if you can open it.',
+    'Use every photo you can see: the attached ones, and every other image in the capture folder if you can open it. Before the survey, list each image file you looked at with one line on what it shows, and name any you couldn\'t open; skipping one is a failure.',
     ruled.length
       ? "Read offsets and sizes only from the `_ruler` photos' meter ticks; use the other close-ups and the wide shots to tell what each opening is and to count them."
       : '',
@@ -437,7 +438,7 @@ export function surveyCapturePrompt(report: PropertyReport): string {
   ].filter(Boolean);
   p.push(photoRule.join(' '));
   p.push(
-    "Work only on this property; ignore any other capture you've seen. Groundwork doesn't need to be connected for the survey. Stop when the survey is written: I'll correct it and then send the build message.",
+    "Work only on this property; ignore any other capture you've seen. Groundwork doesn't need to be connected for the survey. Stop when the survey is written: don't call any Groundwork tool that changes the design until I've corrected it and sent the build message.",
   );
   return p.join('\n');
 }
@@ -451,33 +452,45 @@ export function buildCapturePrompt(report: PropertyReport): string {
   p.push(
     'Now build it with the Groundwork tools, from your survey and my corrections. Give every length and position with a unit, like "4.2m" (the design may be in feet); positions are x east, y north, in meters from the house center.',
   );
+  const measured = [
+    has.boards ? "the zone boards' grid" : '',
+    'the aerial',
+    has.ruledWalls.length ? 'the `_ruler` ticks' : '',
+    has.plantIDs ? 'lidar' : '',
+  ].filter(Boolean);
+  p.push(
+    `Place things only from measurements (${measured.join(', ')}). Anything you'd have to guess goes on the guess list at the end, not silently into the design.`,
+  );
   p.push('');
   p.push(
     `0. Call \`get_design\`. It should be ${design}, which already has the terrain, the aerial photo, the lot lines, the house from its outline with estimated windows${has.plantIDs ? ' and each measured tree and shrub as a placeholder named after its ID ("T1 (species to confirm)")' : ''}. If a different design is open, stop and ask me to open that file in Groundwork and connect Claude.`,
   );
   p.push(
-    '1. Plants. ' +
+    '1. Street, driveway and house massing. `add_object` the street and any cul-de-sac (hardscape, kind driveway, asphalt) and the driveway as surveyed. If the house has more than one part (a lower wing, a garage, a porch), `delete_objects` the single estimated house and make each part its own house object with its own wall height, floor height and roof, matching the surveyed massing. Render the saved views that show the front and fix these before going on: everything else is placed against them.',
+  );
+  p.push(
+    '2. Plants. ' +
       (has.plantIDs
         ? 'For each surveyed plant, `delete_objects` its placeholder, `place_plants` the species (its catalog id from `search_catalog`) at the same x, y with scale = measured height ÷ the species\' mature height, and `update_object` its name to "<ID> <common name> (<confidence>)". Then place the plants lidar missed.'
         : (field ? 'Trees marked on the field visit are already placed as placeholders: `delete_objects` each and place its species at the same point. ' : '') +
           '`place_plants` each surveyed plant at its x, y with a scale that matches its size.'),
   );
   p.push(
-    `2. Yard. ${field ? 'The field zones are already in the design; fix them to match the survey. ' : ''}\`add_object\` type hardscape for each surveyed area, kind bed, lawn, driveway, walkway, patio or gravel, with a matching material; fences and garden walls with type fence or wall.`,
+    `3. Yard. ${field ? 'The field zones are already in the design; fix them to match the survey. ' : ''}\`add_object\` type hardscape for each surveyed area, kind bed, lawn, driveway, walkway, patio or gravel, with a matching material; fences and garden walls with type fence or wall.`,
   );
   const opening = '(house id, `edge` = the E number, offset, width, height, sill, kind: window, picture, door, french, slider or garage)';
   const ruled = has.ruledWalls;
   p.push(
-    '3. House. ' +
+    '4. Openings. ' +
       (ruled.length
-        ? `Walls ${ruled.map((w) => `E${w}`).join(', ')} start with no windows or doors. \`add_opening\` each surveyed opening ${opening}. The other walls keep their estimated windows.`
+        ? `Walls ${ruled.map((w) => `E${w}`).join(', ')} start with no windows or doors. \`add_opening\` each surveyed opening ${opening}. The other walls keep their estimated windows. If step 1 split the house, put each opening on the part that has that wall (\`get_design\` lists each part's corners, so find the edge there) and give walls no photo shows windows in the style of the others.`
         : `Clear the estimated windows with \`update_object\` on the house and \`properties: {"openings": []}\`, then \`add_opening\` each surveyed window, door and garage door ${opening}. Give walls no photo shows windows in the style of the others.`) +
       ' Set the siding and roof materials with `update_object`.',
   );
   p.push(
-    `4. Check. \`render_3d\` each saved view named "${field ? 'Field photo · …' : 'Photo: …'}" and compare it with the photo of the same name, and \`render_plan\` against the aerial. Fix what differs: plants first, then beds, then the house.`,
+    `5. Check. \`render_3d\` every saved view named "${field ? 'Field photo · …' : 'Photo: …'}" and compare it with the photo of the same name, and \`render_plan\` against the aerial. For each, list every difference with where it is in both images. Move anything off by more than about 1 m (plants first, then beds and hardscape, then the house) and render again; don't go on while a big difference remains.`,
   );
-  p.push('5. `save_project`, then list what is still a guess.');
+  p.push('6. `save_project` only when the check is clean, then list everything that is still a guess.');
   return p.join('\n');
 }
 
