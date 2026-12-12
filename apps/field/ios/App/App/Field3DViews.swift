@@ -3,7 +3,7 @@
 //
 // - Google Photorealistic 3D Tiles: rendered by the Google 3D views page (apps/field/google3d.html, the
 //   same three.js code as Studio's Property Capture), which this app bundles in Google3D/ and loads in a
-//   WKWebView. The Google Maps key comes from Groundwork's mapsKey function per capture (signed in only), never saved.
+//   WKWebView. The Google Maps key comes from Landscape Logics' mapsKey function per capture (signed in only), never saved.
 // - Apple Maps 3D Flyover: MapKit snapshots with realistic elevation, as on the Mac. Free, no key.
 //
 // Both write JPEGs to the visit's 3d-orbit/ folder and are listed in the visit's views3d.

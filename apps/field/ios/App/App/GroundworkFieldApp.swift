@@ -209,7 +209,7 @@ private struct VisitsHomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             // Hero
             VStack(alignment: .leading, spacing: 8) {
-                Text("GROUNDWORK STUDIO")
+                Text("LANDSCAPE LOGICS STUDIO")
                     .font(.caption2.bold())
                     .foregroundColor(palette.accentDot)
                 Text("Field visits")
@@ -1249,7 +1249,7 @@ private struct FieldSettingsView: View {
                     Text("Self-hosted visit inbox").font(.headline).foregroundColor(palette.ink)
                     Text("Use the same HTTPS server URL and team key on the phone and computer.")
                         .font(.caption).foregroundColor(palette.muted)
-                    TextField("https://groundwork.example.com", text: $typedUrl)
+                    TextField("https://studio.example.com", text: $typedUrl)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .padding(10).background(palette.well).foregroundColor(palette.ink)

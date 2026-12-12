@@ -476,7 +476,7 @@ enum FieldGis {
 
     private static func httpData(_ url: URL, timeout: TimeInterval) async throws -> Data {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-        req.setValue("GroundworkField/0.2", forHTTPHeaderField: "User-Agent")
+        req.setValue("LandscapeLogicsField/0.2", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
