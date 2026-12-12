@@ -1155,14 +1155,17 @@ private struct Views3DCard: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    button(store.googleKey.isEmpty ? "Google 3D: add key in settings" : "Take Google 3D views", system: "cube.transparent") {
-                        if store.googleKey.isEmpty { store.go(.settings) } else { store.takeGoogle3DViews() }
+                    let signedIn = store.cloudAccount != nil || FieldNoteSummary.isSignedIn
+                    button(signedIn ? "Take Google 3D views" : "Google 3D: sign in with Google in settings", system: "cube.transparent") {
+                        if signedIn { store.takeGoogle3DViews() } else { store.go(.settings) }
                     }
-                    .disabled(!store.canTakeViews3D && !store.googleKey.isEmpty)
+                    .disabled(!store.canTakeViews3D && signedIn)
                     button("Take Apple 3D views", system: "map") { store.takeAppleFlyoverViews() }
                         .disabled(!store.canTakeViews3D)
                 }
-                if !store.network.isOnline {
+                if store.views3DKeyPending {
+                    Text(store.views3DStatus).font(.caption).foregroundColor(palette.muted)
+                } else if !store.network.isOnline {
                     Text("3D views need a connection.").font(.caption).foregroundColor(palette.muted)
                 } else if visit.practice == true {
                     Text("Practice visits use a fictional property, so there are no 3D views.").font(.caption).foregroundColor(palette.muted)
@@ -1202,7 +1205,6 @@ private struct FieldSettingsView: View {
 
     @State private var typedUrl = ""
     @State private var typedKey = ""
-    @State private var typedGoogleKey = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1272,21 +1274,6 @@ private struct FieldSettingsView: View {
             }
 
             FieldCard(palette: palette) {
-                Text("Google 3D views").font(.headline).foregroundColor(palette.ink)
-                Text("Your Google Maps key, with Map Tiles API enabled in its Google Cloud project, lets Job pack take Google’s 3D views of a property. The key stays on this phone. Each capture uses one request (1,000 a month are free).")
-                    .font(.caption).foregroundColor(palette.muted)
-                SecureField("Google Maps key", text: $typedGoogleKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(10).background(palette.well).foregroundColor(palette.ink)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                Button("Save key") { store.saveGoogleKey(typedGoogleKey) }
-                    .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(palette.primaryBg).foregroundColor(palette.primaryInk)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-
-            FieldCard(palette: palette) {
                 Button("Privacy and data") { store.go(.privacy) }
                     .font(.subheadline.bold())
                     .foregroundColor(palette.ink)
@@ -1296,7 +1283,6 @@ private struct FieldSettingsView: View {
             store.refreshCloudAccount()
             typedUrl = store.serverUrl
             typedKey = store.teamKey
-            typedGoogleKey = store.googleKey
         }
     }
 }

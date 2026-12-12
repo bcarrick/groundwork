@@ -8,7 +8,7 @@ This repository is an npm workspaces monorepo. The design app, called Studio, is
 
 | App | Folder | Built with | Runs on | Builds |
 |---|---|---|---|---|
-| Landscape Logics (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, AI Logic) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
+| Landscape Logics (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, Cloud Functions) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
 | Landscape Logics for Windows | `apps/winui` | Native WinUI 3 app (C#, Windows App SDK) with Studio in WebView2 for the design surface | Windows 10 and 11 | `winui-v*` tags; every `main` push leaves the installer as an Actions artifact |
 | Landscape Logics for Windows (Tauri, being replaced) | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
 | Landscape Logics Field | `apps/field` | Native SwiftUI (iOS) and Android Views apps in Capacitor projects, a browser version, and Field's copy of Studio | iPhone, Android, and the browser as an installable web app | `field-v*` tags |
@@ -173,11 +173,10 @@ On phones and touch tablets (up to iPad Pro size), Landscape Logics opens a touc
 
 Open a project (usually a Property Capture "before"), then **Assistants → AI Proposal Options…** (the Assistants menu shows while AI assistants is on in Settings → Features, which it is by default). Type what the client told you (prefilled from the project and client notes and any open revision items) and pick Good, Better, Best and/or Custom. Gemini reads the design and the aerial plan, then drafts a brief and one option per tier, each with a scope list and a target price. You can edit them before building. **Build** copies the "before" once per option (the original stays untouched) and Gemini builds each option live in the editor. Each copy is saved as a linked design option with its tier set, ready for Proposal Studio. **Edit Design with AI…** applies a plain-language change to the open design instead. Every change is one undo step.
 
-Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. It runs through Firebase AI Logic with the Gemini Developer API (`src/ai/gemini.ts`). Setup:
+Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/agent/agentTools.ts`), declared in `src/ai/toolDeclarations.ts`; no local connector is needed. The app never holds a Gemini key: `src/ai/gemini.ts` calls the `designGenerate` Cloud Function (`apps/web/functions`), which checks the Google sign-in and the access list, applies per-person limits, and calls Gemini on Vertex AI in `armstrong-property-care-55f43` with the function's own service account. Property Capture gets its Google Maps key from the `mapsKey` function the same way, for one capture at a time. See [apps/web/functions/README.md](apps/web/functions/README.md) for setup.
 
-1. Firebase console → AI Services → AI Logic → **Get started**, and choose the Gemini Developer API in the separate free-tier project `armstrong-property-care-ai` (no billing; `aiApp` in `src/cloud/firebase.ts`). Storage, Firestore and Auth stay on `armstrong-property-care-55f43`.
-2. App Check (Security → App Check): register a reCAPTCHA Enterprise key for the web app and put its site key in `APP_CHECK_SITE_KEY` in `src/cloud/firebase.ts`. On localhost the debug provider is used: copy the debug token from the browser console and add it under **Manage debug tokens**.
-3. The model defaults to `gemini-3.1-flash-lite` (single source: `ai-model.txt`, checked by `npm test`), with `gemini-3.5-flash-lite` and `gemini-3.8-flash` as fallbacks when a daily pool runs out. To try another model in one browser, set `localStorage['groundwork.aiModel']`.
+1. App Check (Security → App Check): register a reCAPTCHA Enterprise key for the web app and put its site key in `APP_CHECK_SITE_KEY` in `src/cloud/firebase.ts`. On localhost the debug provider is used: copy the debug token from the browser console and add it under **Manage debug tokens**. The functions log calls without a valid App Check token and only refuse them once `ENFORCE_APP_CHECK` is turned on.
+2. The model defaults to `gemini-3.1-flash-lite` (single source: `ai-model.txt`, checked by `npm test`), with `gemini-3.5-flash-lite` and `gemini-3.8-flash` as fallbacks when a daily pool runs out. The functions accept only these three (`apps/web/functions/src/model.ts`). To try one of them in one browser, set `localStorage['groundwork.aiModel']`.
 
 ## Design with AI assistants
 

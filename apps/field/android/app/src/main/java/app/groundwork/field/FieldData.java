@@ -25,8 +25,6 @@ final class FieldData {
     String appearance = "system";
     String serverUrl = "";
     String teamKey = "";
-    /** Google Maps key for the Google 3D views (Map Tiles API). Stays on this phone. */
-    String googleKey = "";
 
     FieldData(Context context) throws IOException, JSONException {
         this(new File(context.getFilesDir(), "native-field"));
@@ -48,7 +46,8 @@ final class FieldData {
         if (!Arrays.asList("system", "light", "dark").contains(appearance)) appearance = "system";
         serverUrl = document.optString("serverUrl", "");
         teamKey = document.optString("teamKey", "");
-        googleKey = document.optString("googleKey", "");
+        // Older builds saved a Google Maps key here. The 3D views now get one from Groundwork per capture, so
+        // the next save drops it from the file.
     }
 
     JSONObject current() {
@@ -63,7 +62,6 @@ final class FieldData {
                     "appearance", appearance,
                     "serverUrl", serverUrl,
                     "teamKey", teamKey,
-                    "googleKey", googleKey,
                     "visits", visits
             );
             output.write(doc.toString().getBytes(StandardCharsets.UTF_8));

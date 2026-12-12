@@ -98,6 +98,7 @@ public class MainActivity extends AppCompatActivity {
     private String google3DVisitId;
     private String views3DStatus = "";
     private boolean views3DCancelled;
+    private boolean views3DKeyPending;
     private final List<Object[]> views3DTaken = new ArrayList<>();
     private final List<JSONObject> inboxEntries = new ArrayList<>();
 
@@ -1366,23 +1367,6 @@ public class MainActivity extends AppCompatActivity {
             root.addView(syncCard);
         }
 
-        LinearLayout gCard = cardView();
-        gCard.addView(label("Google 3D views", 16, color(R.color.gw_ink), true));
-        gCard.addView(label("Your Google Maps key, with Map Tiles API enabled in its Google Cloud project, lets Job pack take Google’s 3D views of a property. The key stays on this phone. Each capture uses one request (1,000 a month are free).",
-                12, color(R.color.gw_muted), false));
-        EditText gKey = input("Google Maps key", data.googleKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        addTopMargin(gKey, 8);
-        gCard.addView(gKey);
-        Button gSave = styledButton("Save key", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
-        addTopMargin(gSave, 8);
-        gSave.setOnClickListener(v -> {
-            data.googleKey = gKey.getText().toString().trim();
-            try { data.save(); } catch (IOException e) { setBanner(e.getMessage(), true); return; }
-            setBanner(data.googleKey.isEmpty() ? "Google Maps key removed." : "Google Maps key saved on this phone.", false);
-        });
-        gCard.addView(gSave);
-        root.addView(gCard);
-
         LinearLayout privCard = cardView();
         Button privBtn = styledButton("Privacy and data", color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
         privBtn.setOnClickListener(v -> go(Page.PRIVACY));
@@ -2053,17 +2037,19 @@ public class MainActivity extends AppCompatActivity {
             });
             card.addView(stop);
         } else {
-            boolean hasKey = !data.googleKey.isEmpty();
-            Button take = styledButton(hasKey ? "Take Google 3D views" : "Google 3D: add your key in Field settings",
+            boolean signedIn = FieldCrm.cloudUserId(this) != null;
+            Button take = styledButton(signedIn ? "Take Google 3D views" : "Google 3D: sign in with Google in Field settings",
                     color(R.color.gw_secondary_bg), color(R.color.gw_secondary_ink));
             addTopMargin(take, 10);
-            take.setEnabled(!hasKey || (online && busyText.isEmpty() && google3D == null && !visit.optBoolean("practice")));
+            take.setEnabled(!signedIn || (online && busyText.isEmpty() && google3D == null && !views3DKeyPending
+                    && !visit.optBoolean("practice")));
             take.setOnClickListener(v -> {
-                if (!hasKey) go(Page.SETTINGS);
+                if (!signedIn) go(Page.SETTINGS);
                 else takeGoogle3DViews(visit);
             });
             card.addView(take);
-            if (!online) card.addView(label("3D views need a connection.", 12, color(R.color.gw_muted), false));
+            if (views3DKeyPending) card.addView(label(views3DStatus, 12, color(R.color.gw_muted), false));
+            else if (!online) card.addView(label("3D views need a connection.", 12, color(R.color.gw_muted), false));
             else if (visit.optBoolean("practice")) card.addView(label("Practice visits use a fictional property, so there are no 3D views.", 12, color(R.color.gw_muted), false));
         }
         root.addView(card);
@@ -2075,13 +2061,34 @@ public class MainActivity extends AppCompatActivity {
             setBanner("This build of Field doesn’t include the Google 3D views page. Build it with npm run build:native.", true);
             return;
         }
+        if (views3DKeyPending) return;
+        // Groundwork hands out the Google Maps key for this one capture after checking the sign-in; it is kept in
+        // memory only.
+        views3DKeyPending = true;
+        views3DStatus = "Getting Google access…";
+        render();
+        FieldFunctions.mapsKey().addOnCompleteListener(this, task -> {
+            views3DKeyPending = false;
+            views3DStatus = "";
+            if (!task.isSuccessful()) {
+                setBanner(FieldNoteSummary.errorMessage(task.getException(), "Google 3D views",
+                        "Couldn’t get Google access. Check your connection and try again."), true);
+                render();
+                return;
+            }
+            startGoogle3DViews(visit, task.getResult());
+        });
+    }
+
+    private void startGoogle3DViews(JSONObject visit, String mapsKey) {
+        if (google3D != null || isFinishing()) return;
         views3DTaken.clear();
         views3DCancelled = false;
         views3DStatus = "Starting…";
         google3DVisitId = visit.optString("id");
         // A capture takes a few minutes; keep the screen on so the phone doesn't pause it.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        google3D = new Field3DViews.GoogleCapture(this, Field3DViews.request(data.googleKey, visit, activePack), new Field3DViews.Listener() {
+        google3D = new Field3DViews.GoogleCapture(this, Field3DViews.request(mapsKey, visit, activePack), new Field3DViews.Listener() {
             @Override public void status(String message) {
                 views3DStatus = message;
                 render();

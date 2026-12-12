@@ -1,11 +1,12 @@
-// In-app design assistant: Gemini through Firebase AI Logic (the Gemini Developer API backend, so no API
-// key lives in the app; Firebase App Check protects it). It runs on the separate free-tier AI project (aiApp). Two jobs:
+// In-app design assistant: Gemini through Groundwork's designGenerate Cloud Function (apps/web/functions), which
+// checks the Google sign-in, the access list and App Check, applies per-user limits and calls Gemini on Vertex AI.
+// No Gemini key or AI project lives in the app. Two jobs:
 //   1. planProposals(): read the customer's wishes plus the captured "before" design and write a brief and
 //      several proposal options (structured JSON).
 //   2. runDesignAgent(): carry out one option, or an edit request, by calling the same design tools the
 //      MCP connector uses (runAgentTool), live in the editor. Every change is one undo step.
-import { getAI, getGenerativeModel, GoogleAIBackend, ThinkingLevel, type ChatSession, type Part } from 'firebase/ai';
-import { aiApp } from '../cloud/firebase';
+import { callable, SignInRequiredError } from '../cloud/functions';
+import { auth } from '../cloud/firebase';
 import { runAgentTool } from '../agent/agentTools';
 import { store } from '../app/store';
 import { computeEstimate } from '../data/smartData';
@@ -43,8 +44,15 @@ import {
 export { DEFAULT_MODEL, FALLBACK_MODELS, BUILD_MODEL, isBillingError } from './designPrompts';
 export { optionInstructions, type Tier, type ProposalOption, type ProposalPlan, type PlanInput } from './designPrompts';
 
-/** Turn Firebase AI errors into something a designer can act on. */
+/** Turn errors from the designGenerate function (and Gemini behind it) into something a designer can act on. */
 export function explainAiError(e: unknown): string {
+  if (e instanceof SignInRequiredError) return e.message;
+  const code = (e as { code?: string })?.code ?? '';
+  const msg = errText(e);
+  // The function's own refusals already say what to do (sign in, access list, App Check, request too large).
+  if (/^functions\/(unauthenticated|permission-denied|invalid-argument|failed-precondition)$/.test(code)) return msg;
+  if (code === 'functions/not-found' && !/model/i.test(msg)) return 'The AI designer is not set up on the server yet (the designGenerate Cloud Function is not deployed).';
+  if (/SERVICE_DISABLED|has not been used in project|API has not been enabled/i.test(msg)) return `Vertex AI is not turned on for the Landscape Logics Firebase project yet. (${msg.slice(0, 400)})`;
   return explainAiErrorFor(e, modelName());
 }
 
@@ -69,10 +77,37 @@ export function modelName(): string {
   }
 }
 
-let ai: ReturnType<typeof getAI> | null = null;
-function service() {
-  ai ??= getAI(aiApp, { backend: new GoogleAIBackend() });
-  return ai;
+// ------------------------------------------------------------------ the designGenerate function
+
+type Part = { text: string } | { inlineData: { mimeType: string; data: string } };
+interface Content {
+  role: 'user' | 'model';
+  parts: Part[];
+}
+interface DesignRequest {
+  model: string;
+  systemInstruction: string;
+  responseSchema: unknown;
+  thinking: boolean;
+  contents: Content[];
+}
+
+// Google's deadline for a whole-yard build is about 3 minutes; the function allows 5.
+const designGenerate = callable<DesignRequest, { text: string; model: string }>('designGenerate', { timeout: 300_000 });
+
+/** One structured-JSON request. Errors keep Gemini's own text so the fallback below can read them. */
+async function generate(model: string, schema: unknown, contents: Content[]): Promise<string> {
+  if (!auth.currentUser) throw new SignInRequiredError('the AI designer');
+  const res = await designGenerate({
+    model,
+    systemInstruction: DESIGN_RULES,
+    responseSchema: schema,
+    // Full Flash thinks long by default and can hit Google's ~3 min deadline on a whole-yard build; LOW keeps
+    // the better layouts and answers in time. (Flash-Lite models don't take thinking levels.)
+    thinking: model === BUILD_MODEL,
+    contents,
+  });
+  return res.data.text;
 }
 
 // ------------------------------------------------------------------ model fallback
@@ -205,22 +240,15 @@ async function withFallback<T>(
 
 /** Ask Gemini for a brief and one option per requested tier, using the design summary and plan image. */
 export async function planProposals(input: PlanInput): Promise<ProposalPlan> {
-  const planModel = (model: string) =>
-    getGenerativeModel(service(), {
-      model,
-      systemInstruction: DESIGN_RULES,
-      generationConfig: { responseMimeType: 'application/json', responseSchema: PLAN_SCHEMA as any },
-    });
   const design = await runAgentTool('get_design', {});
-  const parts: Part[] = [{ type: 'text', text: planPromptText(input, priceList(), design.text) }];
+  const parts: Part[] = [{ text: planPromptText(input, priceList(), design.text) }];
   try {
     const plan = await runAgentTool('render_plan', { width: 1024, height: 1024 });
-    if (plan.image) parts.push({ type: 'text', text: 'Site plan with the aerial photo:' }, { type: 'inlineData', inlineData: { mimeType: plan.image.mimeType, data: plan.image.data } });
+    if (plan.image) parts.push({ text: 'Site plan with the aerial photo:' }, { inlineData: { mimeType: plan.image.mimeType, data: plan.image.data } });
   } catch {
     /* the plan image is helpful, not required */
   }
-  const res = await withFallback((model) => planModel(model).generateContent(parts));
-  const text = res.response.text();
+  const text = await withFallback((model) => generate(model, PLAN_SCHEMA, [{ role: 'user', parts }]));
   const parsed = JSON.parse(text) as ProposalPlan;
   if (!parsed?.options?.length) throw new Error('Gemini returned no options. Try adding more detail to the customer input.');
   return parsed;
@@ -260,7 +288,7 @@ export interface AgentRun {
 
 
 function imagePart(img?: { data: string; mimeType: string }): Part[] {
-  return img ? [{ type: 'inlineData', inlineData: { mimeType: img.mimeType, data: img.data } }] : [];
+  return img ? [{ inlineData: { mimeType: img.mimeType, data: img.data } }] : [];
 }
 
 async function planImage(): Promise<Part[]> {
@@ -274,34 +302,16 @@ async function planImage(): Promise<Part[]> {
 /** Build or edit the open design with Gemini in a few batched requests. Returns its summary. */
 export async function runDesignAgent(run: AgentRun): Promise<string> {
   if (store.get().screen !== 'editor') throw new Error('Open a project first.');
-  const startChat = (model: string, history: Awaited<ReturnType<ChatSession['getHistory']>> = []) =>
-    getGenerativeModel(service(), {
-      model,
-      systemInstruction: DESIGN_RULES,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: BATCH_SCHEMA as any,
-        // Full Flash thinks long by default and can hit Google's ~3 min deadline on a whole-yard build; LOW keeps
-        // the better layouts and answers in time. (Flash-Lite models don't take thinking levels.)
-        ...(model === BUILD_MODEL ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
-      },
-    }).startChat({ history });
-  let chat: ChatSession | null = null;
-  let chatModel = '';
-  // History as of the last successful reply. A ChatSession whose last send failed rethrows that error from
-  // getHistory(), so the conversation is carried to the next model from this copy, never from the failed chat.
-  let history: Awaited<ReturnType<ChatSession['getHistory']>> = [];
-  // Send on the current model; if its daily pool runs out, continue the same conversation on the next model.
+  // The conversation as of the last successful reply. Each request sends it whole (the function keeps nothing),
+  // so if a model's daily pool runs out the same conversation continues on the next model.
+  let history: Content[] = [];
   const send = (parts: Part[], prefer?: string) =>
     withFallback(
       async (model) => {
-        if (!chat || chatModel !== model) {
-          chat = startChat(model, history);
-          chatModel = model;
-        }
-        const res = await chat.sendMessage(parts);
-        history = await chat.getHistory();
-        return res;
+        const contents: Content[] = [...history, { role: 'user', parts }];
+        const text = await generate(model, BATCH_SCHEMA, contents);
+        history = [...contents, { role: 'model', parts: [{ text }] }];
+        return text;
       },
       (from, to, why) => run.onEvent?.({ kind: 'text', text: `${from} ${why === 'daily' ? 'reached its daily limit' : why === 'timeout' ? 'ran out of time on this request' : 'is busy right now'}; continuing with ${to}.` }),
       (model, secs) => run.onEvent?.({ kind: 'text', text: `${model} is busy or rate-limited; retrying in ${secs} s…` }),
@@ -321,7 +331,6 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
   run.onEvent?.({ kind: 'tool', name: 'render_plan', args: {} });
   let msg: Part[] = [
     {
-      type: 'text',
       text: buildPromptText({
         instructions: run.instructions,
         designText: design.text,
@@ -343,7 +352,7 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
     // Round 0 lays out the whole design: give it the stronger model. Corrections stay on the default.
     const res = await send(msg, round === 0 ? BUILD_MODEL : undefined);
     if (round === 0) run.onEvent?.({ kind: 'text', text: `Layout by ${lastModelUsed()}.` });
-    const out = JSON.parse(res.response.text()) as { actions: { tool: string; args_json: string }[]; done: boolean; summary: string };
+    const out = JSON.parse(res) as { actions: { tool: string; args_json: string }[]; done: boolean; summary: string };
     summary = out.summary || summary;
     const errors: string[] = [];
     for (const [i, a] of (out.actions ?? []).entries()) {
@@ -376,7 +385,6 @@ export async function runDesignAgent(run: AgentRun): Promise<string> {
     const [now, qty] = [await runAgentTool('get_design', {}), await runAgentTool('get_quantities', {})];
     msg = [
       {
-        type: 'text',
         text: reviewPromptText({ ran: out.actions.length, errors, designText: now.text, quantitiesText: qty.text, budgetCheck: check }),
       },
       ...(await planImage()),

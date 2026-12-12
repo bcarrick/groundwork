@@ -32,29 +32,10 @@ export const OWNER_EMAIL = 'armstrongpropertycareco@gmail.com';
 export const app = initializeApp(firebaseConfig);
 
 /**
- * Second Firebase project used ONLY for Firebase AI Logic (Gemini Developer API), so Gemini stays on the free tier
- * while the main project (Storage, Firestore, Auth) is on Blaze with billing. Never link billing to this project.
- * Public by design, like the config above. Used by src/ai/gemini.ts via getAI(aiApp, ...).
- */
-const aiFirebaseConfig = {
-  apiKey: 'AIzaSyDND2Lo-lBSqW9v-pL8FvYbz3Vmx6gRs5E',
-  authDomain: 'armstrong-property-care-ai.firebaseapp.com',
-  projectId: 'armstrong-property-care-ai',
-  storageBucket: 'armstrong-property-care-ai.firebasestorage.app',
-  messagingSenderId: '636420286281',
-  appId: '1:636420286281:web:b9cd525f604e235b965c98',
-};
-export const aiApp = initializeApp(aiFirebaseConfig, 'ai');
-/** reCAPTCHA Enterprise site key for the AI project's web app (App Check > Apps). Empty = App Check not set up there yet. */
-export const AI_APP_CHECK_SITE_KEY = '';
-if (AI_APP_CHECK_SITE_KEY) {
-  initializeAppCheck(aiApp, { provider: new ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
-}
-
-/**
- * App Check protects the Gemini API (Firebase AI Logic enforces it). Create a reCAPTCHA Enterprise key in the
- * Firebase console (Security → App Check → Apps → this web app) and paste its site key here. On localhost the
- * debug provider is used instead: the browser console prints a debug token to register under Manage debug tokens.
+ * App Check proves requests come from this web app: Firestore, Storage and the Cloud Functions that reach Gemini and
+ * the Google Maps key (cloud/functions.ts) check it. reCAPTCHA Enterprise site key from the Firebase console
+ * (Security → App Check → Apps → this web app); a site key is public by design. On localhost the debug provider is
+ * used instead: the browser console prints a debug token to register under Manage debug tokens.
  */
 export const APP_CHECK_SITE_KEY = '6LfZXEAuAAAAAMtaj-zRjWvtip38ePwkT3u0A-Ev';
 const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);

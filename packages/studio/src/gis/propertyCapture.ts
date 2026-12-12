@@ -1475,7 +1475,7 @@ export async function runPropertyCapture(params: {
 
     // 4. Google Static Satellite (same Google key): the whole lot at zoom 19, then the house at zoom 20.
     if (options.googleSatellite && !googleKey) {
-      logger.note('aerial.google_satellite', 'Google satellite', 'skipped', 'No Google API key was set.');
+      logger.note('aerial.google_satellite', 'Google satellite', 'skipped', 'No Google access (sign in with Google).');
     } else if (options.googleSatellite) {
       checkAbort();
       emit('Downloading Google Static Satellite view…');
@@ -1569,7 +1569,7 @@ export async function runPropertyCapture(params: {
     if (options.streetView) {
       if (!googleKey) {
         report.notes.push('Google Street View was skipped: no API key was set.');
-        logger.note('street.streetview', 'Google Street View', 'skipped', 'No Google API key was set.');
+        logger.note('street.streetview', 'Google Street View', 'skipped', 'No Google access (sign in with Google).');
       } else {
         const svRun = logger.begin('street.streetview', 'Google Street View');
         let svTried = 0;

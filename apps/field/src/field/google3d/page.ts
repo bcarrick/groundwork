@@ -50,7 +50,7 @@ async function start(req: View3DRequest) {
   controller?.abort();
   const ctl = new AbortController();
   controller = ctl;
-  if (!req.apiKey) return post({ type: 'done', saved: 0, error: 'Add your Google Maps key in Field settings first.', notes: [], sources: [] });
+  if (!req.apiKey) return post({ type: 'done', saved: 0, error: 'Sign in with Google in Field settings to take Google 3D views.', notes: [], sources: [] });
   if (!hasWebGL()) return post({ type: 'done', saved: 0, error: 'This phone’s web view has no WebGL, so it can’t draw Google’s 3D tiles.', notes: [], sources: [] });
   const plan = planGoogle3D(req);
   let saved = 0;
