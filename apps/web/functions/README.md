@@ -24,6 +24,8 @@ old installs keep working. Once the logs show only expected callers, put `ENFORC
 
 ## Setup (once)
 
+`bash scripts/setup.sh` (from `apps/web/functions`, signed in to gcloud and firebase as a project Owner) does steps 1 to 3.
+
 1. Create the service account `groundwork-functions@armstrong-property-care-55f43.iam.gserviceaccount.com` with
    **Vertex AI User**, **Cloud Datastore User**, **Firebase App Check Token Verifier** and **Secret Manager Secret
    Accessor**, and enable the Vertex AI, Secret Manager, Cloud Functions and Cloud Run APIs.
