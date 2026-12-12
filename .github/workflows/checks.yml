@@ -61,6 +61,18 @@ jobs:
       - name: Build Field's Google 3D views page
         run: npm run build:google3d -w @groundwork/field
 
+      # Field, the web app and the Windows app reach Gemini and the Maps key only through these functions.
+      - name: Cloud Functions build and tests
+        run: |
+          npm ci --prefix apps/web/functions
+          npm test --prefix apps/web/functions
+
+      - name: No Google API keys in app code
+        run: |
+          # Firebase config keys (data project) are public identifiers and are allowed in these files only.
+          hits=$(git grep -lE 'AIza[0-9A-Za-z_-]{35}' -- ':!packages/studio/src/cloud/firebase.ts' ':!apps/field/android/app/google-services.json' ':!apps/field/ios/App/App/Firebase/GoogleService-Info.plist' ':!apps/mac' || true)
+          if [ -n "$hits" ]; then echo "Google API key found in:"; echo "$hits"; exit 1; fi
+
       - name: Field checks
         working-directory: apps/field
         run: |

@@ -320,14 +320,14 @@ export function findOpportunities(log: Pick<CaptureLog, 'sources' | 'imageChecks
   if (log.googleKey === 'none' && (facts.options.streetView || facts.options.google3d || facts.options.googleSatellite)) {
     add({
       impact: 'high',
-      what: 'No Google API key was set, so there are no Street View photos, Google satellite view or Google 3D views: the assistant has to name plants and read the yard from aerials alone.',
-      fix: 'Add a Google API key with Street View Static API, Maps Static API and Map Tiles API enabled (Settings or the capture window), then capture again.',
+      what: 'Google access was off (signed out, or no Google key on the server), so there are no Street View photos, Google satellite view or Google 3D views: the assistant has to name plants and read the yard from aerials alone.',
+      fix: 'Sign in with Google (Groundwork access list), then capture again. Google sources come with the sign-in.',
     });
   } else if (log.googleKey === 'none') {
     add({
       impact: 'high',
-      what: 'No Google key and no Google sources: street-level photos and 3D views are the best way to see the yard, and this capture has neither.',
-      fix: 'Add a Google API key and turn on Street View and Google 3D views.',
+      what: 'No Google access and no Google sources: street-level photos and 3D views are the best way to see the yard, and this capture has neither.',
+      fix: 'Sign in with Google and turn on Street View and Google 3D views.',
     });
   }
 

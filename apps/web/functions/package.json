@@ -1,0 +1,24 @@
+{
+  "name": "@groundwork/functions",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "npm run build && node --test lib/*.test.js",
+    "deploy": "firebase deploy --only functions --project armstrong-property-care-55f43"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}

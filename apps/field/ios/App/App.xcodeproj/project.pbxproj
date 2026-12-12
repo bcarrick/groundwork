@@ -14,7 +14,7 @@
 		AA1200000000000000000009 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = AA1200000000000000000008 /* GoogleSignIn */; };
 		AA1100000000000000000002 /* FieldNoteSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000001 /* FieldNoteSummary.swift */; };
 		AA1100000000000000000004 /* Firebase in Resources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000003 /* Firebase */; };
-		AA1100000000000000000006 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = AA1100000000000000000009 /* FirebaseAILogic */; };
+		AA1100000000000000000006 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = AA1100000000000000000009 /* FirebaseFunctions */; };
 		AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = AA110000000000000000000A /* FirebaseAppCheck */; };
 		4F1E1D000000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4F1E1D000000000000000003 /* PrivacyInfo.xcprivacy */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
@@ -67,7 +67,7 @@
 				AA1200000000000000000007 /* FirebaseFirestore in Frameworks */,
 				AA1300000000000000000002 /* FirebaseStorage in Frameworks */,
 				AA1200000000000000000009 /* GoogleSignIn in Frameworks */,
-				AA1100000000000000000006 /* FirebaseAILogic in Frameworks */,
+				AA1100000000000000000006 /* FirebaseFunctions in Frameworks */,
 				AA1100000000000000000007 /* FirebaseAppCheck in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -141,7 +141,7 @@
 				AA1200000000000000000006 /* FirebaseFirestore */,
 				AA1300000000000000000001 /* FirebaseStorage */,
 				AA1200000000000000000008 /* GoogleSignIn */,
-				AA1100000000000000000009 /* FirebaseAILogic */,
+				AA1100000000000000000009 /* FirebaseFunctions */,
 				AA110000000000000000000A /* FirebaseAppCheck */,
 			);
 			productName = App;
@@ -362,10 +362,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		AA1100000000000000000009 /* FirebaseAILogic */ = {
+		AA1100000000000000000009 /* FirebaseFunctions */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AA1100000000000000000008 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAILogic;
+			productName = FirebaseFunctions;
 		};
 		AA110000000000000000000A /* FirebaseAppCheck */ = {
 			isa = XCSwiftPackageProductDependency;

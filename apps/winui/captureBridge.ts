@@ -29,11 +29,12 @@ import {
 import { defaultCaptureFolder } from './platform';
 import { notifyHost } from './host';
 import { healthHeadline } from '@groundwork/studio/gis/captureLog';
+import { auth } from '@groundwork/studio/cloud/firebase';
+import { fetchMapsKey, forgetStoredMapsKey } from '@groundwork/studio/cloud/functions';
 
-// The same keys Studio's capture dialog uses, so the key and folder carry over.
-const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
+// The same folder key Studio's capture dialog uses, so the folder carries over. The Google Maps key is no longer typed
+// or stored: the mapsKey Cloud Function hands it to a signed-in member for one capture (memory only).
 const FOLDER_KEY = 'groundwork.captureFolder.v1';
-const BUILD_GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '').trim();
 
 // The map: Esri World Imagery at zoom 19, 600 × 300, as Studio's CaptureTargetPicker draws it.
 const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -169,12 +170,14 @@ async function mapModel(a: { lat: number; lon: number; address: string; pick?: {
 export const captureMethods: Record<string, (args: any) => Promise<unknown>> = {
   async captureDefaults() {
     savedProjects = await listProjects().catch(() => []);
+    forgetStoredMapsKey();
     let folder = local.get(FOLDER_KEY);
     if (!folder) folder = await defaultCaptureFolder();
     return {
       address: store.get().project.info.address || '',
-      googleKey: BUILD_GOOGLE_KEY ? '' : local.get(GKEY_STORAGE),
-      builtInKey: !!BUILD_GOOGLE_KEY,
+      // "Built in" tells the window to hide its key box: Google access now comes with the sign-in.
+      googleKey: '',
+      builtInKey: true,
       folder,
       running: !!session.abort,
     };
@@ -240,8 +243,8 @@ export const captureMethods: Record<string, (args: any) => Promise<unknown>> = {
 
   async captureStart(a: { match: AddressMatch; address: string; options: CaptureOptions; googleKey: string; folder: string; pick?: { lat: number; lon: number } | null }) {
     if (session.abort) throw new Error('A capture is already running.');
-    const key = BUILD_GOOGLE_KEY || String(a.googleKey ?? '').trim();
-    if (!BUILD_GOOGLE_KEY) local.set(GKEY_STORAGE, key);
+    const wantsGoogle = a.options?.streetView || a.options?.googleSatellite || a.options?.google3d;
+    const key = wantsGoogle && auth.currentUser ? await fetchMapsKey() : '';
     const folder = String(a.folder ?? '').trim() || (await defaultCaptureFolder());
     local.set(FOLDER_KEY, folder);
     const ctrl = new AbortController();

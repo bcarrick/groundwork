@@ -33,7 +33,7 @@ private struct PersistedIndex: Codable {
     var appearance: AppearanceMode
     var serverUrl: String
     var teamKey: String
-    var googleKey: String?
+    // Older builds saved a Google Maps key here as "googleKey". Decoding skips it now, so the next save drops it.
     var visits: [Visit]
 }
 
@@ -52,13 +52,12 @@ final class FieldStore: ObservableObject {
     @Published var appearance: AppearanceMode = .system
     @Published var serverUrl: String = ""
     @Published var teamKey: String = ""
-    /// Google Maps key for the Google 3D views (Map Tiles API). Stays on this phone.
-    @Published var googleKey: String = ""
     /// The 3D views capture in progress: its source, status, latest view and the Google page running it.
     @Published var views3DSource: String?
     @Published var views3DStatus = ""
     @Published var views3DPreview: UIImage?
     @Published var google3D: Google3DCapture?
+    @Published var views3DKeyPending = false
     private var views3DCancelled = false
 
     @Published var candidates: [ParcelCandidate] = []
@@ -142,7 +141,6 @@ final class FieldStore: ObservableObject {
         appearance = doc.appearance
         serverUrl = doc.serverUrl
         teamKey = doc.teamKey
-        googleKey = doc.googleKey ?? ""
         if let sel = doc.selected, visits.contains(where: { $0.id == sel }) {
             activeId = sel
             activePack = loadPack(visitId: sel)
@@ -156,7 +154,6 @@ final class FieldStore: ObservableObject {
             appearance: appearance,
             serverUrl: serverUrl,
             teamKey: teamKey,
-            googleKey: googleKey.isEmpty ? nil : googleKey,
             visits: visits
         )
         if let data = try? JSONEncoder().encode(doc) {
@@ -699,14 +696,8 @@ final class FieldStore: ObservableObject {
 
     // MARK: - 3D views (Field3DViews.swift)
 
-    func saveGoogleKey(_ key: String) {
-        googleKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        saveIndex()
-        setBanner(googleKey.isEmpty ? "Google Maps key removed." : "Google Maps key saved on this phone.")
-    }
-
     var canTakeViews3D: Bool {
-        views3DSource == nil && busyText.isEmpty && network.isOnline && activeVisit?.practice != true
+        views3DSource == nil && !views3DKeyPending && busyText.isEmpty && network.isOnline && activeVisit?.practice != true
     }
 
     func cancelViews3D() {
@@ -718,12 +709,33 @@ final class FieldStore: ObservableObject {
     /// Takes Google's 3D views of the active visit's property and saves them in the visit.
     func takeGoogle3DViews() {
         guard let visit = activeVisit, canTakeViews3D else { return }
-        guard !googleKey.isEmpty else {
-            setBanner("Add your Google Maps key in Field settings to take Google 3D views.", warning: true)
+        guard FieldNoteSummary.isSignedIn else {
+            setBanner("Sign in with Google under Settings > Groundwork cloud sync to take Google 3D views.", warning: true)
             return
         }
+        // Groundwork hands out the Google Maps key for this one capture after checking the sign-in; it is kept in
+        // memory only.
+        views3DKeyPending = true
+        views3DStatus = "Getting Google access…"
+        Task {
+            defer { views3DKeyPending = false }
+            do {
+                let key = try await FieldFunctions.mapsKey()
+                views3DStatus = ""
+                startGoogle3DViews(visit: visit, mapsKey: key)
+            } catch {
+                views3DStatus = ""
+                setBanner(FieldFunctions.message(for: error, feature: "Google 3D views",
+                                                 fallback: "Couldn’t get Google access. Check your connection and try again."),
+                          warning: true)
+            }
+        }
+    }
+
+    private func startGoogle3DViews(visit: Visit, mapsKey: String) {
+        guard views3DSource == nil else { return }
         let frame = Field3D.framing(visit: visit, pack: activePack)
-        var request: [String: Any] = ["apiKey": googleKey, "lat": frame.origin[1], "lon": frame.origin[0], "coverage": "quick"]
+        var request: [String: Any] = ["apiKey": mapsKey, "lat": frame.origin[1], "lon": frame.origin[0], "coverage": "quick"]
         if let fp = frame.footprint { request["footprint"] = fp }
         if let pl = frame.parcel { request["parcelOutline"] = pl }
         let capture = Google3DCapture()

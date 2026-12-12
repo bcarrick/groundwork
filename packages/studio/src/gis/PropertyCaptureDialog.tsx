@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, Download, FileText, FolderOpen, MapPin, Search, X, CheckCircle2, Layers, AlertTriangle, Minus, Maximize2, Copy, Check, Radio } from 'lucide-react';
 import { store, addObjects, useStore } from '../app/store';
 import { listProjects, openAndKeep, type ProjectMeta } from '../app/persistence';
-import { Button, Row, Segmented, TextInput, Toggle } from '../ui/kit';
+import { Button, Row, Segmented, Toggle } from '../ui/kit';
 import {
   captureFolderFileCount,
   defaultCaptureFolder,
@@ -34,11 +34,13 @@ import { appBuild } from '../app/buildInfo';
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
 import { CaptureTargetPicker } from './CaptureTargetPicker';
+import { fetchMapsKey, forgetStoredMapsKey } from '../cloud/functions';
+import { useAuth } from '../cloud/auth';
 import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
   type AddressLocation, type AddressSuggestion } from './addressLookup';
 
-const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
-const BUILD_GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '').trim();
+// Google Street View, Static Maps and 3D tiles use a key that the mapsKey Cloud Function hands to a signed-in member
+// for one capture. It is kept in memory only: never typed, saved in this browser, or built into the app.
 
 interface Thumb {
   id: string;
@@ -89,23 +91,17 @@ export function PropertyCaptureDialog({
   const [addressMode, setAddressMode] = useState<'paused' | 'typing' | 'searched'>('paused');
   const addressRequest = useRef(0);
 
-  const [googleKey, setGoogleKey] = useState(() => {
-    if (BUILD_GOOGLE_KEY) return BUILD_GOOGLE_KEY;
-    try {
-      return localStorage.getItem(GKEY_STORAGE) || '';
-    } catch {
-      return '';
-    }
-  });
+  const signedIn = useAuth().status === 'signed-in';
+  useEffect(() => forgetStoredMapsKey(), []);
   const [options, setOptions] = useState<CaptureOptions>(() => ({
     siteInfo: true,
     lidar: false, // LiDAR point clouds need the desktop app (Python); only offered there
     aerial: true,
     usgsAerial: true,
     osmMap: true,
-    streetView: !!googleKey,
-    googleSatellite: !!googleKey,
-    google3d: !!googleKey,
+    streetView: true,
+    googleSatellite: true,
+    google3d: true,
     coverage: 'standard',
   }));
 
@@ -258,15 +254,6 @@ export function PropertyCaptureDialog({
 
   const startCapture = async () => {
     if (!selectedMatch) return;
-    const key = googleKey.trim();
-    if (!BUILD_GOOGLE_KEY) {
-      try {
-        if (key) localStorage.setItem(GKEY_STORAGE, key);
-        else localStorage.removeItem(GKEY_STORAGE);
-      } catch {
-        /* ignore */
-      }
-    }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setPhase('running');
@@ -285,6 +272,14 @@ export function PropertyCaptureDialog({
 
     try {
       const targetBase = baseFolder || (await defaultCaptureFolder());
+      // Asked for once per capture and dropped with it. Signed out, the Google sources are skipped (the capture log
+      // says so) and the free public sources still run.
+      const wantsGoogle = options.streetView || options.googleSatellite || options.google3d;
+      let key = '';
+      if (wantsGoogle && signedIn) {
+        setStatusMsg('Getting Google access…');
+        key = await fetchMapsKey();
+      }
       const res = await runPropertyCapture({
         match: selectedMatch,
         address: address.trim() || selectedMatch.label,
@@ -571,14 +566,14 @@ export function PropertyCaptureDialog({
                 <Toggle
                   value={options.streetView}
                   onChange={(v) => setOptions({ ...options, streetView: v })}
-                  label={BUILD_GOOGLE_KEY ? 'Google Street View' : 'Google Street View (uses your API key)'}
+                  label={signedIn ? 'Google Street View' : 'Google Street View (sign in with Google to use)'}
                 />
               </Row>
               <Row label="Google Satellite">
                 <Toggle
                   value={options.googleSatellite}
                   onChange={(v) => setOptions({ ...options, googleSatellite: v })}
-                  label={BUILD_GOOGLE_KEY ? 'Google Static Satellite zoom 19' : 'Google Static Satellite zoom 19 (uses API key)'}
+                  label={signedIn ? 'Google Static Satellite zoom 19' : 'Google Static Satellite zoom 19 (sign in with Google to use)'}
                 />
               </Row>
 
@@ -587,24 +582,18 @@ export function PropertyCaptureDialog({
                   value={Boolean(options.google3d)}
                   onChange={(v) => setOptions({ ...options, google3d: v })}
                   label={
-                    BUILD_GOOGLE_KEY
+                    signedIn
                       ? 'Photorealistic 3D around the lot: landscape, yard, then house'
-                      : 'Photorealistic 3D around the lot: landscape, yard, then house (uses API key with Map Tiles API)'
+                      : 'Photorealistic 3D around the lot: landscape, yard, then house (sign in with Google to use)'
                   }
                 />
               </Row>
 
-              {!BUILD_GOOGLE_KEY && (options.streetView || options.googleSatellite || options.google3d) && (
-                <>
-                  <Row label="Google API Key">
-                    <TextInput value={googleKey} onChange={setGoogleKey} placeholder="AIza… (Street View Static, Maps Static, Map Tiles API)" />
-                  </Row>
-                  {!isTauri() && (
-                    <div className="tip" style={{ marginTop: -4 }}>
-                      The key is stored only in this browser. If you restrict it by website, allow this site's address.
-                    </div>
-                  )}
-                </>
+              {!signedIn && (options.streetView || options.googleSatellite || options.google3d) && (
+                <div className="tip" style={{ marginTop: -4 }}>
+                  Google Street View, Satellite and 3D views come with your Groundwork sign-in. Signed out, the capture
+                  uses the free public sources only.
+                </div>
               )}
               {isTauri() && (
                 <Row label="Save folder">

@@ -29,8 +29,18 @@ test('no retired model names in src or the README', () => {
   assert.doesNotMatch(read('../../README.md'), /hydrogen/);
 });
 
-test('AI calls use the separate AI Firebase app, not the main one', () => {
-  assert.match(src, /import \{ aiApp \} from '..\/cloud\/firebase'/);
-  assert.match(src, /getAI\(aiApp,/);
-  assert.doesNotMatch(src, /getAI\(app,/);
+test('AI calls go through the designGenerate Cloud Function, never a client-side Gemini SDK', () => {
+  assert.match(src, /callable<[^>]*>\('designGenerate'/);
+  assert.doesNotMatch(src, /from 'firebase\/ai'/);
+  assert.doesNotMatch(read('src/cloud/firebase.ts'), /armstrong-property-care-ai|aiApp/);
+});
+
+test('the server allows exactly the models the web app asks for', () => {
+  const server = read('../../apps/web/functions/src/model.ts');
+  const allowed = [...(/DESIGN_MODELS = \[([^\]]*)\]/.exec(server)?.[1] ?? '').matchAll(/'(gemini-[^']+)'/g)].map((m) => m[1]).sort();
+  const fallback = [...(/FALLBACK_MODELS = \[([^\]]*)\]/.exec(models)?.[1] ?? '').matchAll(/'(gemini-[^']+)'/g)].map((m) => m[1]);
+  const build = /export const BUILD_MODEL = '([^']+)'/.exec(models)?.[1] ?? '';
+  const wanted = [...new Set([MODEL, ...fallback, build])].sort();
+  assert.deepEqual(allowed, wanted);
+  assert.equal(/SUMMARY_MODEL = '([^']+)'/.exec(server)?.[1], MODEL);
 });

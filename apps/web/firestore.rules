@@ -172,6 +172,11 @@ service cloud.firestore {
       }
     }
 
+    // Per-user rate-limit counters for the Cloud Functions in functions/. Only the Admin SDK writes them.
+    match /rateLimits/{id} {
+      allow read, write: if false;
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;
