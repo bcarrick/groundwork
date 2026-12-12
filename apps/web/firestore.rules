@@ -10,7 +10,8 @@ rules_version = '2';
 // Each person's projects and clients live under users/{uid}, readable and writable only by that person.
 // Field summaries (users/{uid}/projects/{id}/fieldSummaries) are create-only and validated; see below.
 // Field visits (users/{uid}/fieldVisits) are validated on write; their packages are in Storage (storage.rules).
-// Homeowner proposal links (shares/{shareId}) are the one place people without an account can read and write; see below.
+// Homeowner proposal links (shares/{shareId}) are where people without an account can read and write; see below.
+// The landing page's launch list (waitlist/{email}) is create-only for anyone; see below.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -170,6 +171,22 @@ service cloud.firestore {
         allow read, delete: if ownsShare();
         allow update: if false;
       }
+    }
+
+    // The landing page's launch list (landscapelogics-website repo): waitlist/{lowercase email}. Anyone, signed in or
+    // not, may add themselves once with exactly { email, platform, createdAt }. Nobody may read, change or delete an
+    // entry from a browser; the list is read in the Firebase console. A repeat signup counts as an update, so it's
+    // refused, and the landing page tells the person they're already on the list.
+    match /waitlist/{email} {
+      allow create: if email == email.lower()
+        && email.size() <= 254
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && request.resource.data.keys().hasOnly(['email', 'platform', 'createdAt'])
+        && request.resource.data.keys().hasAll(['email', 'platform', 'createdAt'])
+        && request.resource.data.email == email
+        && request.resource.data.platform in ['ios', 'android', 'web']
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
     }
 
     // Per-user rate-limit counters for the Cloud Functions in functions/. Only the Admin SDK writes them.

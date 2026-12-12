@@ -38,7 +38,7 @@ Install once, at the top of the repo (Node.js 22):
 npm install
 ```
 
-**Web.** `npm run dev` serves it at http://localhost:5178 (Chrome is recommended for MP4 export). It opens only after Google sign-in (below). `npm run build` writes `apps/web/dist/`, and `npm run build:single` writes a single self-contained `index.html` for client presentation exports. To publish, from `apps/web`: `firebase deploy --only hosting` (the `groundwork` target is `groundwork-apc.web.app`; `firebase use prime` switches to `groundwork-3d.web.app`). No workflow deploys Hosting, and rules changes go live with `firebase deploy --only firestore:rules,storage`.
+**Web.** `npm run dev` serves it at http://localhost:5178 (Chrome is recommended for MP4 export). It opens only after Google sign-in (below). `npm run build` writes `apps/web/dist/`, and `npm run build:single` writes a single self-contained `index.html` for client presentation exports. To publish, from `apps/web`: `firebase deploy --only hosting` (the default project is `landscape-logics`, and its `web` target is `landscape-logics.web.app`). The landing page at landscapelogics.com is a separate site in the same project, deployed from the `landscapelogics-website` repo; its launch list's rule (`waitlist`) is in `apps/web/firestore.rules` here. No workflow deploys Hosting, and rules changes go live with `firebase deploy --only firestore:rules,storage`.
 
 **Studio without sign-in.** `npx -w @landscapelogics/field vite` runs Field's copy of Studio at http://localhost:5178. Projects stay in the browser, which makes it the quickest way to try a change.
 
@@ -147,7 +147,7 @@ The list is in `packages/studio/src/app/features.ts` and the store wiring in `fe
 
 Landscape Logics is private: it opens only after signing in with Google, for the owner (`OWNER_EMAIL` in `src/cloud/firebase.ts`) and the people on the access list. Admins edit that list on the fly from **Manage access** (the people icon by the account on Home): add a Google address as a Member or Admin, change a role, or remove someone; it's stored in Firestore at `access/{email}` and enforced on the server by `firestore.rules`, so no redeploy is needed. Each account's projects and clients are stored in Firestore under `users/{uid}`, with the browser's IndexedDB as a fast offline copy (one set of databases per account), so they follow you to any computer. Projects saved in a browser before sign-in existed move into the first account that signs in there. Rendered photos and videos stay on the device.
 
-Firebase setup: Google sign-in enabled, `groundwork-apc.web.app` (and any other host) under Authentication → Authorized domains, and a Firestore database.
+Firebase setup: Google sign-in enabled, `landscape-logics.web.app` and the app's custom domain (and any other host) under Authentication → Authorized domains, and a Firestore database.
 
 Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Landscape Logics on the web, on Windows (Landscape Logics for Windows) and on Mac (Landscape Logics for Mac); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
