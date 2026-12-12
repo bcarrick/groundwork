@@ -58,6 +58,7 @@ internal sealed class CaptureWindow : Window
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.85 };
     private readonly TextBlock _background = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Visibility = Visibility.Collapsed };
     private readonly InfoBar _result = new() { IsClosable = false, IsOpen = false };
+    private readonly InfoBar _health = new() { IsClosable = false, IsOpen = false };
     private readonly GridView _thumbs = new() { SelectionMode = ListViewSelectionMode.None, MaxHeight = 360 };
     private readonly StackPanel _runningButtons = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly StackPanel _finishedButtons = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -219,7 +220,8 @@ internal sealed class CaptureWindow : Window
             var hasKey = _builtInKey || _googleKey.Password.Length > 0;
             _streetView.IsChecked = hasKey;
             _google3d.IsChecked = hasKey;
-            _googleSatellite.IsChecked = _builtInKey;
+            // On whenever there is a key: it was only on for a built-in key, so typed-key captures had no Google aerial.
+            _googleSatellite.IsChecked = hasKey;
             _folder.Text = S(d, "folder") ?? AppPaths.CapturesDir;
             var address = S(d, "address");
             if (!string.IsNullOrWhiteSpace(address) && string.IsNullOrEmpty(_address.Text)) _address.Text = address;
@@ -468,6 +470,7 @@ internal sealed class CaptureWindow : Window
         _progress.Children.Add(_status);
         _progress.Children.Add(_background);
         _progress.Children.Add(_result);
+        _progress.Children.Add(_health);
 
         var cancel = new Button { Content = "Cancel capture" };
         cancel.Click += (_, _) => _ = Call("captureCancel");
@@ -504,6 +507,11 @@ internal sealed class CaptureWindow : Window
         _finishedButtons2.Children.Add(ButtonFor("Open context.md", () =>
         {
             if (_outputFolder != null) Shell.OpenPath(System.IO.Path.Combine(_outputFolder, "context.md"));
+            return Task.CompletedTask;
+        }));
+        _finishedButtons2.Children.Add(ButtonFor("Open capture log", () =>
+        {
+            if (_outputFolder != null) Shell.OpenPath(System.IO.Path.Combine(_outputFolder, "capture-log.md"));
             return Task.CompletedTask;
         }));
         _finishedButtons2.Children.Add(ButtonFor("New capture", () =>
@@ -543,6 +551,7 @@ internal sealed class CaptureWindow : Window
         _status.Text = "Starting…";
         _background.Visibility = Visibility.Collapsed;
         _result.IsOpen = false;
+        _health.IsOpen = false;
         _runningButtons.Visibility = Visibility.Visible;
         _finishedButtons.Visibility = Visibility.Collapsed;
         _finishedButtons2.Visibility = Visibility.Collapsed;
@@ -616,6 +625,7 @@ internal sealed class CaptureWindow : Window
                 _result.Message = S(check, "summary") ?? "";
                 _result.IsOpen = true;
             }
+            ShowHealth(done["health"] as JsonObject);
             if (!_main.Visible) _main.NotifyCaptureFinished(AddressText());
         }
         else
@@ -636,6 +646,20 @@ internal sealed class CaptureWindow : Window
         _progress.Visibility = Visibility.Collapsed;
         _setup.Visibility = Visibility.Visible;
         _result.IsOpen = false;
+        _health.IsOpen = false;
+    }
+
+    /// <summary>Capture health from capture-log.json (captureLog.ts healthHeadline): score and what was missed.</summary>
+    private void ShowHealth(JsonObject? health)
+    {
+        if (health == null) return;
+        var severity = S(health, "severity");
+        _health.Severity = severity == "success" ? InfoBarSeverity.Success : severity == "warning" ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
+        _health.Title = S(health, "title") ?? "Capture health";
+        var lines = (health["lines"] as JsonArray)?.Select(l => "• " + (l?.GetValue<string>() ?? "")).ToList() ?? new List<string>();
+        lines.Add("Open capture log has every source, the full errors and how to fix them.");
+        _health.Message = string.Join("\n", lines);
+        _health.IsOpen = true;
     }
 
     private async Task CopyPromptAsync(string which)

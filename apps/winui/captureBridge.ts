@@ -28,6 +28,7 @@ import {
 } from '@groundwork/studio/gis/addressLookup';
 import { defaultCaptureFolder } from './platform';
 import { notifyHost } from './host';
+import { healthHeadline } from '@groundwork/studio/gis/captureLog';
 
 // The same keys Studio's capture dialog uses, so the key and folder carry over.
 const GKEY_STORAGE = 'groundwork.googleMapsKey.v1';
@@ -270,6 +271,7 @@ export const captureMethods: Record<string, (args: any) => Promise<unknown>> = {
           designFile: res.report.designFile ?? null,
           images: res.report.images.length,
           notes: res.report.notes,
+          health: healthHeadline(res.log),
           check: check ? { verdict: check.verdict, summary: check.summary } : null,
         });
       })

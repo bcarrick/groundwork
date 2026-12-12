@@ -22,6 +22,8 @@ mkdirSync(out, { recursive: true });
 const report = JSON.parse(readFileSync(join(src, 'metadata.json'), 'utf8')) as PropertyReport;
 
 const files = new Set<string>(['metadata.json']);
+// The capture's log (sources tried, errors, image checks), so its health is kept with it.
+for (const f of ['capture-log.json', 'capture-log.md']) if (existsSync(join(src, f))) files.add(f);
 const design = readdirSync(src).find((f) => f.endsWith('.gwnative'));
 if (design) files.add(design);
 for (const im of startImages(report)) files.add(im.file);

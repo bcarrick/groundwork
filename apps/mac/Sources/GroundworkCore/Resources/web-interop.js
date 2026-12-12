@@ -35986,6 +35986,12 @@ How to work
 			}
 			md.push("");
 		}
+		if (report.captureGaps?.length) {
+			md.push("## What this capture is missing");
+			md.push("");
+			for (const g of report.captureGaps) md.push(`- ${inlineText(g)}`);
+			md.push("");
+		}
 		const notes = report.notes.map((n) => inlineText(n)).filter(Boolean);
 		if (report.osmLookupError) notes.push(`The OpenStreetMap lookup failed (${inlineText(report.osmLookupError, 240)}): a missing outline or feature means unknown, not absent.`);
 		if (notes.length) {
