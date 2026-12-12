@@ -41,7 +41,7 @@ export const app = initializeApp(firebaseConfig);
  * (Security → App Check → Apps → this web app); a site key is public by design. On localhost the debug provider is
  * used instead: the browser console prints a debug token to register under Manage debug tokens.
  */
-export const APP_CHECK_SITE_KEY = '6LfZXEAuAAAAAMtaj-zRjWvtip38ePwkT3u0A-Ev';
+export const APP_CHECK_SITE_KEY = '6Lda30UuAAAAAJ9JP-yuoAl_S4Mc8tkHXgX4tZBf';
 const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 if (isLocal) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 // Local testing only: `VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 npm run dev` talks to the Firestore emulator instead
