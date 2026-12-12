@@ -1,9 +1,9 @@
-// Dual-channel bridge between Groundwork Windows and local AI assistant connectors (`groundwork-mcp.exe`):
+// Dual-channel bridge between Landscape Logics for Windows and local AI assistant connectors (`landscapelogics-mcp.exe`):
 // - Claude channel: scans loopback ports 7520..7530 (7520 legacy web connector + 7521..7530 native helper)
 // - ChatGPT channel: scans loopback ports 7531..7540 (enabled explicitly when user clicks "Share This Project")
 import { useSyncExternalStore } from 'react';
 import { runAgentTool, AGENT_TOOL_NAMES } from './agentTools';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { store } from '../app/store';
 import { toolLabel } from './assistantStatus';
 
@@ -43,7 +43,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, tool: string): Promise<T> {
       () =>
         reject(
           new Error(
-            `Groundwork took longer than ${Math.round(ms / 1000)} s ${toolLabel(tool)}. It may still finish in the app; call get_design to see what was applied before trying again.`,
+            `Landscape Logics took longer than ${Math.round(ms / 1000)} s ${toolLabel(tool)}. It may still finish in the app; call get_design to see what was applied before trying again.`,
           ),
         ),
       ms,
@@ -62,8 +62,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, tool: string): Promise<T> {
 }
 
 function closeReason(code: number, name: string): string | null {
-  if (code === 4000) return `Another Groundwork window or tab took over ${name}. Turn ${name} off there, or close it, to use ${name} here.`;
-  if (code === 4001) return `${name} closed its Groundwork connector (the chat ended or ${name} quit). Open ${name} again to reconnect.`;
+  if (code === 4000) return `Another Landscape Logics window or tab took over ${name}. Turn ${name} off there, or close it, to use ${name} here.`;
+  if (code === 4001) return `${name} closed its Landscape Logics connector (the chat ended or ${name} quit). Open ${name} again to reconnect.`;
   return null;
 }
 
@@ -191,7 +191,7 @@ class AssistantChannel {
       sock.onopen = () => {
         const wasConnected = this.state.status === 'connected';
         this.setState({ status: 'connected', port, error: null, searchingSince: null });
-        if (!wasConnected) store.toast(`${this.name} connected to Groundwork`, 'success');
+        if (!wasConnected) store.toast(`${this.name} connected to Landscape Logics`, 'success');
         sock.send(
           JSON.stringify({
             type: 'hello',
@@ -244,7 +244,7 @@ class AssistantChannel {
         } else if (!anyOpen) {
           const wasConnected = this.state.status === 'connected' && this.state.port === port;
           if (wasConnected) {
-            const reason = closeReason(ev.code, this.name) ?? `${this.name}'s connector stopped (the chat may have ended or ${this.name} quit). Groundwork will reconnect when it comes back.`;
+            const reason = closeReason(ev.code, this.name) ?? `${this.name}'s connector stopped (the chat may have ended or ${this.name} quit). Landscape Logics will reconnect when it comes back.`;
             store.toast(`${this.name} disconnected. ${reason}`, 'info');
             this.setState({ status: 'waiting', busy: null, error: reason, searchingSince: Date.now(), connector: null });
           } else if (this.state.status !== 'waiting' || this.state.searchingSince == null) {

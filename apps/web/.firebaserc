@@ -1,11 +1,13 @@
 {
   "projects": {
-    "default": "armstrong-property-care-55f43",
+    "default": "landscape-logics",
+    "landscapelogics": "landscape-logics",
     "armstrong": "armstrong-property-care-55f43",
     "prime": "prime-prototypes-2026"
   },
   "targets": {
-    "armstrong-property-care-55f43": { "hosting": { "groundwork": ["groundwork-apc"] } },
-    "prime-prototypes-2026": { "hosting": { "groundwork": ["groundwork-3d"] } }
+    "landscape-logics": { "hosting": { "web": ["landscape-logics"] } },
+    "armstrong-property-care-55f43": { "hosting": { "web": ["groundwork-apc"] } },
+    "prime-prototypes-2026": { "hosting": { "web": ["groundwork-3d"] } }
   }
 }

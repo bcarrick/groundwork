@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Regenerates src-tauri/mcp/src/tool_schemas.json, the tool list the bundled groundwork-mcp.exe connector
-// advertises, from the web connector (groundwork/mcp/server.mjs). Groundwork Windows runs the same
+// Regenerates src-tauri/mcp/src/tool_schemas.json, the tool list the bundled landscapelogics-mcp.exe connector
+// advertises, from the web connector (groundwork/mcp/server.mjs). Landscape Logics for Windows runs the same
 // src/agent/agentTools.ts as the web app, so the web connector's schemas describe what Windows can do; only
 // the wording below differs. Every change is an exact text replacement, so this fails if the web wording
 // moves and the replacement would silently miss.
@@ -19,14 +19,14 @@ const check = args.includes('--check');
 const webRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '..', '..'));
 const lister = join(webRepo, 'mcp', 'list-tools.mjs');
 const out = join(root, 'src-tauri', 'mcp', 'src', 'tool_schemas.json');
-if (!existsSync(lister)) fail(`Can't find the web connector's tool list at ${lister}. Pass the groundwork repo path.`);
+if (!existsSync(lister)) fail(`Can't find the web connector's tool list at ${lister}. Pass the landscapelogics repo path.`);
 
 // Changes from the web wording. ['instructions', 'tool' or 'tool.property' (its description), web text, Windows text]
 const TEXT = [
-  ['instructions', "open in the user's browser. These tools edit the live design.", 'open in Groundwork Windows on the user\'s PC. These tools edit the live design.'],
-  ['instructions', 'save_project when the user is happy.', "save_project when the user is happy (it saves to Groundwork's project list on this PC)."],
-  ['save_project', "Save the design in the app's browser storage (it appears under Recent projects).", "Save the design in Groundwork's project list on this PC (it appears under Recent projects on Home)."],
-  ['export_ar', "Export the design as a 3D model the user's browser downloads:", 'Export the design as a 3D model; Groundwork Windows shows a Save dialog for the user:'],
+  ['instructions', "open in the user's browser. These tools edit the live design.", 'open in Landscape Logics for Windows on the user\'s PC. These tools edit the live design.'],
+  ['instructions', 'save_project when the user is happy.', "save_project when the user is happy (it saves to Landscape Logics' project list on this PC)."],
+  ['save_project', "Save the design in the app's browser storage (it appears under Recent projects).", "Save the design in Landscape Logics' project list on this PC (it appears under Recent projects on Home)."],
+  ['export_ar', "Export the design as a 3D model the user's browser downloads:", 'Export the design as a 3D model; Landscape Logics for Windows shows a Save dialog for the user:'],
   ['export_ar', '; blender for a ZIP (GLB, aerial photo, build_blend.py and double-click launchers) that builds an organized, ready-to-render .blend file with collections, sun, cameras for saved views and lights.', '.'],
   ['export_ar.include_terrain', 'false for usdz; always included for blender)', 'false for usdz)'],
 ];
@@ -68,7 +68,7 @@ function tool(name) {
   return t;
 }
 
-// Keep only what groundwork-mcp.exe serves; it rebuilds the annotations itself.
+// Keep only what landscapelogics-mcp.exe serves; it rebuilds the annotations itself.
 function cleanTool({ name, description, inputSchema, annotations }) {
   const { $schema, ...schema } = inputSchema ?? { type: 'object', properties: {} };
   return { name, description, inputSchema: schema, ...(annotations?.readOnlyHint ? { annotations: { readOnlyHint: true } } : {}) };

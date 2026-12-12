@@ -1,8 +1,8 @@
-// groundwork-mcp: stdio MCP connector for Groundwork Windows.
+// landscapelogics-mcp: stdio MCP connector for Landscape Logics for Windows.
 //
 // Claude Desktop, Claude Code, Codex, or OpenAI's Secure MCP Tunnel spawns this executable
 // and communicates via newline-delimited JSON-RPC 2.0 over stdin/stdout.
-// Tool calls are bridged to the running Groundwork Windows app over a loopback WebSocket.
+// Tool calls are bridged to the running Landscape Logics for Windows app over a loopback WebSocket.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ const CONNECT_GRACE: Duration = Duration::from_secs(12);
 const CLOSE_MARKER: &str = "\u{0}close";
 const CONNECTOR_VERSION: &str = "0.2.0";
 
-/// The assistant app on the other end of MCP (from initialize's clientInfo), shown in Groundwork.
+/// The assistant app on the other end of MCP (from initialize's clientInfo), shown in Landscape Logics.
 static MCP_CLIENT: Mutex<Option<String>> = Mutex::new(None);
 
 fn pretty_client_name(name: &str, version: Option<&str>) -> String {
@@ -50,7 +50,7 @@ fn pretty_client_name(name: &str, version: Option<&str>) -> String {
 fn welcome_message(client: ClientKind, port: u16) -> String {
     json!({
         "type": "welcome",
-        "connector": "groundwork-mcp",
+        "connector": "landscapelogics-mcp",
         "version": CONNECTOR_VERSION,
         "client": match client { ClientKind::Claude => "claude", ClientKind::ChatGpt => "chatgpt", ClientKind::Gemini => "gemini" },
         "clientLabel": client.name(),
@@ -93,17 +93,17 @@ impl ClientKind {
 
     fn connect_instructions(self) -> &'static str {
         match self {
-            ClientKind::Claude => "In Groundwork Windows, choose Assistants > Connect Claude.",
+            ClientKind::Claude => "In Landscape Logics for Windows, choose Assistants > Connect Claude.",
             ClientKind::ChatGpt => {
-                "Open the project you want to share, then choose Assistants > ChatGPT… > Share This Project in Groundwork Windows."
+                "Open the project you want to share, then choose Assistants > ChatGPT… > Share This Project in Landscape Logics for Windows."
             }
-            ClientKind::Gemini => "In Groundwork Windows, choose Assistants > Connect Gemini (Antigravity).",
+            ClientKind::Gemini => "In Landscape Logics for Windows, choose Assistants > Connect Gemini (Antigravity).",
         }
     }
 }
 
 fn log(msg: &str) {
-    let _ = writeln!(io::stderr(), "[groundwork-mcp] {msg}");
+    let _ = writeln!(io::stderr(), "[landscapelogics-mcp] {msg}");
 }
 
 fn parse_client() -> ClientKind {
@@ -120,10 +120,10 @@ fn parse_client() -> ClientKind {
         }
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]");
+        log("Usage: landscapelogics-mcp [--client claude|chatgpt|gemini]");
         std::process::exit(0);
     }
-    log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]");
+    log("Usage: landscapelogics-mcp [--client claude|chatgpt|gemini]");
     std::process::exit(64);
 }
 
@@ -243,12 +243,12 @@ impl Bridge {
             let ever = guard.ever_connected;
             let tx_out = guard.outbound.clone().ok_or_else(|| {
                 let what = if ever {
-                    "Groundwork Windows disconnected and has not come back."
+                    "Landscape Logics for Windows disconnected and has not come back."
                 } else {
-                    "Groundwork Windows has not connected to this connector yet."
+                    "Landscape Logics for Windows has not connected to this connector yet."
                 };
                 format!(
-                    "{what} (The connector is listening on port {}.) Ask the user to open Groundwork Windows and turn the assistant on: {} No Assistants button? Turn on Settings > Features > AI assistants. The dot turns green when connected. Then try again.",
+                    "{what} (The connector is listening on port {}.) Ask the user to open Landscape Logics for Windows and turn the assistant on: {} No Assistants button? Turn on Settings > Features > AI assistants. The dot turns green when connected. Then try again.",
                     self.port,
                     client.connect_instructions()
                 )
@@ -269,7 +269,7 @@ impl Bridge {
                 guard.pending.remove(&id);
                 guard.outbound = None;
                 return Err(format!(
-                    "Lost connection to Groundwork Windows. {}",
+                    "Lost connection to Landscape Logics for Windows. {}",
                     client.connect_instructions()
                 ));
             }
@@ -282,7 +282,7 @@ impl Bridge {
                 let mut guard = self.state.lock().unwrap();
                 guard.pending.remove(&call_id);
                 Err(format!(
-                    "Groundwork Windows did not finish {tool} within {} s. It may still be busy (large renders and address lookups are slow). Call get_design to see what was applied before retrying.",
+                    "Landscape Logics for Windows did not finish {tool} within {} s. It may still be busy (large renders and address lookups are slow). Call get_design to see what was applied before retrying.",
                     timeout.as_secs()
                 ))
             }
@@ -326,16 +326,16 @@ fn handle_ws(stream: TcpStream, state: Arc<Mutex<BridgeState>>, client: ClientKi
         guard.outbound = Some(tx);
         guard.conn_id
     };
-    log("Groundwork Windows app connected");
+    log("Landscape Logics for Windows app connected");
     let _ = ws.send(Message::Text(welcome_message(client, port).into()));
 
     loop {
         while let Ok(out_msg) = rx.try_recv() {
             if let Some(rest) = out_msg.strip_prefix(CLOSE_MARKER) {
                 let (code, reason) = if rest == ":4000" {
-                    (4000, "Another Groundwork window connected to this assistant".to_string())
+                    (4000, "Another Landscape Logics window connected to this assistant".to_string())
                 } else {
-                    (4001, format!("{} closed the Groundwork connector", client.name()))
+                    (4001, format!("{} closed the Landscape Logics connector", client.name()))
                 };
                 let _ = ws.close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() }));
                 let _ = ws.flush();
@@ -395,10 +395,10 @@ fn cleanup_connection(state: &Arc<Mutex<BridgeState>>, my_id: u64) {
         let _ = tx.send(json!({
             "type": "result",
             "ok": false,
-            "error": "Groundwork Windows disconnected before the tool finished (the window was closed, reloaded, or the assistant was turned off). Nothing after the last finished step was applied. Call get_design once it reconnects to see where things stand."
+            "error": "Landscape Logics for Windows disconnected before the tool finished (the window was closed, reloaded, or the assistant was turned off). Nothing after the last finished step was applied. Call get_design once it reconnects to see where things stand."
         }));
     }
-    log("Groundwork Windows app disconnected");
+    log("Landscape Logics for Windows app disconnected");
 }
 
 fn build_tools(raw_schemas: &Value) -> Vec<Value> {
@@ -435,19 +435,19 @@ fn build_tools(raw_schemas: &Value) -> Vec<Value> {
 
 fn build_instructions(client: ClientKind, raw_schemas: &Value) -> String {
     if client == ClientKind::ChatGpt {
-        return "Use Groundwork for landscape design requests on the user's Windows PC. If no project is shared, \
-ask the user to open it and choose Assistants > ChatGPT… > Share This Project in Groundwork. \
+        return "Use Landscape Logics for landscape design requests on the user's Windows PC. If no project is shared, \
+ask the user to open it and choose Assistants > ChatGPT… > Share This Project in Landscape Logics. \
 Call get_design before editing and use its coordinate ranges and units. Use search_catalog \
 to look up plant, item, and material IDs. Change, save, or export a design only when the user asks. \
 Plan coordinates are in feet or meters, with x increasing east and y increasing north. \
 Use render_plan and render_3d to check your work. load_lot_from_address sends the address \
 to OpenStreetMap and can load imagery, elevation, and footprints. The user can stop sharing \
-in Groundwork and undo design changes there."
+in Landscape Logics and undo design changes there."
             .to_string();
     }
     raw_schemas["instructions"]
         .as_str()
-        .unwrap_or("Use Groundwork for 3D landscape design.")
+        .unwrap_or("Use Landscape Logics for 3D landscape design.")
         .to_string()
 }
 
@@ -476,8 +476,8 @@ fn main() {
     let stdout_lock = Arc::new(Mutex::new(()));
     let capabilities = json!({ "tools": { "listChanged": false } });
     let server_info = json!({
-        "name": "groundwork-windows",
-        "title": "Groundwork Windows",
+        "name": "landscapelogics-windows",
+        "title": "Landscape Logics for Windows",
         "version": "0.1.0"
     });
     let handshake_versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -703,7 +703,7 @@ fn main() {
             }
         }
     }
-    // The assistant closed stdin (chat ended or app quit): tell Groundwork why before exiting.
+    // The assistant closed stdin (chat ended or app quit): tell Landscape Logics why before exiting.
     bridge.close_app();
     thread::sleep(Duration::from_millis(300));
 }

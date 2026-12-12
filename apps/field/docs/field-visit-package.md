@@ -1,12 +1,12 @@
-# Groundwork Field visit package, version 1
+# Landscape Logics Field visit package, version 1
 
-This is the format Groundwork Field uses to hand a site visit to Groundwork Studio: a ZIP file (the *package*) and, for cloud sync, a Firestore record that points to it. Every writer must produce exactly this, and every reader may rely on it.
+This is the format Landscape Logics Field uses to hand a site visit to Landscape Logics Studio: a ZIP file (the *package*) and, for cloud sync, a Firestore record that points to it. Every writer must produce exactly this, and every reader may rely on it.
 
 | | Code |
 |---|---|
 | Writers | One shared writer, `src/field/files.ts` (`visitPackageText`), makes every text file. The Field web app zips it with its blobs (`exportVisit`). Field for iOS (`ios/App/App/FieldExport.swift`, `FieldPackageWriter`) and Android (`android/.../FieldPackageWriter.java`) run it in the bundled engine page (`google3d.html`, `window.gwFieldPackage`) and add the media files it lists (`exportVisitZip`). |
 | Firestore record writers | Field for iOS: `ios/App/App/FieldCrm.swift` (`uploadVisit`) · Field for Android: `android/.../FieldCrm.java` (`uploadVisit`) |
-| Readers | Field: `apps/field/src/field/files.ts` (`decodeVisit`) · Groundwork web app: `packages/studio/src/app/fieldVisitImport.ts`, `packages/studio/src/cloud/fieldVisitModel.ts` and `apps/web/firestore.rules` / `storage.rules` · Groundwork Native (Mac), design only: `apps/mac/Sources/GroundworkCore/Model/FieldDesign.swift` · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
+| Readers | Field: `apps/field/src/field/files.ts` (`decodeVisit`) · Landscape Logics web app: `packages/studio/src/app/fieldVisitImport.ts`, `packages/studio/src/cloud/fieldVisitModel.ts` and `apps/web/firestore.rules` / `storage.rules` · Landscape Logics for Mac, design only: `apps/mac/Sources/GroundworkCore/Model/FieldDesign.swift` · Self-hosted inbox: `server/field-inbox.mjs` (stores packages without opening them) |
 | Checker | `src/field/packageSpec.ts` (`checkVisitPackage`) lists every way a ZIP differs from this spec |
 | Sample packages | `tests/fixtures/field-visit/ios-practice.zip` (written by Field for iOS) and `web-practice.zip` (written by the Field web app), both for the fictional practice property |
 | Tests | `npm run test:package` here (also `npm run test:package -- <visit.zip>` to check any package, such as one exported from Field for Android) · `packages/studio/tests/unit/fieldVisitPackage.test.ts` · `FieldDesignTests.swift` in `apps/mac` |
@@ -21,8 +21,8 @@ Everything is inside one folder named `<title>.groundwork/`, where `<title>` is 
 |---|---|---|
 | `metadata.json` | yes | The property report, with the visit itself under `fieldVisit` (below) |
 | `zones.geojson` | yes | The zones the crew drew or walked (below) |
-| `context.md` | yes | A readable summary for people and AI tools (notes, checklist, photos, 3D views, and how to build the property in Groundwork through its MCP tools). Free text; readers don't parse it |
-| `<title>.gwnative` | yes, exactly one | The visit as a Groundwork design (below) |
+| `context.md` | yes | A readable summary for people and AI tools (notes, checklist, photos, 3D views, and how to build the property in Landscape Logics through its MCP tools). Free text; readers don't parse it |
+| `<title>.gwnative` | yes, exactly one | The visit as a Landscape Logics design (below) |
 | `elevation.json` | no | The terrain grid from the job pack (below) |
 | `photos/<id>.jpg` | for each photo | `.jpg`, `.png` or `.webp`, named after the photo's id |
 | `memos/<id>.m4a` | for each note with audio | `.m4a` or `.webm`, named after the note's id |
@@ -34,7 +34,7 @@ Limits: the ZIP is at most 120 MB (the phones refuse to upload more and Field's 
 
 ## metadata.json
 
-The property report Groundwork's Property Capture also writes (`PropertyReport` in `packages/studio/src/gis/captureReport.ts`), plus `fieldVisit`. Readers need these report fields:
+The property report Landscape Logics' Property Capture also writes (`PropertyReport` in `packages/studio/src/gis/captureReport.ts`), plus `fieldVisit`. Readers need these report fields:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -87,7 +87,7 @@ A GeoJSON `FeatureCollection` with one `Feature` per zone:
 
 ## The design (.gwnative)
 
-The visit as a Groundwork design, so it opens in Studio and in Groundwork Native without the rest of the package. Either:
+The visit as a Landscape Logics design, so it opens in Studio and in Landscape Logics for Mac without the rest of the package. Either:
 
 - **Field's slim design** (Field for iOS and Android): the project model with no `format` field, the project name in `info.name` and the units in `site.units`, and objects that carry only what Field knows: `propertyLine` (the parcel), `hardscape` (bed, lawn and other areas), `guide` (measured edges), `plant` (trees), `label` (spigots, utilities, slopes), saved views from the photos, the terrain grid, and the checklist in `crm.fieldChecklist`. Readers fill in every other field from the defaults for a new project or object (`fromFieldDesign` and `migrate` in the web app's `projectFile.ts`; `FieldDesign.swift` on the Mac).
 - **A complete project file** (the Field web app): `format: "groundwork"`, `version: 1`, the same file Studio saves.

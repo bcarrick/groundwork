@@ -54,7 +54,7 @@ export interface SiteFeature {
   bearingDeg: number;
 }
 
-/** A building near the target, relative to its center (Groundwork Native's NearbyBuilding). */
+/** A building near the target, relative to its center (Landscape Logics for Mac's NearbyBuilding). */
 export interface NearbyBuilding {
   address?: string;
   center: [number, number];
@@ -72,7 +72,7 @@ export interface SlopeInfo {
 
 /** The app and build that made a capture, so captures from different versions can be told apart. */
 export interface CaptureGenerator {
-  /** "Groundwork Native (Mac)", "Groundwork Web", "Groundwork Windows"… */
+  /** "Landscape Logics for Mac", "Landscape Logics Web", "Landscape Logics for Windows"… */
   app: string;
   version?: string;
   /** Commits on main when built. */
@@ -85,9 +85,9 @@ export interface CaptureGenerator {
   location?: string;
 }
 
-/** "Groundwork Native (Mac) 0.1, build 812, commit c02b278, built 2026-12-11". */
+/** "Landscape Logics for Mac 0.1, build 812, commit c02b278, built 2026-12-11". */
 export function generatorLabel(g: CaptureGenerator | undefined): string {
-  if (!g) return 'an unstamped development build of Groundwork';
+  if (!g) return 'an unstamped development build of Landscape Logics';
   const parts = [g.version ? `${g.app} ${g.version}` : g.app];
   if (g.build) parts.push(`build ${g.build}`);
   parts.push(g.commit ? `commit ${g.commit}` : 'development build');
@@ -130,7 +130,7 @@ export interface PropertyReport {
   lidar?: LidarSummary;
   /** Elevation source description ("USGS 3DEP lidar-derived bare earth, 1 m" or coarse fallback). */
   terrainSource?: string;
-  /** The Groundwork design written into the capture folder ("<address>.gwnative"). */
+  /** The Landscape Logics design written into the capture folder ("<address>.gwnative"). */
   designFile?: string;
   /** The app and build that made this capture. */
   generator?: CaptureGenerator;
@@ -306,7 +306,7 @@ export function yardDescription(
 export const SURVEY_PROMPT_FILE = 'prompt-1-survey.txt';
 export const BUILD_PROMPT_FILE = 'prompt-2-build.txt';
 
-const FIELD_SOURCE = 'Groundwork Field';
+const FIELD_SOURCE = 'Landscape Logics Field';
 
 function captureSurveyYear(survey: string): number | undefined {
   const years = (survey.match(/(?:19|20)\d{2}/g) ?? []).map(Number).filter((y) => y >= 1995 && y <= 2100);
@@ -331,7 +331,7 @@ export function captureSources(report: PropertyReport) {
     treePhotos: im.some((i) => i.file.includes('/trees/')),
     /** Walls (E numbers) with `_ruler` photos, which start with no openings in the design. */
     ruledWalls: [...new Set(im.flatMap((i) => i.walls ?? []))].sort((a, b) => a - b),
-    /** Photos taken on site with Groundwork Field. */
+    /** Photos taken on site with Landscape Logics Field. */
     field: im.some((i) => i.source === FIELD_SOURCE),
     /** Street-level photos from a map source (Street View, Look Around). */
     street: im.some((i) => i.kind === 'street' && i.source !== FIELD_SOURCE),
@@ -388,7 +388,7 @@ export function surveyCapturePrompt(report: PropertyReport): string {
     p.push('');
   }
   p.push(
-    "Survey this property for a Groundwork design. Don't change the design yet: from the attached photos and the property context (context.md), write the survey below. Priority: the landscape first, then the yard, then the house. Mark anything you're guessing.",
+    "Survey this property for a Landscape Logics design. Don't change the design yet: from the attached photos and the property context (context.md), write the survey below. Priority: the landscape first, then the yard, then the house. Mark anything you're guessing.",
   );
   // Named as the photos' sources: Street View, Look Around, Google 3D, Apple Flyover.
   const seenNames = [
@@ -430,7 +430,7 @@ export function surveyCapturePrompt(report: PropertyReport): string {
       ' Then the siding, trim and roof: materials and colors.',
   );
   p.push('4. Gaps. What no photo shows, and anything in context.md the photos contradict.');
-  p.push("5. Limits. Anything the Groundwork tools can't show as it is (two roof heights, a garage set forward, a porch), and how you'll model it, for example as separate house objects.");
+  p.push("5. Limits. Anything the Landscape Logics tools can't show as it is (two roof heights, a garage set forward, a porch), and how you'll model it, for example as separate house objects.");
   p.push('');
   // Answers to what Claude asked before starting on a real capture, so it doesn't have to ask.
   const photoRule = [
@@ -442,19 +442,19 @@ export function surveyCapturePrompt(report: PropertyReport): string {
   ].filter(Boolean);
   p.push(photoRule.join(' '));
   p.push(
-    "Work only on this property; ignore any other capture you've seen. Groundwork doesn't need to be connected for the survey. Stop when the survey is written: don't call any Groundwork tool that changes the design until I've corrected it and sent the build message.",
+    "Work only on this property; ignore any other capture you've seen. Landscape Logics doesn't need to be connected for the survey. Stop when the survey is written: don't call any Landscape Logics tool that changes the design until I've corrected it and sent the build message.",
   );
   return p.join('\n');
 }
 
-/** Message 2: build the surveyed property in the open Groundwork design through Groundwork's MCP tools. */
+/** Message 2: build the surveyed property in the open Landscape Logics design through Landscape Logics' MCP tools. */
 export function buildCapturePrompt(report: PropertyReport): string {
   const has = captureSources(report);
-  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
+  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Landscape Logics design";
   const field = has.field;
   const p: string[] = [];
   p.push(
-    'Now build it with the Groundwork tools, from your survey and my corrections. Give every length and position with a unit, like "4.2m" (the design may be in feet); positions are x east, y north, in meters from the house center.',
+    'Now build it with the Landscape Logics tools, from your survey and my corrections. Give every length and position with a unit, like "4.2m" (the design may be in feet); positions are x east, y north, in meters from the house center.',
   );
   const measured = [
     has.boards ? "the zone boards' grid" : '',
@@ -467,7 +467,7 @@ export function buildCapturePrompt(report: PropertyReport): string {
   );
   p.push('');
   p.push(
-    `0. Call \`get_design\`. It should be ${design}, which already has the terrain, the aerial photo, the lot lines, the house from its outline with estimated windows${has.plantIDs ? ' and each measured tree and shrub as a placeholder named after its ID ("T1 (species to confirm)")' : ''}. If a different design is open, stop and ask me to open that file in Groundwork and connect Claude.`,
+    `0. Call \`get_design\`. It should be ${design}, which already has the terrain, the aerial photo, the lot lines, the house from its outline with estimated windows${has.plantIDs ? ' and each measured tree and shrub as a placeholder named after its ID ("T1 (species to confirm)")' : ''}. If a different design is open, stop and ask me to open that file in Landscape Logics and connect Claude.`,
   );
   p.push(
     '1. Street, driveway and house massing. `add_object` the street and any cul-de-sac (hardscape, kind driveway, asphalt) and the driveway as surveyed. If the house has more than one part (a lower wing, a garage, a porch), `delete_objects` the single estimated house and make each part its own house object with its own wall height, floor height and roof, matching the surveyed massing. Render the saved views that show the front and fix these before going on: everything else is placed against them.',
@@ -532,16 +532,16 @@ export function renderContextMarkdown(report: PropertyReport): string {
     md.push('');
   }
 
-  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Groundwork design";
-  md.push('## Prompt: build this property in Groundwork');
+  const design = report.designFile ? `\`${report.designFile}\`` : "the capture's Landscape Logics design";
+  md.push('## Prompt: build this property in Landscape Logics');
   md.push('');
-  md.push(`Open ${design} in Groundwork and connect Claude (Assistants). Then, in one Claude chat:`);
+  md.push(`Open ${design} in Landscape Logics and connect Claude (Assistants). Then, in one Claude chat:`);
   md.push('');
   md.push(
     `1. Attach this file and the images under "Images to attach", and paste the survey message (\`${SURVEY_PROMPT_FILE}\` holds it as plain text). Claude reads the photos and writes down what is there, without changing the design.`,
   );
   md.push(
-    `2. Check the survey and correct anything wrong in a reply. Then paste the build message (\`${BUILD_PROMPT_FILE}\`): Claude builds the design from the survey with the Groundwork tools.`,
+    `2. Check the survey and correct anything wrong in a reply. Then paste the build message (\`${BUILD_PROMPT_FILE}\`): Claude builds the design from the survey with the Landscape Logics tools.`,
   );
   md.push('');
   md.push('### Message 1: survey');
@@ -559,7 +559,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   md.push(`Matched as: ${report.resolvedAddress} (${report.lat.toFixed(6)}, ${report.lon.toFixed(6)}).`);
   md.push('');
   md.push(
-    `Captured by Groundwork on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Groundwork through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
+    `Captured by Landscape Logics on ${localDate(report.createdAt)} from public map sources, for building this property as it is today in Landscape Logics through its MCP tools. Positions are meters from the center of the house at ground level: x = east, y = north, z = up, the design's own coordinates (give them with an \`m\` unit, like "4.2m", since the design may be in feet). Everything else the capture found, including each photo's camera, is in \`metadata.json\`.`,
   );
   md.push('');
 
@@ -716,7 +716,7 @@ export function renderContextMarkdown(report: PropertyReport): string {
   if (walls.length) {
     const ruler = has.ruledWalls.length > 0;
     md.push(
-      `Walls, numbered as Groundwork numbers the house's edges. An opening sits at an **offset**: meters from the wall's start corner to the opening's center.${ruler ? " The `_ruler` photos draw each wall's ground line, eave line and a tick every meter from its start corner." : ''} The floor is about 0.3 m above the ground, and sills are measured from the floor.`,
+      `Walls, numbered as Landscape Logics numbers the house's edges. An opening sits at an **offset**: meters from the wall's start corner to the opening's center.${ruler ? " The `_ruler` photos draw each wall's ground line, eave line and a tick every meter from its start corner." : ''} The floor is about 0.3 m above the ground, and sills are measured from the floor.`,
     );
     md.push('');
     // "Seen as" (front, back, side) needs to know where the street is; without it the column is left out.

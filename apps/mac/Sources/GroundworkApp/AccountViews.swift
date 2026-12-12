@@ -16,7 +16,7 @@ struct AccountSignInView: View {
                     .frame(width: 44, height: 44)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.22, green: 0.42, blue: 0.27)))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Groundwork").font(.headline)
+                    Text("Landscape Logics").font(.headline)
                     Text("Landscape Studio").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -45,7 +45,7 @@ struct AccountSignInView: View {
             }
         case .denied:
             Text("This account doesn’t have access").font(.title2.bold())
-            Text("You’re signed in as \(Text(account.email ?? "").bold()). Groundwork is private: ask its owner to add this address, or sign in with an account that has access.")
+            Text("You’re signed in as \(Text(account.email ?? "").bold()). Landscape Logics is private: ask its owner to add this address, or sign in with an account that has access.")
                 .fixedSize(horizontal: false, vertical: true)
             Button("Use a Different Account") {
                 account.signOut()
@@ -59,7 +59,7 @@ struct AccountSignInView: View {
         case .signedOut, .signedIn:
             if account.waitingForBrowser {
                 Text("Finish signing in in your browser").font(.title2.bold())
-                Text("Google’s sign-in page opened in your web browser. Choose your account there, then come back to Groundwork.")
+                Text("Google’s sign-in page opened in your web browser. Choose your account there, then come back to Landscape Logics.")
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -103,7 +103,7 @@ struct AccountMenu: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Signed in to your Groundwork account")
+            .help("Signed in to your Landscape Logics account")
         }
     }
 }
@@ -125,9 +125,9 @@ private struct AccountMenuItems: View {
             if account.role == .admin {
                 Button("Manage Access…") { openWindow(id: ManageAccessView.windowID) }
             }
-            Button("Sign Out of \(account.email ?? "Groundwork")") { account.signOut() }
+            Button("Sign Out of \(account.email ?? "Landscape Logics")") { account.signOut() }
         } else {
-            Button("Sign In to Groundwork…") { Task { await account.signIn() } }
+            Button("Sign In to Landscape Logics…") { Task { await account.signIn() } }
                 .disabled(account.waitingForBrowser)
         }
         Divider()

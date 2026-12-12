@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Groundwork Field</string>
+	<string>Landscape Logics Field</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -42,7 +42,7 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Record the camera's compass heading and tilt in field photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your Groundwork Studio team server on this network to sync field visits.</string>
+	<string>Connect to your Landscape Logics Studio team server on this network to sync field visits.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Find the current parcel, trace an edge and tag field photos while the app is open.</string>
 	<key>LSRequiresIPhoneOS</key>

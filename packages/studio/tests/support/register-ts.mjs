@@ -11,16 +11,16 @@ import { transformSync } from 'rolldown/experimental';
 const app = process.env.GROUNDWORK_APP ?? 'web';
 const appDir = (name) => new URL(`../../../../apps/${name}/`, import.meta.url);
 const aliases = {
-  '@groundwork/edition': new URL('edition', appDir(app)).href,
+  '@landscapelogics/edition': new URL('edition', appDir(app)).href,
   // Field's Studio uses the web app's browser platform layer.
-  '@groundwork/platform': new URL('platform', appDir(app === 'field' ? 'web' : app)).href,
+  '@landscapelogics/platform': new URL('platform', appDir(app === 'field' ? 'web' : app)).href,
 };
 const studioSrc = new URL('../../src/', import.meta.url).href;
 
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier in aliases) specifier = aliases[specifier];
-    else if (specifier.startsWith('@groundwork/studio/')) specifier = studioSrc + specifier.slice('@groundwork/studio/'.length);
+    else if (specifier.startsWith('@landscapelogics/studio/')) specifier = studioSrc + specifier.slice('@landscapelogics/studio/'.length);
     try {
       return next(specifier, context);
     } catch (e) {

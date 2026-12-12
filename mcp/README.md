@@ -1,14 +1,14 @@
-# Groundwork connector for AI assistants (MCP)
+# Landscape Logics connector for AI assistants (MCP)
 
-This connector lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. It works with Claude Desktop, Claude Code, Codex, Antigravity, or any MCP client. Claude's actions run in the live app, so you watch the design change as Claude works. Claude can render 3D views and the 2D plan to check its own work.
+This connector lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design in Landscape Logics. It works with Claude Desktop, Claude Code, Codex, Antigravity, or any MCP client. Claude's actions run in the live app, so you watch the design change as Claude works. Claude can render 3D views and the 2D plan to check its own work.
 
 ## How it works
 
 1. The assistant starts this MCP server (`server.mjs`) on your computer.
-2. The server serves the Groundwork app at http://localhost:7520 and waits for it to connect.
-3. In Groundwork, turn on AI assistants under **Settings → Features** if the top bar has no **Assistants** menu, then open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
+2. The server serves the Landscape Logics app at http://localhost:7520 and waits for it to connect.
+3. In Landscape Logics, turn on AI assistants under **Settings → Features** if the top bar has no **Assistants** menu, then open the **Assistants** menu in the top bar and turn the assistant on (**Connect Claude**, **Share This Project** for ChatGPT, or **Connect Gemini**). The app connects and runs each tool call in the editor.
 
-Each assistant gets its own port, matching Groundwork Windows and Groundwork Native, so several can be set up at once:
+Each assistant gets its own port, matching Landscape Logics for Windows and Landscape Logics for Mac, so several can be set up at once:
 
 | Assistant | Command | Port |
 |---|---|---|
@@ -16,11 +16,11 @@ Each assistant gets its own port, matching Groundwork Windows and Groundwork Nat
 | ChatGPT (Codex) | `node server.mjs --client chatgpt` | 7531 |
 | Gemini (Antigravity) | `node server.mjs --client gemini` | 7541 |
 
-If a port is taken (for example by Groundwork Native's helper), the connector uses the next one, up to four higher; the app checks those too. Set `GROUNDWORK_PORT` to force a port.
+If a port is taken (for example by Landscape Logics for Mac's helper), the connector uses the next one, up to four higher; the app checks those too. Set `GROUNDWORK_PORT` to force a port.
 
 **Set Up Assistants…** in the Assistants menu shows each snippet below with your connector path filled in, ready to copy.
 
-The server listens only on your own computer (127.0.0.1). It accepts app connections only from Groundwork addresses: the connectors' own `http://localhost` ports, the dev server at `http://localhost:5178`, and the hosted sites `https://groundwork-apc.web.app` and `https://groundwork-3d.web.app`.
+The server listens only on your own computer (127.0.0.1). It accepts app connections only from Landscape Logics addresses: the connectors' own `http://localhost` ports, the dev server at `http://localhost:5178`, and the hosted sites `https://groundwork-apc.web.app` and `https://groundwork-3d.web.app`.
 
 Use http://localhost:7520. The hosted sites also work in Chrome if you allow their request to access apps on your device, but browsers increasingly block secure public sites from reaching local addresses. That hosted path hasn't been tested.
 
@@ -39,7 +39,7 @@ Rebuild with `npm run build` at the top after changing the app. To serve a diffe
 
 ### Claude Desktop
 
-Open Claude Desktop's settings, go to **Developer**, and click **Edit Config**. Add Groundwork to `mcpServers`, using the absolute path to `server.mjs`:
+Open Claude Desktop's settings, go to **Developer**, and click **Edit Config**. Add Landscape Logics to `mcpServers`, using the absolute path to `server.mjs`:
 
 ```json
 {
@@ -52,7 +52,7 @@ Open Claude Desktop's settings, go to **Developer**, and click **Edit Config**. 
 }
 ```
 
-Restart Claude Desktop. The Groundwork tools then appear under the tools (connectors) menu in a chat.
+Restart Claude Desktop. The Landscape Logics tools then appear under the tools (connectors) menu in a chat.
 
 ### Claude Code
 
@@ -62,7 +62,7 @@ claude mcp add groundwork -- node /absolute/path/to/groundwork/mcp/server.mjs
 
 ### ChatGPT (Codex)
 
-Add this to `~/.codex/config.toml` (used by the Codex CLI, IDE extension and app), then choose **Share This Project** in Groundwork's Assistants menu:
+Add this to `~/.codex/config.toml` (used by the Codex CLI, IDE extension and app), then choose **Share This Project** in Landscape Logics' Assistants menu:
 
 ```toml
 [mcp_servers.groundwork]
@@ -72,7 +72,7 @@ args = ["/absolute/path/to/groundwork/mcp/server.mjs", "--client", "chatgpt"]
 
 ### Gemini (Antigravity)
 
-Add this to Antigravity's `mcp_config.json`, then choose **Connect Gemini** in Groundwork's Assistants menu:
+Add this to Antigravity's `mcp_config.json`, then choose **Connect Gemini** in Landscape Logics' Assistants menu:
 
 ```json
 {
@@ -104,7 +104,7 @@ The Assistants button in the top bar shows how each assistant is doing, and its 
 | Dot | Means | What to do |
 |---|---|---|
 | Grey | Off | Turn the assistant on in the Assistants menu. |
-| Yellow, "looking…" | Groundwork is checking for the connector (it checks every few seconds). | Wait a moment. |
+| Yellow, "looking…" | Landscape Logics is checking for the connector (it checks every few seconds). | Wait a moment. |
 | Green, "connected" | Connected; the menu names the assistant app (for example Claude Desktop) and its last action. | Ask it to design. |
 | Blue, "working…" | The assistant is running a step, with how long it has taken. | Large renders and address lookups can take a minute or two. |
 | Red, "needs attention" | Not found after 10 s, the connection dropped (the menu says why), or the last action failed (the menu shows the reason). | Follow the fix in the menu, or press **Retry now**. |
@@ -116,8 +116,8 @@ What the connector does when something goes wrong:
 - A tool call made while the app isn't connected waits up to 12 s for it (so turning the assistant on right after asking works), then tells the assistant exactly what to ask the user to do.
 - If the app disconnects during a call (tab closed or reloaded, window replaced), the call fails at once with the reason instead of waiting for the timeout.
 - A connection that stops answering (laptop asleep, frozen tab) is dropped after about 30 s so the status stays honest.
-- When the assistant quits or the chat ends, the app is told, and shows "Claude closed its Groundwork connector" instead of a bare disconnect.
-- A second Groundwork tab or window takes over the connection; the first one says so.
+- When the assistant quits or the chat ends, the app is told, and shows "Claude closed its Landscape Logics connector" instead of a bare disconnect.
+- A second Landscape Logics tab or window takes over the connection; the first one says so.
 - Slow steps (renders, address lookups, exports) get up to 90 to 120 s; the app answers a little before the connector gives up, so the assistant gets the real reason.
 
 ## Tools
@@ -141,7 +141,7 @@ What the connector does when something goes wrong:
 
 Coordinates use the project's units (feet or meters), with the origin at the site center, x pointing east and y pointing north. Lengths can also be strings like `12'6"` or `3.5m`.
 
-This connector's tool list is the reference for Groundwork's other assistants. `node mcp/list-tools.mjs` prints it as JSON. The in-app Gemini assistant (`src/ai/toolDeclarations.ts`) is checked against it by `tests/unit/assistantTools.test.ts`, Groundwork Windows generates its connector's list from it (`npm run mcp:schemas` there), and Groundwork Native compares its own with `node scripts/check-tool-schemas.mjs` there.
+This connector's tool list is the reference for Landscape Logics' other assistants. `node mcp/list-tools.mjs` prints it as JSON. The in-app Gemini assistant (`src/ai/toolDeclarations.ts`) is checked against it by `tests/unit/assistantTools.test.ts`, Landscape Logics for Windows generates its connector's list from it (`npm run mcp:schemas` there), and Landscape Logics for Mac compares its own with `node scripts/check-tool-schemas.mjs` there.
 
 ## Settings
 

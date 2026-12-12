@@ -3,7 +3,7 @@ import './ui/styles.css';
 import { App } from './ui/App';
 import { installShortcuts } from './app/commands';
 import { loadProject, parseProjectText, startAutosave } from './app/persistence';
-import { isTauri, readProjectFileNative, takeStartupProjectPathNative } from '@groundwork/platform';
+import { isTauri, readProjectFileNative, takeStartupProjectPathNative } from '@landscapelogics/platform';
 
 import { startBridgeIfEnabled } from './agent/bridge';
 

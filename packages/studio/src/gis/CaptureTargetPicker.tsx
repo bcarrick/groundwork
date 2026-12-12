@@ -1,4 +1,4 @@
-// Aerial map for Property Capture, matching Groundwork Native's picker: the recorded building outlines
+// Aerial map for Property Capture, matching Landscape Logics for Mac's picker: the recorded building outlines
 // (USA Structures) with their house numbers over the Esri aerial, the likely house highlighted, and its
 // tax-parcel lot lines. Clicking a building picks it; the pick goes to the engine as
 // CaptureOptions.targetLat/targetLon, where chooseCaptureTarget snaps it to that outline.
@@ -40,7 +40,7 @@ export function outlineContains(outline: [number, number][], lat: number, lon: n
   return inside;
 }
 
-/** The likely house, as Groundwork Native picks it: the recorded address, else the outline under the
+/** The likely house, as Landscape Logics for Mac picks it: the recorded address, else the outline under the
  *  address point, else the nearest outline. */
 export function likelyBuilding(buildings: BuildingRecord[], address: string, lat: number, lon: number): BuildingRecord | undefined {
   const want = new ParsedAddress(address);
@@ -150,7 +150,7 @@ export function CaptureTargetPicker(props: {
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             const ll = unproject(x0 + (e.clientX - r.left), y0 + (e.clientY - r.top), ZOOM);
-            // A click on a building picks its center, as Groundwork Native does; elsewhere, the point.
+            // A click on a building picks its center, as Landscape Logics for Mac does; elsewhere, the point.
             const b = buildings?.find((bb) => outlineContains(bb.outline, ll.lat, ll.lon));
             onPick(b ? { lat: b.lat, lon: b.lon } : ll);
           }}

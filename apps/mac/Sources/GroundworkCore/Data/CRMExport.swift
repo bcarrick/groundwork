@@ -151,7 +151,7 @@ public enum CRMExport {
         let email = nonEmpty(client?.email, project.info.clientEmail)
         let clientName = nonEmpty(client?.name, project.info.client, fallback: "there")
         let address = nonEmpty(client?.address, project.info.address, fallback: project.site.address)
-        let company = nonEmpty(brand.companyName, project.info.company, fallback: "Groundwork Landscape Design")
+        let company = nonEmpty(brand.companyName, project.info.company, fallback: "Landscape Logics Design")
         let subtotal = lines.reduce(0) { $0 + $1.total }
         let includedAddOns = prop.addOns.filter(\.included).reduce(0) { $0 + $1.price }
         let total = subtotal + includedAddOns

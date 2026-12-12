@@ -2,9 +2,9 @@
 // closes whatever a feature had open when it is switched off. The choices persist with the rest of the config.
 import { store, useStore, type AppState } from './store';
 import { featureOn as featureOnWith, defaultFeatures as defaultsWith, type FeatureFlags, type FeatureId } from './features';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 
-/** Groundwork Field's Studio is built around site visits, so they start on there. */
+/** Landscape Logics Field's Studio is built around site visits, so they start on there. */
 const EDITION_DEFAULTS: FeatureFlags = edition.fieldApp ? { fieldVisits: true } : {};
 
 export function featureOn(flags: FeatureFlags | undefined, id: FeatureId): boolean {

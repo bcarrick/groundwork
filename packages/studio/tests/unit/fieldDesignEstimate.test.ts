@@ -1,5 +1,5 @@
-// Designs from Groundwork Field carry slim objects (a hardscape's kind and outline, no surface or coping). Opening
-// one must give complete objects the estimate can price, as Groundwork Native does, and trees marked as already on
+// Designs from Landscape Logics Field carry slim objects (a hardscape's kind and outline, no surface or coping). Opening
+// one must give complete objects the estimate can price, as Landscape Logics for Mac does, and trees marked as already on
 // the property are never priced. The Mac checks its estimate against this app's line by line
 // (EstimateParityTests.swift in apps/mac).
 import { test } from 'node:test';

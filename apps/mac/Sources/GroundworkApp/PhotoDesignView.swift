@@ -160,7 +160,7 @@ struct PhotoDesignSheet: View {
               ] as CFDictionary),
               let bytes = NSBitmapImageRep(cgImage: image).representation(using: background ? .jpeg : .png,
                                                                             properties: background ? [.compressionFactor: 0.9] : [:]) else {
-            error = "Groundwork couldn’t read that image."
+            error = "Landscape Logics couldn’t read that image."
             return
         }
         let name = url.deletingPathExtension().lastPathComponent

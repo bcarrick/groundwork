@@ -131,7 +131,7 @@ enum AssistantClient {
     }
 }
 
-/// A tool call that failed in Groundwork, kept for the Assistants menu.
+/// A tool call that failed in Landscape Logics, kept for the Assistants menu.
 struct AssistantFailure: Equatable {
     let tool: String
     let message: String
@@ -161,9 +161,9 @@ final class AssistantBridge {
     /// The tool running now, and since when.
     private(set) var busyTool: String?
     private(set) var busySince: Date?
-    /// The last tool that failed, with Groundwork's reason.
+    /// The last tool that failed, with Landscape Logics' reason.
     private(set) var lastFailure: AssistantFailure?
-    /// When Groundwork started looking for the connector without finding it.
+    /// When Landscape Logics started looking for the connector without finding it.
     private(set) var searchingSince: Date?
     /// Set when a working connection dropped, until it comes back.
     private(set) var droppedAt: Date?
@@ -341,7 +341,7 @@ final class AssistantBridge {
 
 @MainActor
 enum ClaudeDesktopSetup {
-    static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-mcp") }
+    static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/landscapelogics-mcp") }
     static var configURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
     }
@@ -350,7 +350,7 @@ enum ClaudeDesktopSetup {
         case noClaudeDesktop
         case notAdded
         case added
-        /// The config points at another copy of Groundwork (for example one still in Downloads).
+        /// The config points at another copy of Landscape Logics (for example one still in Downloads).
         case otherCopy(String)
     }
 
@@ -371,16 +371,21 @@ enum ClaudeDesktopSetup {
         }
         guard let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let servers = config["mcpServers"] as? [String: Any],
-              let entry = servers["groundwork-native"] as? [String: Any],
+              let entry = servers[connectorName] as? [String: Any],
               let command = entry["command"] as? String else { return .notAdded }
         return command == helperURL.path ? .added : .otherCopy(command)
     }
 
+    /// The connector's entry under mcpServers. Builds from before the Landscape Logics rename used legacyConnectorName;
+    /// installing removes that entry so Claude doesn't show two copies.
+    static let connectorName = "landscapelogics-mac"
+    static let legacyConnectorName = "groundwork-native"
+
     /// Adds the connector to Claude Desktop's config after asking. Keeps a backup of the old config.
     static func install() {
         let alert = NSAlert()
-        alert.messageText = "Add Groundwork Native to Claude Desktop?"
-        alert.informativeText = "This adds a \"groundwork-native\" connector to Claude Desktop's configuration (a backup of the current file is kept). Restart Claude Desktop afterwards."
+        alert.messageText = "Add Landscape Logics for Mac to Claude Desktop?"
+        alert.informativeText = "This adds a \"landscapelogics-mac\" connector to Claude Desktop's configuration (a backup of the current file is kept). Restart Claude Desktop afterwards."
         alert.addButton(withTitle: "Add Connector")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -388,12 +393,13 @@ enum ClaudeDesktopSetup {
             var config: [String: Any] = [:]
             if let data = try? Data(contentsOf: configURL) {
                 config = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                try data.write(to: configURL.appendingPathExtension("bak-groundwork-native"))
+                try data.write(to: configURL.appendingPathExtension("bak-landscapelogics"))
             } else {
                 try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             }
             var servers = config["mcpServers"] as? [String: Any] ?? [:]
-            servers["groundwork-native"] = ["command": helperURL.path, "args": [String]()]
+            servers.removeValue(forKey: legacyConnectorName)
+            servers[connectorName] = ["command": helperURL.path, "args": [String]()]
             config["mcpServers"] = servers
             let out = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
             try out.write(to: configURL, options: .atomic)
@@ -401,7 +407,7 @@ enum ClaudeDesktopSetup {
             AssistantBridge.claude.setClaudeEnabled(true)
             let done = NSAlert()
             done.messageText = "Connector added"
-            done.informativeText = "Quit and reopen Claude Desktop, then start a chat. Claude connection is turned on in Groundwork, and the Assistants menu shows when Claude is connected."
+            done.informativeText = "Quit and reopen Claude Desktop, then start a chat. Claude connection is turned on in Landscape Logics, and the Assistants menu shows when Claude is connected."
             done.runModal()
         } catch {
             NSAlert(error: error).runModal()
@@ -413,16 +419,16 @@ enum ClaudeDesktopSetup {
 
 @MainActor
 enum AntigravitySetup {
-    static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-mcp") }
+    static var helperURL: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/landscapelogics-mcp") }
     static var configURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/mcp_config.json")
     }
 
-    /// Adds the Groundwork Native connector to Antigravity's global MCP config.
+    /// Adds the Landscape Logics for Mac connector to Antigravity's global MCP config.
     static func install() {
         let alert = NSAlert()
-        alert.messageText = "Add Groundwork Native to Antigravity (Gemini)?"
-        alert.informativeText = "This adds a \"groundwork-native\" MCP server to ~/.gemini/config/mcp_config.json (a backup of the current file is kept) and enables the Gemini connection."
+        alert.messageText = "Add Landscape Logics for Mac to Antigravity (Gemini)?"
+        alert.informativeText = "This adds a \"landscapelogics-mac\" MCP server to ~/.gemini/config/mcp_config.json (a backup of the current file is kept) and enables the Gemini connection."
         alert.addButton(withTitle: "Add Connector")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -430,19 +436,20 @@ enum AntigravitySetup {
             var config: [String: Any] = [:]
             if let data = try? Data(contentsOf: configURL), !data.isEmpty {
                 config = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                try data.write(to: configURL.appendingPathExtension("bak-groundwork-native"))
+                try data.write(to: configURL.appendingPathExtension("bak-landscapelogics"))
             } else {
                 try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             }
             var servers = config["mcpServers"] as? [String: Any] ?? [:]
-            servers["groundwork-native"] = ["command": helperURL.path, "args": ["--client", "gemini"]]
+            servers.removeValue(forKey: ClaudeDesktopSetup.legacyConnectorName)
+            servers[ClaudeDesktopSetup.connectorName] = ["command": helperURL.path, "args": ["--client", "gemini"]]
             config["mcpServers"] = servers
             let out = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
             try out.write(to: configURL, options: .atomic)
             AssistantBridge.gemini.setPersistentEnabled(true)
             let done = NSAlert()
             done.messageText = "Connector added to Antigravity"
-            done.informativeText = "Gemini (Antigravity) is now connected in Groundwork. Refresh MCP servers or start a new chat in Antigravity to use Groundwork tools with Gemini 4 Neon."
+            done.informativeText = "Gemini (Antigravity) is now connected in Landscape Logics. Refresh MCP servers or start a new chat in Antigravity to use Landscape Logics tools with Gemini 4 Neon."
             done.runModal()
         } catch {
             NSAlert(error: error).runModal()
@@ -462,7 +469,7 @@ struct AssistantStatusSummary {
 }
 
 extension AssistantBridge {
-    /// How long Groundwork looks before it says "not found" instead of "looking".
+    /// How long Landscape Logics looks before it says "not found" instead of "looking".
     static let notFoundAfter: TimeInterval = 10
     /// How long a failed action stays in the menu.
     static let failureVisibleFor: TimeInterval = 90
@@ -501,16 +508,16 @@ extension AssistantBridge {
             case .noClaudeDesktop:
                 return "Install Claude Desktop, or add the connector to Claude Code, then open a chat."
             case .notAdded:
-                return "Claude Desktop doesn't have the Groundwork connector yet. Choose Add Groundwork to Claude Desktop…, then reopen Claude."
+                return "Claude Desktop doesn't have the Landscape Logics connector yet. Choose Add Landscape Logics to Claude Desktop…, then reopen Claude."
             case .otherCopy:
-                return "Claude Desktop starts another copy of Groundwork. Choose Add Groundwork to Claude Desktop… to point it here, then reopen Claude."
+                return "Claude Desktop starts another copy of Landscape Logics. Choose Add Landscape Logics to Claude Desktop… to point it here, then reopen Claude."
             case .added:
-                return "Open Claude Desktop and start a chat; Claude starts the connector and Groundwork finds it."
+                return "Open Claude Desktop and start a chat; Claude starts the connector and Landscape Logics finds it."
             }
         case .chatGPT:
-            return "Start Codex or the tunnel with the Groundwork connector (see ChatGPT…)."
+            return "Start Codex or the tunnel with the Landscape Logics connector (see ChatGPT…)."
         case .gemini:
-            return "Open Antigravity with the Groundwork connector (Groundwork menu > Add Connector to Antigravity…)."
+            return "Open Antigravity with the Landscape Logics connector (Landscape Logics menu > Add Connector to Antigravity…)."
         }
     }
 
@@ -541,7 +548,7 @@ extension AssistantBridge {
             if droppedAt != nil {
                 return AssistantStatusSummary(
                     tone: .problem, title: "\(name) disconnected",
-                    detail: "The chat may have ended or \(name) quit. Groundwork reconnects when it's back.",
+                    detail: "The chat may have ended or \(name) quit. Landscape Logics reconnects when it's back.",
                     fix: setupFix)
             }
             let waited = now.timeIntervalSince(searchingSince ?? now)
@@ -550,7 +557,7 @@ extension AssistantBridge {
             }
             return AssistantStatusSummary(
                 tone: .problem, title: "\(name) not found",
-                detail: "No \(name) connector is running on this Mac. Groundwork keeps checking.",
+                detail: "No \(name) connector is running on this Mac. Landscape Logics keeps checking.",
                 fix: setupFix)
         }
     }

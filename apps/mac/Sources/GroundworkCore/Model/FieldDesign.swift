@@ -1,8 +1,8 @@
-// Groundwork Field (iOS/Android) saves a slimmer design in its visit packages: the same project model with no
+// Landscape Logics Field (iOS/Android) saves a slimmer design in its visit packages: the same project model with no
 // `format`, the project name in `info.name`, the units in `site.units`, and objects that carry only what Field
 // knows. The web app opens it with fromFieldDesign() and migrate() (src/app/projectFile.ts); this does the same
 // here: Field's values are kept and every key it leaves out comes from the defaults for a new project or object.
-// The visit package around it is specified in the Groundwork Field repo: docs/field-visit-package.md.
+// The visit package around it is specified in the Landscape Logics Field repo: docs/field-visit-package.md.
 
 import Foundation
 

@@ -25,7 +25,7 @@ const facts = (over: Partial<CaptureFacts['options']> = {}, report: Partial<Capt
 const logger = (googleKey: 'none' | 'set' = 'set', hostSources: string[] = []) => {
   let t = 0;
   return new CaptureLogger(
-    { address: '1144 Amberwood Ln', createdAt: '2026-12-11T20:00:00.000Z', app: 'Groundwork Windows 0.3.0', options: {}, googleKey, hostSources },
+    { address: '1144 Amberwood Ln', createdAt: '2026-12-11T20:00:00.000Z', app: 'Landscape Logics for Windows 0.3.0', options: {}, googleKey, hostSources },
     () => (t += 100),
   );
 };

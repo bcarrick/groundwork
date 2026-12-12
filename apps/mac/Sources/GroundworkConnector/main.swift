@@ -1,4 +1,4 @@
-// groundwork-mcp: the stdio MCP connector for Groundwork Native.
+// landscapelogics-mcp: the stdio MCP connector for Landscape Logics for Mac.
 //
 // Claude Desktop, Claude Code, or OpenAI's Secure MCP Tunnel starts this program and exchanges
 // newline-delimited JSON-RPC over stdin/stdout. Tool calls reach the app over a loopback
@@ -33,9 +33,9 @@ enum ConnectorClient: String {
     }
     var connectInstructions: String {
         switch self {
-        case .claude: "In Groundwork, choose Assistants > Connect Claude."
-        case .chatgpt: "Open the project you want to use, then choose Assistants > ChatGPT… > Share This Project in Groundwork."
-        case .gemini: "In Groundwork, choose Assistants > Connect Gemini (Antigravity)."
+        case .claude: "In Landscape Logics, choose Assistants > Connect Claude."
+        case .chatgpt: "Open the project you want to use, then choose Assistants > ChatGPT… > Share This Project in Landscape Logics."
+        case .gemini: "In Landscape Logics, choose Assistants > Connect Gemini (Antigravity)."
         }
     }
 }
@@ -45,7 +45,7 @@ func selectedClient(_ arguments: [String]) -> ConnectorClient {
     if arguments.count == 2, arguments[0] == "--client", let client = ConnectorClient(rawValue: arguments[1]) {
         return client
     }
-    log("Usage: groundwork-mcp [--client claude|chatgpt|gemini]")
+    log("Usage: landscapelogics-mcp [--client claude|chatgpt|gemini]")
     exit(arguments == ["--help"] || arguments == ["-h"] ? 0 : 64)
 }
 
@@ -66,7 +66,7 @@ private let firstPort = configuredBasePort() + client.portOffset
 private let ports = firstPort..<(firstPort + portsPerClient)
 
 func log(_ s: String) {
-    FileHandle.standardError.write(Data("[groundwork-mcp] \(s)\n".utf8))
+    FileHandle.standardError.write(Data("[landscapelogics-mcp] \(s)\n".utf8))
 }
 
 // MARK: - stdout (MCP messages only)
@@ -123,7 +123,7 @@ final class Bridge: @unchecked Sendable {
             l.stateUpdateHandler = { [weak self, weak l] state in
                 guard let self else { return }
                 switch state {
-                case .ready: log("waiting for Groundwork on ws://127.0.0.1:\(port)")
+                case .ready: log("waiting for Landscape Logics on ws://127.0.0.1:\(port)")
                 case .failed(let e):
                     log("port \(port) unavailable (\(e)); trying the next one")
                     l?.cancel()
@@ -145,14 +145,14 @@ final class Bridge: @unchecked Sendable {
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let self, let c else { return }
             switch state {
-            case .ready: log("Groundwork connected")
+            case .ready: log("Landscape Logics connected")
             case .failed, .cancelled:
                 if self.app === c {
                     self.app = nil
-                    log("Groundwork disconnected")
+                    log("Landscape Logics disconnected")
                     let waiting = self.pending
                     self.pending = [:]
-                    for (_, done) in waiting { done(.failure(ToolFailure("Groundwork disconnected before finishing."))) }
+                    for (_, done) in waiting { done(.failure(ToolFailure("Landscape Logics disconnected before finishing."))) }
                 }
             default: break
             }
@@ -167,7 +167,7 @@ final class Bridge: @unchecked Sendable {
             if let data, let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 if msg["type"] as? String == "result", let id = msg["id"] as? String, let done = self.pending.removeValue(forKey: id) {
                     if msg["ok"] as? Bool == true { done(.success(msg["result"] as? [String: Any] ?? [:])) }
-                    else { done(.failure(ToolFailure(msg["error"] as? String ?? "The tool failed in Groundwork."))) }
+                    else { done(.failure(ToolFailure(msg["error"] as? String ?? "The tool failed in Landscape Logics."))) }
                 }
             }
             if error == nil, self.app === c { self.receive(c) }
@@ -182,7 +182,7 @@ final class Bridge: @unchecked Sendable {
             try await withCheckedThrowingContinuation { cont in
                 queue.async {
                     guard let c = self.app else {
-                        cont.resume(throwing: ToolFailure("Groundwork disconnected. \(client.connectInstructions)"))
+                        cont.resume(throwing: ToolFailure("Landscape Logics disconnected. \(client.connectInstructions)"))
                         return
                     }
                     let payload: [String: Any] = ["type": "call", "id": id, "tool": tool, "args": args]
@@ -192,7 +192,7 @@ final class Bridge: @unchecked Sendable {
                     }
                     self.pending[id] = { cont.resume(with: $0) }
                     self.queue.asyncAfter(deadline: .now() + timeout) {
-                        self.pending.removeValue(forKey: id)?(.failure(ToolFailure("Groundwork didn't answer \(tool) within \(Int(timeout)) seconds.")))
+                        self.pending.removeValue(forKey: id)?(.failure(ToolFailure("Landscape Logics didn't answer \(tool) within \(Int(timeout)) seconds.")))
                     }
                     let meta = NWProtocolWebSocket.Metadata(opcode: .text)
                     let ctx = NWConnection.ContentContext(identifier: "call", metadata: [meta])
@@ -219,14 +219,14 @@ let bridge = Bridge()
 
 // MARK: - Launching the app
 
-/// The app bundle that contains this helper (…/Groundwork Native.app/Contents/Helpers/groundwork-mcp).
+/// The app bundle that contains this helper (…/Landscape Logics.app/Contents/Helpers/landscapelogics-mcp).
 func containingApp() -> URL? {
     let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
     let app = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return app.pathExtension == "app" ? app : nil
 }
 
-/// Makes sure Groundwork is running and connected, launching it if needed.
+/// Makes sure Landscape Logics is running and connected, launching it if needed.
 func ensureConnected() async throws {
     if bridge.isConnected { return }
     if let err = bridge.listenError { throw ToolFailure(err) }
@@ -234,13 +234,13 @@ func ensureConnected() async throws {
     let installedBundleID = installedApp.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? bundleID
     let running = !NSRunningApplication.runningApplications(withBundleIdentifier: installedBundleID).isEmpty
     if !running {
-        log("launching Groundwork")
+        log("launching Landscape Logics")
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         if let app = installedApp {
             _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: config)
         } else {
-            throw ToolFailure("Groundwork Native isn't installed. Ask the user to install it in the Applications folder.")
+            throw ToolFailure("Landscape Logics for Mac isn't installed. Ask the user to install it in the Applications folder.")
         }
     }
     // Give the app time to resume a previously authorized local connection.
@@ -248,7 +248,7 @@ func ensureConnected() async throws {
         if bridge.isConnected { return }
         try await Task.sleep(for: .milliseconds(250))
     }
-    let status = running ? "Groundwork is open but not connected to \(client.name)." : "Groundwork has been opened."
+    let status = running ? "Landscape Logics is open but not connected to \(client.name)." : "Landscape Logics has been opened."
     throw ToolFailure("\(status) Ask the user to connect, then try again. \(client.connectInstructions)")
 }
 

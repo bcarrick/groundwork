@@ -17,7 +17,7 @@ enum VideoExport {
         let (w, h) = sb.pixelSize
         let fps = max(12, min(60, sb.fps))
         let frames = max(1, Int((sb.duration * Double(fps)).rounded()))
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Video-" + UUID().uuidString, isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("LandscapeLogics-Video-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let videoURL = dir.appendingPathComponent("video.mp4")

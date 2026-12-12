@@ -33,7 +33,7 @@ export async function shareZip(blob: Blob, name: string) {
       await Filesystem.appendFile({ directory: Directory.Cache, path, data: await base64(blob.slice(start, start + bytesPerWrite)) });
     }
     const { uri } = await Filesystem.getUri({ directory: Directory.Cache, path });
-    await Share.share({ title: name, files: [uri], dialogTitle: 'Export Groundwork visit' });
+    await Share.share({ title: name, files: [uri], dialogTitle: 'Export Landscape Logics visit' });
   } catch (error) {
     await Filesystem.rmdir({ directory: Directory.Cache, path: path.split('/')[0], recursive: true }).catch(() => {});
     throw error;

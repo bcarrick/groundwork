@@ -75,7 +75,7 @@ fn read_image_data_url(path: String) -> Result<String, String> {
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// The image that best shows a Property Capture folder (Windows and Groundwork Native layouts).
+/// The image that best shows a Property Capture folder (Windows and Landscape Logics for Mac layouts).
 fn capture_preview(dir: &Path) -> Option<String> {
     for rel in [
         "aerial/esri_top_down.jpg",
@@ -192,7 +192,7 @@ fn default_capture_folder(app: tauri::AppHandle) -> Result<String, String> {
         .path()
         .document_dir()
         .map_err(|e| format!("Could not resolve Documents directory: {e}"))?;
-    let folder = docs.join("Groundwork Property Captures");
+    let folder = docs.join("Landscape Logics Property Captures");
     Ok(folder.to_string_lossy().to_string())
 }
 
@@ -201,7 +201,7 @@ fn create_unique_folder(base_dir: String, name: String, suffix: Option<String>) 
     let base = PathBuf::from(&base_dir);
     fs::create_dir_all(&base).map_err(|e| format!("Failed to create {base_dir}: {e}"))?;
     let safe = sanitize_folder_name(&name);
-    // Groundwork Native names capture folders "<address>.groundwork"; the suffix follows any " 2", " 3".
+    // Landscape Logics for Mac names capture folders "<address>.groundwork"; the suffix follows any " 2", " 3".
     let ext: String = suffix
         .as_deref()
         .unwrap_or("")
@@ -318,7 +318,7 @@ fn open_path_default(path: String) -> Result<(), String> {
 fn list_quick_folders(app: tauri::AppHandle) -> Result<Vec<QuickFolder>, String> {
     let mut out = Vec::new();
     if let Ok(docs) = app.path().document_dir() {
-        let captures = docs.join("Groundwork Property Captures");
+        let captures = docs.join("Landscape Logics Property Captures");
         out.push(QuickFolder {
             id: "captures".to_string(),
             name: "Property Captures".to_string(),
@@ -433,9 +433,9 @@ fn get_mcp_helper_path() -> Result<String, String> {
         .parent()
         .ok_or_else(|| "Could not determine application directory".to_string())?;
     #[cfg(target_os = "windows")]
-    let helper = dir.join("groundwork-mcp.exe");
+    let helper = dir.join("landscapelogics-mcp.exe");
     #[cfg(not(target_os = "windows"))]
-    let helper = dir.join("groundwork-mcp");
+    let helper = dir.join("landscapelogics-mcp");
     Ok(helper.to_string_lossy().to_string())
 }
 
@@ -918,7 +918,7 @@ fn stamp_windows_capture_folder_icon(folder: &Path) {
     let Ok(exe) = std::env::current_exe() else { return };
     let ini_path = folder.join("desktop.ini");
     let ini = format!(
-        "[.ShellClassInfo]\r\nIconResource={},0\r\nInfoTip=Groundwork Property Capture\r\n",
+        "[.ShellClassInfo]\r\nIconResource={},0\r\nInfoTip=Landscape Logics Property Capture\r\n",
         exe.display()
     );
     if fs::write(&ini_path, ini).is_ok() {
@@ -978,7 +978,7 @@ fn ensure_windows_file_associations(app: &tauri::AppHandle) {
         let _ = ext_key.set_value("Content Type", &"application/x-groundwork");
     }
     if let Ok((prog_key, _)) = classes.create_subkey("Groundwork.gwnative") {
-        let _ = prog_key.set_value("", &"Groundwork Landscape Design");
+        let _ = prog_key.set_value("", &"Landscape Logics Design");
         if let Ok((ico_key, _)) = prog_key.create_subkey("DefaultIcon") {
             let _ = ico_key.set_value("", &icon_val);
         }
@@ -986,7 +986,7 @@ fn ensure_windows_file_associations(app: &tauri::AppHandle) {
             let _ = cmd_key.set_value("", &open_cmd);
         }
     }
-    // Register in .json OpenWithProgids so right-click -> Open With -> Groundwork works on .groundwork.json files without hijacking .json
+    // Register in .json OpenWithProgids so right-click -> Open With -> Landscape Logics works on .groundwork.json files without hijacking .json
     if let Ok((json_ow, _)) = classes.create_subkey(".json\\OpenWithProgids") {
         let _ = json_ow.set_value("Groundwork.gwnative", &"");
     }
@@ -1031,5 +1031,5 @@ pub fn run() {
             oauth::cancel_oauth_loopback
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Groundwork");
+        .expect("error while running Landscape Logics");
 }

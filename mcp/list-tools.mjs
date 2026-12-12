@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Prints the connector's instructions and tool list as JSON ({ instructions, tools }), exactly as an assistant
-// sees them: it starts server.mjs on a free port and asks over MCP (initialize, then tools/list). Groundwork's
+// sees them: it starts server.mjs on a free port and asks over MCP (initialize, then tools/list). Landscape Logics'
 // other tool lists are checked against this one: the in-app Gemini assistant (tests/unit/assistantTools.test.ts),
-// Groundwork Windows (generated from it by scripts/mcp/sync-tool-schemas.mjs there) and Groundwork Native
+// Landscape Logics for Windows (generated from it by scripts/mcp/sync-tool-schemas.mjs there) and Landscape Logics for Mac
 // (compared by scripts/check-tool-schemas.mjs there).
 //
 //   node mcp/list-tools.mjs

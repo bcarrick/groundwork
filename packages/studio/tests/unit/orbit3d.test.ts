@@ -14,7 +14,7 @@ test('3D views go landscape, yard, then house', () => {
     assert.equal(rings[0], 'landscape');
     assert.equal(rings[rings.length - 1], 'house');
   }
-  // Groundwork Native counts these too (PropertyCaptureEngine.estimatedImages).
+  // Landscape Logics for Mac counts these too (PropertyCaptureEngine.estimatedImages).
   assert.deepEqual(['quick', 'standard', 'detailed'].map((c) => orbit3DPlan(c as 'quick').length), [16, 28, 44]);
   assert.equal(orbit3DPlan('standard').filter(isKeyOrbit3D).length, 4);
 });
@@ -44,7 +44,7 @@ test('attribution lists each source once, most used first', () => {
   assert.equal(google3DAttribution(['Google;Airbus', 'Google', 'Landsat / Copernicus;Google;Airbus', '']), 'Google; Airbus; Landsat / Copernicus');
 });
 
-test('the prompt and context.md use the 3D views, still building in Groundwork over MCP', () => {
+test('the prompt and context.md use the 3D views, still building in Landscape Logics over MCP', () => {
   const report = {
     address: '1 Test Lane',
     resolvedAddress: '1 Test Lane',
@@ -69,7 +69,7 @@ test('the prompt and context.md use the 3D views, still building in Groundwork o
   assert.match(survey, /3d-orbit\/orbit_yard_\*/);
   // Only the sources this capture has are named: no Street View here.
   assert.match(survey, /Trust the Google 3D photos for what is there/);
-  assert.match(buildCapturePrompt(report), /Groundwork tools/);
+  assert.match(buildCapturePrompt(report), /Landscape Logics tools/);
   assert.doesNotMatch(survey + buildCapturePrompt(report), /blender/i);
   const md = renderContextMarkdown(report);
   assert.doesNotMatch(md, /blender/i);

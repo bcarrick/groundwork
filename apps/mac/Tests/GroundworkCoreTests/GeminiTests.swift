@@ -93,7 +93,7 @@ private func freshModels() -> GeminiModels {
     }
 
     @Test func promptsComeFromTheSharedRules() {
-        #expect(AIRules.designRules.hasPrefix("You are the design assistant inside Groundwork"))
+        #expect(AIRules.designRules.hasPrefix("You are the design assistant inside Landscape Logics"))
         #expect(AIRules.editTools.contains("add_object") && AIRules.reviewPasses == 2)
         let build = AIRules.buildPromptText(instructions: "Add a patio", designText: "D", catalog: "C", prices: "P", budgetNote: "")
         #expect(build.contains("TASK:\nAdd a patio") && build.contains("TOOL REFERENCE (args_json must match these):\nadd_object:"))

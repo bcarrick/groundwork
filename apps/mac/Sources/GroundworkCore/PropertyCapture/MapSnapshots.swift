@@ -1,4 +1,4 @@
-// Apple Maps snapshots for Property Capture, rendered in a helper process (groundwork-snapshot).
+// Apple Maps snapshots for Property Capture, rendered in a helper process (landscapelogics-snapshot).
 //
 // MapKit's snapshot renderer can hit a Metal assertion and abort the whole process, for example when
 // GPU memory runs short after many snapshots while the app's own 3D view is busy. An abort can't be
@@ -115,7 +115,7 @@ public enum SnapshotRenderer {
     }
 }
 
-/// Talks to the groundwork-snapshot helper: one request at a time, one JSON line each way.
+/// Talks to the landscapelogics-snapshot helper: one request at a time, one JSON line each way.
 @MainActor
 public final class SnapshotHelper {
     /// Requests served before the helper is replaced with a fresh one.
@@ -140,8 +140,8 @@ public final class SnapshotHelper {
     /// In the app bundle's Helpers folder, or next to the running executable (SwiftPM builds and tests).
     public nonisolated static var defaultExecutable: URL? {
         let candidates = [
-            Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-snapshot"),
-            Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("groundwork-snapshot"),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/landscapelogics-snapshot"),
+            Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("landscapelogics-snapshot"),
         ].compactMap { $0 }
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }

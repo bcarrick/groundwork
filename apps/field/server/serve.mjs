@@ -47,5 +47,5 @@ if (Boolean(GW_TLS_CERT) !== Boolean(GW_TLS_KEY)) throw new Error('Set both GW_T
 const tls = GW_TLS_CERT && GW_TLS_KEY;
 const server = tls ? httpsServer({ cert: await readFile(GW_TLS_CERT), key: await readFile(GW_TLS_KEY) }, handle) : httpServer(handle);
 server.listen(Number(GW_PORT), GW_HOST, () => {
-  console.log(`Groundwork Field is running at ${tls ? 'https' : 'http'}://${GW_HOST}:${server.address().port}/field/`);
+  console.log(`Landscape Logics Field is running at ${tls ? 'https' : 'http'}://${GW_HOST}:${server.address().port}/field/`);
 });

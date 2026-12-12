@@ -1,4 +1,4 @@
-// Scores a Groundwork design built from a Property Capture against the property's known ground truth, so a
+// Scores a Landscape Logics design built from a Property Capture against the property's known ground truth, so a
 // change to the capture prompt or context.md can be judged by numbers instead of by eye. Used by
 // scripts/score-capture.ts and tests/unit/referenceCapture.test.ts with the 335 Allenboro reference capture
 // in tests/fixtures/capture-335-allenboro.

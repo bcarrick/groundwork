@@ -1,18 +1,18 @@
 // The web app's edition (see editionTypes.ts): Google sign-in with the access list, projects and clients synced to
 // the account in Firestore, the live Field visits inbox, reviewed field summaries and the AI designer.
 import { useEffect, useState } from 'react';
-import type { Edition } from '@groundwork/studio/app/editionTypes';
-import { useAuth, currentUser } from '@groundwork/studio/cloud/auth';
-import { startUserSession } from '@groundwork/studio/cloud/session';
-import { scheduleProjectUpload, deleteCloudProject, uploadClient, deleteCloudClient, useSyncStatus } from '@groundwork/studio/cloud/sync';
-import { useFieldVisits } from '@groundwork/studio/cloud/fieldVisits';
-import { SignIn, SignInBusy } from '@groundwork/studio/ui/SignIn';
-import { AccountChip } from '@groundwork/studio/ui/AccountChip';
-import { AccessDialog } from '@groundwork/studio/ui/AccessDialog';
-import { FieldSummariesList } from '@groundwork/studio/ui/FieldSummaries';
-import { FieldVisitsInbox, newVisitCount } from '@groundwork/studio/ui/FieldVisits';
-import { AiDesignDialog } from '@groundwork/studio/ai/AiDesignDialog';
-import { ShareButton } from '@groundwork/studio/share/ShareButton';
+import type { Edition } from '@landscapelogics/studio/app/editionTypes';
+import { useAuth, currentUser } from '@landscapelogics/studio/cloud/auth';
+import { startUserSession } from '@landscapelogics/studio/cloud/session';
+import { scheduleProjectUpload, deleteCloudProject, uploadClient, deleteCloudClient, useSyncStatus } from '@landscapelogics/studio/cloud/sync';
+import { useFieldVisits } from '@landscapelogics/studio/cloud/fieldVisits';
+import { SignIn, SignInBusy } from '@landscapelogics/studio/ui/SignIn';
+import { AccountChip } from '@landscapelogics/studio/ui/AccountChip';
+import { AccessDialog } from '@landscapelogics/studio/ui/AccessDialog';
+import { FieldSummariesList } from '@landscapelogics/studio/ui/FieldSummaries';
+import { FieldVisitsInbox, newVisitCount } from '@landscapelogics/studio/ui/FieldVisits';
+import { AiDesignDialog } from '@landscapelogics/studio/ai/AiDesignDialog';
+import { ShareButton } from '@landscapelogics/studio/share/ShareButton';
 import { AppearanceSettings, useStudioTheme } from './appearance';
 
 /** Sign in, then switch to the account's storage and merge with the cloud before showing the projects.
@@ -57,7 +57,7 @@ export const edition: Edition = {
     uploadClient,
     deleteCloudClient,
     useSyncStatus,
-    assistantBlockedReason: () => (currentUser() ? null : 'Groundwork is signed out. Ask the user to sign in, then try again.'),
+    assistantBlockedReason: () => (currentUser() ? null : 'Landscape Logics is signed out. Ask the user to sign in, then try again.'),
   },
   AccountChip,
   AppearanceSettings,

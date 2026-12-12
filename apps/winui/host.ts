@@ -1,4 +1,4 @@
-// The message channel between this page and the native Groundwork for Windows app (Groundwork.WinUI, C#), over
+// The message channel between this page and the native Landscape Logics for Windows app (Groundwork.WinUI, C#), over
 // WebView2's postMessage. A call is { type: 'invoke', id, cmd, args } and is answered by { type: 'result', id, ok,
 // value | error }; the app also sends { type: 'event', name, payload } (menu commands, LiDAR progress, closing).
 // The C# side is Groundwork.WinUI/HostBridge.cs.
@@ -11,7 +11,7 @@ interface WebViewHost {
 const webview: WebViewHost | undefined =
   typeof window !== 'undefined' ? (window as unknown as { chrome?: { webview?: WebViewHost } }).chrome?.webview : undefined;
 
-/** True when this page runs inside the Groundwork for Windows app. */
+/** True when this page runs inside the Landscape Logics for Windows app. */
 export function inWindowsApp(): boolean {
   return !!webview;
 }
@@ -43,7 +43,7 @@ webview?.addEventListener('message', (ev) => {
 
 /** Runs a command in the native app (see HostBridge.cs for the list). */
 export function invokeHost<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (!webview) return Promise.reject(new Error('This needs the Groundwork for Windows app.'));
+  if (!webview) return Promise.reject(new Error('This needs the Landscape Logics for Windows app.'));
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve, reject });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bundles the code Groundwork Native (Mac) runs from this app (packages/studio/scripts/native-interop-entry.ts: converting projects
+// Bundles the code Landscape Logics for Mac runs from this app (packages/studio/scripts/native-interop-entry.ts: converting projects
 // between this app's shape, as stored in the cloud, and the shared .gwnative shape, and summarizing a project for
 // its cloud record) into one script for JavaScriptCore, and writes it into the Native repo, with the Blender export
 // package's fixed files (build_blend.py and its launchers). Edit them here, never the copies there.
@@ -9,7 +9,7 @@
 //   node scripts/export-native-interop.mjs [path/to/mac-app]          write web-interop.js
 //   node scripts/export-native-interop.mjs [path/to/mac-app] --check  exit 1 if it is out of date
 //
-// Groundwork Native (Mac) is apps/mac in this monorepo.
+// Landscape Logics for Mac is apps/mac in this monorepo.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ const check = args.includes('--check');
 const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, 'apps', 'mac'));
 const target = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources', 'web-interop.js');
 if (!existsSync(dirname(target))) {
-  console.error(`Can't find ${dirname(target)}. Pass the Groundwork Native (Mac) folder.`);
+  console.error(`Can't find ${dirname(target)}. Pass the Landscape Logics for Mac folder.`);
   process.exit(1);
 }
 
@@ -35,7 +35,7 @@ const bundle = await rolldown({
 });
 const { output } = await bundle.generate({ format: 'iife', name: 'GroundworkInterop' });
 const text =
-  '// Generated from the Groundwork web app by scripts/export-native-interop.mjs there. Do not edit.\n' +
+  '// Generated from the Landscape Logics web app by scripts/export-native-interop.mjs there. Do not edit.\n' +
   '// GroundworkInterop: toSharedFile, fromSharedFile, metaFromProject (see scripts/native-interop-entry.ts).\n' +
   output[0].code;
 
@@ -46,7 +46,7 @@ const blenderTarget = join(dirname(target), 'blender');
 const blenderFiles = ['build_blend.py', 'README.txt', 'Build-Blend-File.command', 'Build-Blend-File.bat'];
 
 const draco = join(root, 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'gltf');
-// Property Capture: the whole shared engine for a browser (WebKit), with the Mac's @groundwork/platform
+// Property Capture: the whole shared engine for a browser (WebKit), with the Mac's @landscapelogics/platform
 // (native-capture-platform.ts: every native call is a message the app answers) and the Draco decoder.
 const studio = join(root, 'packages', 'studio');
 const capBundle = await rolldown({
@@ -55,7 +55,7 @@ const capBundle = await rolldown({
   platform: 'browser',
   resolve: {
     alias: {
-      '@groundwork/platform': join(studio, 'scripts', 'native-capture-platform.ts'),
+      '@landscapelogics/platform': join(studio, 'scripts', 'native-capture-platform.ts'),
       [join(studio, 'src', 'gis', 'google3dStudio.ts')]: join(studio, 'scripts', 'native-capture-google3d-stub.ts'),
     },
   },

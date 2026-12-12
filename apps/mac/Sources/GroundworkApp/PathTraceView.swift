@@ -62,7 +62,7 @@ enum PathTraceExport {
 
     static func write(_ project: Project, camera: Renderers.Camera, size: CGSize, samples: Int, panorama: Bool, blender: URL,
                       to destination: URL, status: (String) -> Void) async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Render-" + UUID().uuidString, isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("LandscapeLogics-Render-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try await render(project, camera: camera, size: size, samples: samples, panorama: panorama, blender: blender,
@@ -88,7 +88,7 @@ enum PathTraceExport {
     private static func render(_ project: Project, camera: Renderers.Camera, size: CGSize, samples: Int, panorama: Bool,
                                blender: URL, directory dir: URL, frames: [VideoFrame], status: (String) -> Void) async throws {
         guard FileManager.default.isExecutableFile(atPath: blender.path) else { throw ToolError("Choose the Blender application to render with.") }
-        guard let script = GroundworkResources.pathTraceScript else { throw ToolError("Groundwork’s Blender render script is missing.") }
+        guard let script = GroundworkResources.pathTraceScript else { throw ToolError("Landscape Logics’s Blender render script is missing.") }
         status("Preparing terrain, materials and plants…")
         let state = LightingState(project)
         let terrain = SiteModel(project)

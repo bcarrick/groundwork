@@ -41,8 +41,8 @@ export function FieldVisitsView({ state: s, projects, query, busy, errors, onImp
     </div>
   );
 
-  if (s.status === 'loading') return note(<Loader2 size={20} className="spin" />, 'Loading field visits…', 'Checking for visits saved from Groundwork Field.');
-  if (s.status === 'signed-out') return note(<Lock size={20} />, 'Sign in to see field visits', 'Visits saved in Groundwork Field show up here for the account that saved them.');
+  if (s.status === 'loading') return note(<Loader2 size={20} className="spin" />, 'Loading field visits…', 'Checking for visits saved from Landscape Logics Field.');
+  if (s.status === 'signed-out') return note(<Lock size={20} />, 'Sign in to see field visits', 'Visits saved in Landscape Logics Field show up here for the account that saved them.');
   if (s.status === 'denied') return note(<Lock size={20} />, 'Field visits aren’t available', 'Your account isn’t allowed to read field visits. Ask an admin to check your access.', 'error');
   if (s.status === 'error') return note(<AlertTriangle size={20} />, 'Couldn’t load field visits', s.message, 'error');
 
@@ -61,11 +61,11 @@ export function FieldVisitsView({ state: s, projects, query, busy, errors, onImp
       )}
       {s.skipped > 0 && (
         <div className="fv-banner" role="status">
-          <AlertTriangle size={13} /> {s.skipped === 1 ? '1 visit was' : `${s.skipped} visits were`} saved by a newer version of Groundwork Field and can’t be shown here.
+          <AlertTriangle size={13} /> {s.skipped === 1 ? '1 visit was' : `${s.skipped} visits were`} saved by a newer version of Landscape Logics Field and can’t be shown here.
         </div>
       )}
       {s.items.length === 0 && !s.offline
-        ? note(<Smartphone size={20} />, 'No field visits yet', 'Visits saved in Groundwork Field on a phone show up here, ready to import as designs.')
+        ? note(<Smartphone size={20} />, 'No field visits yet', 'Visits saved in Landscape Logics Field on a phone show up here, ready to import as designs.')
         : rows.length === 0 && q
           ? <div className="empty" style={{ padding: 24 }}>No visits match “{query}”.</div>
           : (

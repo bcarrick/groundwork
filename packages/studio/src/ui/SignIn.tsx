@@ -23,7 +23,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <Mountain color="var(--on-accent, #e8f5e9)" size={24} />
           </div>
           <div>
-            <div className="signin-title">Groundwork</div>
+            <div className="signin-title">Landscape Logics</div>
             <div className="signin-sub">Landscape Studio</div>
           </div>
         </div>
@@ -50,7 +50,7 @@ export function SignIn({ auth }: { auth: AuthState }) {
     return (
       <Shell>
         <h1>Finish signing in in your browser</h1>
-        <p>Google’s sign-in page opened in your web browser. Choose your account there, then come back to Groundwork.</p>
+        <p>Google’s sign-in page opened in your web browser. Choose your account there, then come back to Landscape Logics.</p>
         <div className="signin-busy" role="status">
           <span className="signin-spinner" />
           Waiting for Google…
@@ -66,7 +66,7 @@ export function SignIn({ auth }: { auth: AuthState }) {
       <Shell>
         <h1>This account doesn’t have access</h1>
         <p>
-          You’re signed in as <b>{auth.user?.email}</b>. Groundwork is private: ask its owner to add this address, or sign in with an account that has access.
+          You’re signed in as <b>{auth.user?.email}</b>. Landscape Logics is private: ask its owner to add this address, or sign in with an account that has access.
         </p>
         {auth.error && (
           <div className="signin-error" role="alert">

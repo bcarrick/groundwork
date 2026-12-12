@@ -3,7 +3,7 @@ import Foundation
 
 private let schemas = try! JSONSerialization.jsonObject(with: Data(toolSchemasJSON.utf8)) as! [String: Any]
 private let capabilities = ["tools": ["listChanged": false]]
-private let serverInfo = ["name": "groundwork-native", "title": "Groundwork Native", "version": "0.1.0"]
+private let serverInfo = ["name": "landscapelogics-mac", "title": "Landscape Logics for Mac", "version": "0.1.0"]
 private let latestHandshakeVersion = "2025-11-25"
 private let handshakeVersions: Set<String> = [latestHandshakeVersion, "2025-06-18", "2025-03-26", "2024-11-05"]
 private let statelessVersion = "2026-07-28"
@@ -36,16 +36,16 @@ private let instructions: String = {
     let original = schemas["instructions"] as! String
     guard client == .chatgpt else { return original }
     return """
-        Use Groundwork for landscape design requests on the user's Mac. If no project is shared,
-        ask the user to open it and choose Assistants > ChatGPT… > Share This Project in Groundwork.
+        Use Landscape Logics for landscape design requests on the user's Mac. If no project is shared,
+        ask the user to open it and choose Assistants > ChatGPT… > Share This Project in Landscape Logics.
         Call get_design before editing and use its coordinate ranges and units. Use search_catalog
         to look up plant, item, and material IDs. Change, save, or export a design only when the user asks.
-        A requested new_project opens a new Groundwork window and moves sharing to it.
+        A requested new_project opens a new Landscape Logics window and moves sharing to it.
 
         Plan coordinates are in feet or meters, with x increasing east and y increasing north.
         Use render_plan and render_3d to check your work. load_lot_from_address sends the address
         to OpenStreetMap and can load imagery, elevation, and footprints. The user can stop sharing
-        in Groundwork and undo design changes there.
+        in Landscape Logics and undo design changes there.
         """
 }()
 
@@ -145,7 +145,7 @@ private struct MCPRequest {
                 // OpenAI's tunnel allows 120 seconds including queue time and response delivery.
                 let budget: TimeInterval = chatGPTSlowTools.contains(name) ? 100 : 60
                 timeout = started + budget - ProcessInfo.processInfo.systemUptime
-                guard timeout > 0 else { throw ToolFailure("Groundwork took too long to connect.") }
+                guard timeout > 0 else { throw ToolFailure("Landscape Logics took too long to connect.") }
             } else {
                 timeout = legacySlowTools.contains(name) ? 120 : 60
             }

@@ -19,13 +19,13 @@ against the same property every time, instead of judged by eye on whatever was c
 ## The loop for a prompt or context.md change
 
 1. Change the prompt or context.md code (`packages/studio/src/gis/propertyCapture.ts`).
-2. `npm test -w @groundwork/studio` fails on the reference capture's snapshots. Run
-   `npm run capture:snapshot -w @groundwork/studio` and read the diff in `snapshots/`: that's exactly what the
+2. `npm test -w @landscapelogics/studio` fails on the reference capture's snapshots. Run
+   `npm run capture:snapshot -w @landscapelogics/studio` and read the diff in `snapshots/`: that's exactly what the
    assistant will see differently. Commit the snapshots with the change.
-3. Build the design: open this folder's `.gwnative` in Groundwork, connect Claude (Assistants > Connect Claude),
+3. Build the design: open this folder's `.gwnative` in Landscape Logics, connect Claude (Assistants > Connect Claude),
    and paste the prompt from `snapshots/` with `context.md` and the start images attached. Save the design.
 4. Score it:
-   `npm run capture:score -w @groundwork/studio -- "<saved design>.gwnative" --label "what changed" --log`
+   `npm run capture:score -w @landscapelogics/studio -- "<saved design>.gwnative" --label "what changed" --log`
 5. Compare with earlier rows in `scores.md`. A change is better if the total goes up, or a part you were
    targeting goes up without the others dropping. Assistants vary run to run, so build twice when the
    difference is small (under about 5 points).
@@ -57,8 +57,8 @@ visit or the photos, and flips `verified` in `provenance`. Fill them in: species
 
 ## Replacing the capture
 
-`npm run capture:fixture -w @groundwork/studio -- "<path to the .groundwork capture folder>"`, then shrink the
-images, then `npm run capture:snapshot -w @groundwork/studio`. It never overwrites `ground-truth.json`.
+`npm run capture:fixture -w @landscapelogics/studio -- "<path to the .groundwork capture folder>"`, then shrink the
+images, then `npm run capture:snapshot -w @landscapelogics/studio`. It never overwrites `ground-truth.json`.
 
 ## Capture health over time
 
@@ -70,7 +70,7 @@ less 12 for each high, 6 for each medium and 2 for each low miss (`src/gis/captu
 
 Compare captures of the same property over time:
 
-`npm run capture:health -w @groundwork/studio -- "<folder holding your captures>" --log`
+`npm run capture:health -w @landscapelogics/studio -- "<folder holding your captures>" --log`
 
 It prints a row per capture and, for an address captured more than once, what changed between its last two
 captures (sources that started or stopped working, problems fixed or new). `--log` keeps the rows in

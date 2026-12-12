@@ -5,9 +5,9 @@ let package = Package(
     name: "GroundworkNative",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "Groundwork", targets: ["GroundworkApp"]),
-        .executable(name: "groundwork-mcp", targets: ["GroundworkConnector"]),
-        .executable(name: "groundwork-snapshot", targets: ["GroundworkSnapshot"]),
+        .executable(name: "LandscapeLogics", targets: ["GroundworkApp"]),
+        .executable(name: "landscapelogics-mcp", targets: ["GroundworkConnector"]),
+        .executable(name: "landscapelogics-snapshot", targets: ["GroundworkSnapshot"]),
         .library(name: "GroundworkCore", targets: ["GroundworkCore"]),
     ],
     targets: [

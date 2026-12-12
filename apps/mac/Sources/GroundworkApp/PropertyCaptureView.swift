@@ -1,5 +1,5 @@
 // Property Capture window: enter an address, collect imagery and facts about the property from public
-// sources into a folder named after it, with a context.md for building it in Groundwork through Claude or ChatGPT (MCP).
+// sources into a folder named after it, with a context.md for building it in Landscape Logics through Claude or ChatGPT (MCP).
 
 import AppKit
 import GroundworkCore
@@ -36,7 +36,7 @@ final class PropertyCaptureModel: ObservableObject {
     @Published var thumbs: [Thumb] = []
     @Published var imageCount = 0
     @Published var folder: URL?
-    /// The finished capture's report, for the address check and the Groundwork export.
+    /// The finished capture's report, for the address check and the Landscape Logics export.
     @Published var report: PropertyReport?
     /// Recorded building outlines around the match, for picking the house on the map.
     @Published var buildings: [BuildingRecord] = []
@@ -51,7 +51,7 @@ final class PropertyCaptureModel: ObservableObject {
     /// The chosen folder, or Documents/Groundwork Property Captures.
     static func savedFolder() -> URL {
         UserDefaults.standard.string(forKey: folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Groundwork Property Captures", isDirectory: true)
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Landscape Logics Property Captures", isDirectory: true)
     }
 
     init() {
@@ -195,7 +195,7 @@ struct PropertyCaptureView: View {
         VStack(spacing: 0) {
             WorkspaceHeader(title: "Capture Property", symbol: "camera.viewfinder") {
                 // Which build is capturing: also written at the top of each capture's context.md.
-                Text("Groundwork Native \(BuildInfo.short)")
+                Text("Landscape Logics for Mac \(BuildInfo.short)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -464,7 +464,7 @@ struct PropertyCaptureView: View {
                 Spacer()
                 if model.folder != nil {
                     if model.report?.designFile != nil {
-                        Button("Open in Groundwork", action: model.openDesign)
+                        Button("Open in Landscape Logics", action: model.openDesign)
                             .help("Opens the design written with the capture: aerial, terrain, house, lot lines, trees and photo views")
                     }
                     Button("Open context.md", action: model.openContext)

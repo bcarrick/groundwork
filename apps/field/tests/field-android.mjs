@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 const cdp = process.env.GW_ANDROID_CDP ?? 'http://127.0.0.1:9233';
 const targets = await fetch(cdp + '/json/list').then((response) => response.json());
 const page = targets.find((target) => target.url?.startsWith('https://localhost') && target.webSocketDebuggerUrl);
-if (!page) throw new Error('Launch the Groundwork Field debug APK and forward its WebView debugging socket.');
+if (!page) throw new Error('Launch the Landscape Logics Field debug APK and forward its WebView debugging socket.');
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => {
   socket.addEventListener('open', resolve, { once: true });

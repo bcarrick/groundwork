@@ -146,7 +146,7 @@ export interface HouseObj extends BaseObject {
   openings: Opening[];
   /** windows glow at night */
   interiorLights: boolean;
-  /** architectural trim (casings, sills, door surrounds) as Property Capture and Groundwork Native set it */
+  /** architectural trim (casings, sills, door surrounds) as Property Capture and Landscape Logics for Mac set it */
   facadeDetail?: boolean;
 }
 
@@ -258,7 +258,7 @@ export interface ScoreLine {
   b: Vec2;
 }
 
-/** A road's settings (Groundwork Native's RoadSpec): the hardscape's points are its paved area. */
+/** A road's settings (Landscape Logics for Mac's RoadSpec): the hardscape's points are its paved area. */
 export interface RoadSpec {
   centerline: PathPoint[];
   laneCount: number;
@@ -272,7 +272,7 @@ export interface RoadSpec {
 
 export interface HardscapeObj extends BaseObject {
   type: 'hardscape';
-  /** Set for roads (drawn with the Road Centerline tool here or in Groundwork Native). */
+  /** Set for roads (drawn with the Road Centerline tool here or in Landscape Logics for Mac). */
   road?: RoadSpec;
   kind: HardscapeKind;
   points: PathPoint[];
@@ -893,7 +893,7 @@ export interface Project {
   photoDesign?: PhotoDesign;
   /** embedded imported 3D models (base64 USDZ/GLB) */
   importedModels?: EmbeddedAsset[];
-  /** Design library packs added to this project, by title (Groundwork Native stores the same). */
+  /** Design library packs added to this project, by title (Landscape Logics for Mac stores the same). */
   designLibraries?: Record<string, import('./library').DesignLibraryRecord>;
   /** embedded imported PBR material textures (base64) */
   importedMaterials?: EmbeddedAsset[];
@@ -903,7 +903,7 @@ export interface Project {
   customEstimateItems?: CustomEstimateItem[];
   /** Design-to-Close CRM metadata (pipeline stage, client link, proposal settings, activity log, revisions) */
   crm?: ProjectCrm;
-  /** Set when this design was imported from a Groundwork Field visit (src/app/fieldVisitImport.ts). */
+  /** Set when this design was imported from a Landscape Logics Field visit (src/app/fieldVisitImport.ts). */
   fieldVisit?: FieldVisitOrigin;
 }
 

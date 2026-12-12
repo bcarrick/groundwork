@@ -50,7 +50,7 @@ import Testing
             CapturedImage(file: "3d-orbit/a.jpg", source: "Apple Maps 3D Flyover", kind: "orbit", description: "orbit", key: true),
             CapturedImage(file: "aerial/esri_top_down_annotated.jpg", source: "Esri", kind: "aerial", description: "annotated", key: true),
             tree, ruler,
-            CapturedImage(file: "aerial/plants_numbered.jpg", source: "Groundwork", kind: "aerial", description: "plants", key: true),
+            CapturedImage(file: "aerial/plants_numbered.jpg", source: "Landscape Logics", kind: "aerial", description: "plants", key: true),
         ]
         let md = r.contextMarkdown()
         func at(_ s: String) -> Int { md.range(of: s).map { md.distance(from: md.startIndex, to: $0.lowerBound) } ?? Int.max }

@@ -72,7 +72,7 @@ import { buildDemoProject } from '../demo/demo';
 import { setThumbnailProvider } from '../app/persistence';
 import { TipCoach } from './tips';
 import { isTouchDevice, setLayoutOverride } from './device';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { fmtLen, fmtMoney } from '../lib/units';
 import { computeEstimate } from '../data/smartData';
 import { DEFAULT_FINANCING, monthlyPayment, parseBudgetRangeTarget } from '../crm/types';
@@ -346,7 +346,7 @@ function AppBar() {
       <IconButton label="Open a project file (.gwnative or .groundwork.json)" onClick={importFlow}>
         <FolderOpen size={15} />
       </IconButton>
-      <IconButton label="Download a copy (.gwnative — opens in Groundwork on the web, Mac and Windows)" onClick={exportFlow}>
+      <IconButton label="Download a copy (.gwnative — opens in Landscape Logics on the web, Mac and Windows)" onClick={exportFlow}>
         <Download size={15} />
       </IconButton>
       {fieldVisits && edition.fieldApp && (

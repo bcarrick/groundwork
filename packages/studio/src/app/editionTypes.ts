@@ -1,8 +1,8 @@
-// What differs between the Groundwork apps that share this code: the web app, Groundwork Windows, and Groundwork
-// Field's copy of Studio. Each app in apps/ has an edition.tsx, imported here as '@groundwork/edition', that
+// What differs between the Landscape Logics apps that share this code: the web app, Landscape Logics for Windows, and Landscape Logics
+// Field's copy of Studio. Each app in apps/ has an edition.tsx, imported here as '@landscapelogics/edition', that
 // implements this interface (account sign-in and cloud sync, the Field visits inbox, the AI designer, links to the
 // Field app). Platform services (file dialogs, disk access, native HTTP) are in each app's platform.ts instead,
-// imported as '@groundwork/platform'.
+// imported as '@landscapelogics/platform'.
 import type { ComponentType, ReactNode } from 'react';
 import type { ClientRecord } from '../crm/types';
 import type { ProjectMeta } from './persistence';
@@ -21,7 +21,7 @@ export interface CloudSync {
   assistantBlockedReason(): string | null;
 }
 
-/** The visits Groundwork Field synced to the account, listed live on Home. */
+/** The visits Landscape Logics Field synced to the account, listed live on Home. */
 export interface FieldVisitsInbox {
   /** A hook: how many visits aren't imported yet, and the inbox to show when Field visits is picked on Home. */
   useInbox(projects: ProjectMeta[]): {
@@ -40,13 +40,13 @@ export interface Edition {
   /** Appearance preferences provided by the web app. */
   AppearanceSettings?: ComponentType;
   fieldVisits: FieldVisitsInbox | null;
-  /** Field note summaries reviewed in Groundwork Field, for the open project. */
+  /** Field note summaries reviewed in Landscape Logics Field, for the open project. */
   FieldSummariesList: ComponentType<{ variant?: 'desktop' | 'mobile' }> | null;
   AiDesignDialog: ComponentType<{ onClose: () => void; initialMode?: 'proposals' | 'edit' }> | null;
-  /** Who may use this Groundwork (admins only). */
+  /** Who may use this Landscape Logics (admins only). */
   AccessDialog: ComponentType<{ onClose: () => void }> | null;
   /** "Share with homeowner" on a client's page: a no-account proposal link (src/share/). Needs the cloud account. */
   ShareButton: ComponentType<{ client: ClientRecord; options: ProjectMeta[]; onRefresh: () => void }> | null;
-  /** Groundwork Field's Studio: the Field app and its visit inbox, served next to this copy. */
+  /** Landscape Logics Field's Studio: the Field app and its visit inbox, served next to this copy. */
   fieldApp: { url: string; inboxUrl(projectId: string): string } | null;
 }

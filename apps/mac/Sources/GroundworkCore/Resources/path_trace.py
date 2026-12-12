@@ -1,4 +1,4 @@
-"""Render a Groundwork scene with Blender Cycles, using only files in the render job."""
+"""Render a Landscape Logics scene with Blender Cycles, using only files in the render job."""
 import json
 import math
 from pathlib import Path
@@ -19,7 +19,7 @@ def material(name, rgba, roughness):
 
 
 def make_world(scene, settings):
-    world = bpy.data.worlds.new("Groundwork sky")
+    world = bpy.data.worlds.new("Landscape Logics sky")
     scene.world = world
     world.use_nodes = True
     nodes = world.node_tree.nodes
@@ -169,7 +169,7 @@ def add_grass_detail(scene, settings):
         x = eye.x + math.cos(theta) * radius
         y = eye.y + math.sin(theta) * radius
         hit, point, normal, _, surface, _ = scene.ray_cast(dep, Vector((x, y, eye.z + 45)), Vector((0, 0, -1)), distance=110)
-        if not hit or not surface.name.startswith("Groundwork terrain") or normal.z < 0.68:
+        if not hit or not surface.name.startswith("Landscape Logics terrain") or normal.z < 0.68:
             continue
         for _ in range(2):
             center = point + Vector((rng.uniform(-0.045, 0.045), rng.uniform(-0.045, 0.045), 0.002))
@@ -209,8 +209,8 @@ def stage(settings, folder):
     mat = material("Distant ground", (*settings["groundColor"], 1), 0.98)
     apron.data.materials.append(mat)
 
-    data = bpy.data.cameras.new("Groundwork camera")
-    camera = bpy.data.objects.new("Groundwork camera", data)
+    data = bpy.data.cameras.new("Landscape Logics camera")
+    camera = bpy.data.objects.new("Landscape Logics camera", data)
     scene.collection.objects.link(camera)
     scene.camera = camera
     camera.location = settings["eye"]

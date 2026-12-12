@@ -28,7 +28,7 @@ export interface AssistantStatus {
 
 export interface StatusContext {
   now: number;
-  /** "web" serves the connector with Node, "windows" bundles groundwork-mcp.exe. */
+  /** "web" serves the connector with Node, "windows" bundles landscapelogics-mcp.exe. */
   host: 'web' | 'windows';
   /** True when the page is on an https site, which browsers may block from reaching local apps. */
   hostedPage?: boolean;
@@ -73,15 +73,15 @@ export function ago(ms: number): string {
 
 function setupHint(name: string, ctx: StatusContext): string {
   const app = name === 'ChatGPT' ? 'Codex or the ChatGPT desktop app' : name === 'Gemini' ? 'Antigravity' : 'Claude Desktop or Claude Code';
-  const connector = ctx.host === 'windows' ? 'the Groundwork connector (groundwork-mcp.exe)' : 'the Groundwork connector (mcp/server.mjs)';
-  const base = `Open a chat in ${app} with ${connector} added (Set Up shows how). Groundwork finds it automatically.`;
+  const connector = ctx.host === 'windows' ? 'the Landscape Logics connector (landscapelogics-mcp.exe)' : 'the Landscape Logics connector (mcp/server.mjs)';
+  const base = `Open a chat in ${app} with ${connector} added (Set Up shows how). Landscape Logics finds it automatically.`;
   const hosted = ctx.hostedPage ? ' This page is on the web, and browsers may block it from reaching apps on your computer: open http://localhost:7520 instead.' : '';
   return base + hosted;
 }
 
 export function describeAssistant(st: AssistantStatusInput, name: string, ctx: StatusContext): AssistantStatus {
   const { now } = ctx;
-  if (!st.enabled) return { tone: 'off', title: `${name} is off`, detail: `Turn ${name} on to let it design in Groundwork.` };
+  if (!st.enabled) return { tone: 'off', title: `${name} is off`, detail: `Turn ${name} on to let it design in Landscape Logics.` };
 
   const via = st.connector?.mcpClient ? ` (${st.connector.mcpClient})` : '';
   const recentError = st.lastError && now - st.lastError.at < ERROR_VISIBLE_MS ? st.lastError : null;
@@ -109,16 +109,16 @@ export function describeAssistant(st: AssistantStatusInput, name: string, ctx: S
 
   // Enabled but not connected.
   if (st.error) {
-    return { tone: 'error', title: `${name} disconnected`, detail: st.error, fix: `Groundwork keeps trying to reconnect. ${setupHint(name, ctx)}` };
+    return { tone: 'error', title: `${name} disconnected`, detail: st.error, fix: `Landscape Logics keeps trying to reconnect. ${setupHint(name, ctx)}` };
   }
   const searchingFor = st.searchingSince ? now - st.searchingSince : 0;
   if (searchingFor < NOT_FOUND_AFTER_MS) {
-    return { tone: 'searching', title: `Looking for ${name}…`, detail: `Checking for ${name}'s Groundwork connector on this computer.` };
+    return { tone: 'searching', title: `Looking for ${name}…`, detail: `Checking for ${name}'s Landscape Logics connector on this computer.` };
   }
   return {
     tone: 'error',
     title: `${name} not found`,
-    detail: `No ${name} connector is running on this computer (checked ports ${st.port} and nearby for ${Math.round(searchingFor / 1000)} s). Groundwork keeps checking.`,
+    detail: `No ${name} connector is running on this computer (checked ports ${st.port} and nearby for ${Math.round(searchingFor / 1000)} s). Landscape Logics keeps checking.`,
     fix: setupHint(name, ctx),
   };
 }

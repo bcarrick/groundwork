@@ -1,11 +1,11 @@
 // Makes (or remakes) the reference capture fixture from a Property Capture folder:
 //
-//   npm run capture:fixture -w @groundwork/studio -- "<path>/1144 Amberwood Lane, Webster NY.groundwork"
+//   npm run capture:fixture -w @landscapelogics/studio -- "<path>/1144 Amberwood Lane, Webster NY.groundwork"
 //
 // Copies metadata.json, the starting design (.gwnative) and the images the prompt starts with into
 // tests/fixtures/reference-capture/, and seeds ground-truth.json from the capture's own measurements when
 // there isn't one yet (an existing ground-truth.json is never overwritten: it holds checked answers).
-// Then run `npm run capture:snapshot -w @groundwork/studio` to write the context.md and prompt snapshots.
+// Then run `npm run capture:snapshot -w @landscapelogics/studio` to write the context.md and prompt snapshots.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ import { groundTruthFromReport } from '../src/gis/captureScore';
 
 const src = process.argv[2] && resolve(process.env.INIT_CWD ?? '.', process.argv[2]);
 if (!src || !existsSync(join(src, 'metadata.json'))) {
-  console.error('Usage: npm run capture:fixture -w @groundwork/studio -- <capture folder with metadata.json>');
+  console.error('Usage: npm run capture:fixture -w @landscapelogics/studio -- <capture folder with metadata.json>');
   process.exit(2);
 }
 const out = fileURLToPath(new URL('../tests/fixtures/reference-capture/', import.meta.url));

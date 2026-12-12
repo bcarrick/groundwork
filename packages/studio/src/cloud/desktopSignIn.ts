@@ -1,10 +1,10 @@
-// Google sign-in where Firebase's popup can't be used: Groundwork Windows, whose embedded browser Google refuses to
+// Google sign-in where Firebase's popup can't be used: Landscape Logics for Windows, whose embedded browser Google refuses to
 // sign in from. Google's page opens in the default browser and redirects to a one-time loopback listener in the app
-// (src-tauri/src/oauth.rs, through @groundwork/platform). The code is exchanged with PKCE through the app's own HTTP client,
+// (src-tauri/src/oauth.rs, through @landscapelogics/platform). The code is exchanged with PKCE through the app's own HTTP client,
 // and the resulting Google ID token signs in to Firebase, so the rest of the app sees the same user as on the web.
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { auth, DESKTOP_OAUTH_CLIENT_ID, DESKTOP_OAUTH_CLIENT_SECRET } from './firebase';
-import { cancelOAuthLoopbackNative, nativeFetchBase64, oauthLoopbackNative } from '@groundwork/platform';
+import { cancelOAuthLoopbackNative, nativeFetchBase64, oauthLoopbackNative } from '@landscapelogics/platform';
 
 function base64Url(bytes: Uint8Array): string {
   let s = '';
@@ -27,7 +27,7 @@ function decodeBase64Text(b64: string): string {
 export async function signInWithGoogleDesktop(): Promise<void> {
   if (!DESKTOP_OAUTH_CLIENT_ID || !DESKTOP_OAUTH_CLIENT_SECRET) {
     throw new Error(
-      'Sign-in isn’t set up for Groundwork Windows yet: add the desktop OAuth client ID and secret in src/cloud/firebase.ts.',
+      'Sign-in isn’t set up for Landscape Logics for Windows yet: add the desktop OAuth client ID and secret in src/cloud/firebase.ts.',
     );
   }
   const verifier = randomString(32);

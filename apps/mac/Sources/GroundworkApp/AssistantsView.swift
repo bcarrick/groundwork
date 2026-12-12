@@ -18,7 +18,7 @@ struct AssistantsButton: View {
                     Button("Retry Now", systemImage: "arrow.clockwise") { claude.retryNow() }
                 }
                 if ClaudeDesktopSetup.installState != .added {
-                    Button("Add Groundwork to Claude Desktop…", systemImage: "plus.circle") { ClaudeDesktopSetup.install() }
+                    Button("Add Landscape Logics to Claude Desktop…", systemImage: "plus.circle") { ClaudeDesktopSetup.install() }
                 }
             }
             Section("ChatGPT") {
@@ -44,7 +44,7 @@ struct AssistantsButton: View {
                 Label("Assistants", systemImage: symbol(lead?.tone))
                     .foregroundStyle(color(lead?.tone))
                     .accessibilityValue(lead?.title ?? "Off")
-                    .help(lead.map { [$0.title, $0.detail, $0.fix].compactMap { $0 }.joined(separator: " ") } ?? "Connect Claude, ChatGPT or Gemini to design in Groundwork")
+                    .help(lead.map { [$0.title, $0.detail, $0.fix].compactMap { $0 }.joined(separator: " ") } ?? "Connect Claude, ChatGPT or Gemini to design in Landscape Logics")
             }
         }
         .accessibilityLabel("Assistants")
@@ -106,7 +106,7 @@ struct ChatGPTConnectionSheet: View {
         VStack(spacing: 0) {
             WorkflowSheetHeader(
                 title: "Connect ChatGPT",
-                subtitle: "Use ChatGPT to plan, edit, and render a Groundwork project.",
+                subtitle: "Use ChatGPT to plan, edit, and render a Landscape Logics project.",
                 systemImage: "bubble.left.and.bubble.right"
             )
             .padding(22)
@@ -122,7 +122,7 @@ struct ChatGPTConnectionSheet: View {
                     }
                 }
                 setupStep("Local Codex in the ChatGPT desktop app", symbol: "desktopcomputer") {
-                    Text("In Settings → MCP servers, add a STDIO server named Groundwork. Paste the helper path as the command and add two arguments, `--client` and `chatgpt`. Save and restart the connection.")
+                    Text("In Settings → MCP servers, add a STDIO server named Landscape Logics. Paste the helper path as the command and add two arguments, `--client` and `chatgpt`. Save and restart the connection.")
                     Button(copied == .path ? "Copied" : "Copy Helper Path") { copy(helperPath, item: .path) }
                 }
             }
@@ -209,7 +209,7 @@ struct ChatGPTConnectionSheet: View {
     }
 
     private var helperPath: String {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/groundwork-mcp").path
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/landscapelogics-mcp").path
     }
 
     private var tunnelCommand: String {

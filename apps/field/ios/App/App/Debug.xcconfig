@@ -1,4 +1,4 @@
 // Debug settings for the App target: CocoaPods' settings (once `pod install` or `npx cap sync ios` has run), then
-// Groundwork's own. The project's base configuration is this file because CocoaPods can't attach its own when one is set.
+// Landscape Logics' own. The project's base configuration is this file because CocoaPods can't attach its own when one is set.
 #include? "../Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig"
 #include "FirebaseSettings.xcconfig"

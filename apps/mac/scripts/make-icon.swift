@@ -1,4 +1,5 @@
-// Draws the Groundwork app icon (rolling hills under a sun) and writes an .iconset folder.
+// Draws the Landscape Logics app icon (a white L with a yellow leaf on a lime-to-teal tile) and writes an
+// .iconset folder. The same mark is in brand/landscape-logics-mark.svg; keep the two in step.
 // Usage: swift make-icon.swift <output.iconset>
 import AppKit
 
@@ -13,9 +14,10 @@ func draw(_ px: Int) -> Data {
     let ctx = NSGraphicsContext.current!.cgContext
     let s = CGFloat(px) / 1024
     ctx.scaleBy(x: s, y: s)
-    // macOS icon grid: 824pt rounded square centered on a 1024 canvas.
+    // macOS icon grid: 824pt rounded square centered on a 1024 canvas. The mark is drawn in the SVG's own
+    // 1024 grid (y down), so flip and scale into the tile.
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = CGPath(roundedRect: tile, cornerWidth: 185, cornerHeight: 185, transform: nil)
+    let shape = CGPath(roundedRect: tile, cornerWidth: 186, cornerHeight: 186, transform: nil)
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: NSColor.black.withAlphaComponent(0.35).cgColor)
     ctx.addPath(shape); ctx.setFillColor(NSColor.black.cgColor); ctx.fillPath()
@@ -25,40 +27,30 @@ func draw(_ px: Int) -> Data {
     func color(_ h: UInt32) -> CGColor {
         NSColor(red: CGFloat((h >> 16) & 255) / 255, green: CGFloat((h >> 8) & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1).cgColor
     }
-    // Sky
-    let sky = CGGradient(colorsSpace: space, colors: [color(0xF6D58E), color(0x8FC9D9)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(sky, start: CGPoint(x: 0, y: 420), end: CGPoint(x: 0, y: 924), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    // Sun
-    ctx.setFillColor(color(0xFFF4D6)); ctx.fillEllipse(in: CGRect(x: 610, y: 620, width: 170, height: 170))
-    // Hills, back to front
-    func hill(_ pts: [(CGFloat, CGFloat)], _ top: UInt32, _ bottom: UInt32) {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 80, y: 80))
-        p.addLine(to: CGPoint(x: 80, y: pts[0].1))
-        for i in 1..<pts.count {
-            let a = pts[i - 1], b = pts[i]
-            let mx = (a.0 + b.0) / 2
-            p.addCurve(to: CGPoint(x: b.0, y: b.1), control1: CGPoint(x: mx, y: a.1), control2: CGPoint(x: mx, y: b.1))
-        }
-        p.addLine(to: CGPoint(x: 944, y: 80)); p.closeSubpath()
-        ctx.saveGState(); ctx.addPath(p); ctx.clip()
-        let g = CGGradient(colorsSpace: space, colors: [color(top), color(bottom)] as CFArray, locations: [0, 1])!
-        let maxY = pts.map { $0.1 }.max()!
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: maxY), end: CGPoint(x: 0, y: 100), options: [])
-        ctx.restoreGState()
-    }
-    hill([(80, 560), (330, 650), (640, 540), (944, 610)], 0x7FB069, 0x5E8F4E)
-    hill([(80, 450), (380, 520), (700, 420), (944, 470)], 0x4F8A43, 0x3B6E35)
-    hill([(80, 330), (300, 300), (620, 380), (944, 300)], 0x2F5E2E, 0x234A25)
-    // Contour lines on the front hill
-    ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.28).cgColor)
-    ctx.setLineWidth(9); ctx.setLineCap(.round)
-    for (i, y) in [250.0, 195.0, 140.0].enumerated() {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 160 + Double(i) * 40, y: y))
-        p.addCurve(to: CGPoint(x: 860 - Double(i) * 40, y: y + 20), control1: CGPoint(x: 380, y: y + 55), control2: CGPoint(x: 620, y: y - 40))
-        ctx.addPath(p); ctx.strokePath()
-    }
+    ctx.translateBy(x: 100, y: 924)
+    ctx.scaleBy(x: 824.0 / 1024, y: -824.0 / 1024)
+    // Tile: lime to emerald to teal, top left to bottom right.
+    let fill = CGGradient(colorsSpace: space, colors: [color(0xB6F23A), color(0x19C37D), color(0x0B9FC4)] as CFArray,
+                          locations: [0, 0.55, 1])!
+    ctx.drawLinearGradient(fill, start: .zero, end: CGPoint(x: 1024, y: 1024), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    // The L: stem and ground line with rounded ends.
+    let l = CGMutablePath()
+    l.move(to: CGPoint(x: 308, y: 300))
+    l.addArc(center: CGPoint(x: 372, y: 300), radius: 64, startAngle: .pi, endAngle: 0, clockwise: false)
+    l.addLine(to: CGPoint(x: 436, y: 626))
+    l.addLine(to: CGPoint(x: 720, y: 626))
+    l.addArc(center: CGPoint(x: 720, y: 690), radius: 64, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+    l.addLine(to: CGPoint(x: 372, y: 754))
+    l.addArc(center: CGPoint(x: 372, y: 690), radius: 64, startAngle: .pi / 2, endAngle: .pi, clockwise: false)
+    l.closeSubpath()
+    ctx.addPath(l); ctx.setFillColor(NSColor.white.cgColor); ctx.fillPath()
+    // The leaf in the L's corner.
+    let leaf = CGMutablePath()
+    leaf.move(to: CGPoint(x: 488, y: 590))
+    leaf.addQuadCurve(to: CGPoint(x: 726, y: 352), control: CGPoint(x: 488, y: 352))
+    leaf.addQuadCurve(to: CGPoint(x: 488, y: 590), control: CGPoint(x: 726, y: 590))
+    leaf.closeSubpath()
+    ctx.addPath(leaf); ctx.setFillColor(color(0xFFE14D)); ctx.fillPath()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }

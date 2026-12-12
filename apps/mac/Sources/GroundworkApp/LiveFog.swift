@@ -171,7 +171,7 @@ final class LiveFog: @unchecked Sendable {
             return p
         } catch {
             failed = true
-            NSLog("Groundwork: post-process shader failed to compile: \(error)")
+            NSLog("Landscape Logics: post-process shader failed to compile: \(error)")
             return nil
         }
     }

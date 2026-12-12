@@ -1,4 +1,4 @@
-"""Reads Groundwork Native's Swift Codable model (GroundworkCore) and validates a project JSON against it,
+"""Reads Landscape Logics for Mac's Swift Codable model (GroundworkCore) and validates a project JSON against it,
 the way Swift's synthesized JSONDecoder would: non-optional properties must be present (defaults don't
 make a key optional), optionals may be missing or null, String-raw enums must match a case, Int must be
 integral, Data is base64, [String: T] is an object, DesignObject switches on "type" (unknown -> raw JSON).
@@ -181,7 +181,7 @@ def main():
         p = json.load(open(f))
         c = Checker(structs, enums)
         c.check(p, "Project", "project")
-        print(f"== {f}: {'OK - decodes as a Groundwork Native Project' if not c.errors else str(len(c.errors)) + ' problem(s)'}")
+        print(f"== {f}: {'OK - decodes as a Landscape Logics for Mac Project' if not c.errors else str(len(c.errors)) + ' problem(s)'}")
         for e in c.errors[:60]:
             print("   ", e)
         bad += bool(c.errors)
@@ -193,7 +193,7 @@ if __name__ == "__main__":
 
 
 def mac_resave(value, t, structs, enums):
-    """What Groundwork Native writes back after opening a file: decode + encode drops every key its
+    """What Landscape Logics for Mac writes back after opening a file: decode + encode drops every key its
     Swift model doesn't have (raw JSONValue parts and unknown object types are kept as they are)."""
     t = t.strip()
     if t.endswith("?"):

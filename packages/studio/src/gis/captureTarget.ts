@@ -1,5 +1,5 @@
 // Target building selection and address verification for Property Capture,
-// ported from Groundwork Native's CaptureTarget.swift, PropertyReport.swift, and StreetViewShots.swift.
+// ported from Landscape Logics for Mac's CaptureTarget.swift, PropertyReport.swift, and StreetViewShots.swift.
 
 import { centroid, distToPolyline, pointInPolygon } from '../geom/path';
 import type { Vec2 } from '../model/types';

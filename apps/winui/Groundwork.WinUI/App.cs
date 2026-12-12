@@ -36,7 +36,7 @@ public sealed class App : Application, IXamlMetadataProvider
         _window.Activate();
     }
 
-    /// <summary>Another launch of Groundwork (for example a double-clicked .gwnative) was handed to this one.</summary>
+    /// <summary>Another launch of Landscape Logics (for example a double-clicked .gwnative) was handed to this one.</summary>
     internal void OnRedirectedActivation(AppActivationArguments e)
     {
         string? path = null;

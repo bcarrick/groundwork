@@ -4,7 +4,7 @@ import type { PathPoint, Project } from '../model/types';
 import { newHouse } from '../model/defaults';
 import { encodeF32 } from '../terrain/terrain';
 import { ensureCCWPath } from '../geom/path';
-import { isTauri, nativeFetchDataUrl, nativeFetchText } from '@groundwork/platform';
+import { isTauri, nativeFetchDataUrl, nativeFetchText } from '@landscapelogics/platform';
 import { queryOverpass } from './overpass';
 
 export interface GeoResult {

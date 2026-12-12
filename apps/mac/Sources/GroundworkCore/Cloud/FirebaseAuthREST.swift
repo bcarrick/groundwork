@@ -1,5 +1,5 @@
 // Firebase Authentication over REST: turns a Google ID token into a Firebase session (the same user the web app and
-// Groundwork Windows see) and refreshes its short-lived ID token.
+// Landscape Logics for Windows see) and refreshes its short-lived ID token.
 
 import Foundation
 

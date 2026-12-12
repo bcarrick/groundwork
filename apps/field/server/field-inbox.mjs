@@ -10,7 +10,7 @@ const idPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const entryPattern = /^(\d+)\.zip$/;
 
 export function fieldInbox({ directory, key }) {
-  if (key && key.length < 24) throw new Error('Use a Groundwork team key with at least 24 characters.');
+  if (key && key.length < 24) throw new Error('Use a Landscape Logics team key with at least 24 characters.');
   const writes = new Map();
   const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   const allowedNativeOrigins = new Set(['capacitor://localhost', 'https://localhost']);
@@ -47,11 +47,11 @@ export function fieldInbox({ directory, key }) {
         return true;
       }
     }
-    if (!key) { json(response, 503, { error: 'Groundwork sync is disabled on this server.' }); return true; }
+    if (!key) { json(response, 503, { error: 'Landscape Logics sync is disabled on this server.' }); return true; }
     const supplied = Buffer.from(request.headers.authorization ?? '');
     const expected = Buffer.from(`Bearer ${key}`);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-      json(response, 401, { error: 'The Groundwork team key was declined.' });
+      json(response, 401, { error: 'The Landscape Logics team key was declined.' });
       return true;
     }
 
@@ -91,7 +91,7 @@ export function fieldInbox({ directory, key }) {
       } else if (request.method === 'PUT') {
         const length = Number(request.headers['content-length']);
         if (request.headers['content-type'] !== 'application/zip' || !Number.isInteger(length) || length <= 4 || length > limit) {
-          json(response, 413, { error: 'Send a Groundwork ZIP under 120 MB.' });
+          json(response, 413, { error: 'Send a Landscape Logics ZIP under 120 MB.' });
           return true;
         }
         const folder = join(directory, id);
@@ -130,7 +130,7 @@ export function fieldInbox({ directory, key }) {
       }
     } catch (error) {
       console.error('Field inbox:', error.message);
-      if (!response.headersSent && !response.destroyed) json(response, 500, { error: 'Groundwork could not save or read the visit. Try again.' });
+      if (!response.headersSent && !response.destroyed) json(response, 500, { error: 'Landscape Logics could not save or read the visit. Try again.' });
     }
     return true;
   };

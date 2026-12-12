@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import GroundworkCore
 
-/// The Mac prices projects with its own estimate (SmartData); the web app and Groundwork Windows with theirs
+/// The Mac prices projects with its own estimate (SmartData); the web app and Landscape Logics for Windows with theirs
 /// (computeEstimate in src/data/smartData.ts there), run here from Resources/web-interop.js. Every line must match:
 /// the same items, quantities, unit prices and totals, so a proposal costs the same whichever app made it.
 @Suite struct EstimateParityTests {
@@ -36,7 +36,7 @@ import Testing
         try compare(try Project.decode(try fixture("Sample-Backyard.groundwork.json")), "sample")
     }
 
-    /// A design from Groundwork Field: slim objects filled from defaults, an existing tree that isn't priced.
+    /// A design from Landscape Logics Field: slim objects filled from defaults, an existing tree that isn't priced.
     @Test func fieldDesign() throws {
         try compare(try Project.decode(try fixture("Field-Visit.gwnative")), "field")
     }

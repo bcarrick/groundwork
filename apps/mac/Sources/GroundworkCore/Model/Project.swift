@@ -170,7 +170,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var propertyEvidenceSources: [String]?
     public var crm: ProjectCRM?
     public var planning: SitePlanningSettings?
-    /// Set when this design was imported from a Groundwork Field visit (the web app's field of the same name).
+    /// Set when this design was imported from a Landscape Logics Field visit (the web app's field of the same name).
     public var fieldVisit: FieldVisitOrigin?
 
     public func object(id: String) -> DesignObject? { objects.first { $0.id == id } }
@@ -182,14 +182,14 @@ public enum ProjectError: LocalizedError {
     case unsupportedVersion(Int)
     public var errorDescription: String? {
         switch self {
-        case .notGroundwork: "This file isn't a Groundwork project."
-        case .unsupportedVersion(let v): "This project uses format version \(v), which this version of Groundwork can't open."
+        case .notGroundwork: "This file isn't a Landscape Logics project."
+        case .unsupportedVersion(let v): "This project uses format version \(v), which this version of Landscape Logics can't open."
         }
     }
 }
 
 extension Project {
-    /// Decodes a .groundwork.json / .gwnative file, or the slimmer design Groundwork Field saves (see FieldDesign).
+    /// Decodes a .groundwork.json / .gwnative file, or the slimmer design Landscape Logics Field saves (see FieldDesign).
     public static func decode(_ data: Data) throws -> Project {
         let p: Project
         do {

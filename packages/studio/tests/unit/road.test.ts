@@ -1,4 +1,4 @@
-// Roads (src/model/road.ts), checked against Groundwork Native's RoadSpec / Factory.road for the same centerline:
+// Roads (src/model/road.ts), checked against Landscape Logics for Mac's RoadSpec / Factory.road for the same centerline:
 // paved area 687.439 m², outline with sidewalk 974.838 m², 30 stripes totalling 11.84 m² (crosswalk on).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { newRoad, roadOutline, roadMarkings, withRoad } from '../../src/model/ro
 const area = (r: { x: number; y: number }[]) => Math.abs(r.reduce((s, q, i) => s + (q.x * r[(i + 1) % r.length].y - r[(i + 1) % r.length].x * q.y), 0) / 2);
 const L = [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 40 }];
 
-test('a road matches Groundwork Native: paved area, sidewalk and markings', () => {
+test('a road matches Landscape Logics for Mac: paved area, sidewalk and markings', () => {
   const h = newRoad(L)!;
   assert.equal(h.kind, 'driveway');
   assert.equal(h.surface.id, 'asphalt');

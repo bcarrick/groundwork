@@ -1,5 +1,5 @@
 @echo off
-rem Builds the .blend file from this Groundwork export. Double-click to run.
+rem Builds the .blend file from this Landscape Logics export. Double-click to run.
 cd /d "%~dp0"
 set "BLENDER="
 for /d %%D in ("%ProgramFiles%\Blender Foundation\Blender*") do if exist "%%D\blender.exe" set "BLENDER=%%D\blender.exe"

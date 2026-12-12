@@ -1,5 +1,5 @@
 // A project's summary for lists (Home, the pipeline, the cloud record): name, client, stage, estimate and so on.
-// Pure (no storage or browser APIs), so Groundwork Native runs this same code to write cloud records
+// Pure (no storage or browser APIs), so Landscape Logics for Mac runs this same code to write cloud records
 // (scripts/export-native-interop.mjs).
 import type { Project } from '../model/types';
 import type { OptionTier, ProjectStatus } from '../crm/types';

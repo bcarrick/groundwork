@@ -187,7 +187,7 @@ struct DXFImportSheet: View {
                         if executable.runModal() == .OK { converter = executable.url }
                     }
                     guard let converter else { throw ToolError("DWG import needs LibreDWG’s dwg2dxf converter.") }
-                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-CAD-" + UUID().uuidString)
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("LandscapeLogics-CAD-" + UUID().uuidString)
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     defer { try? FileManager.default.removeItem(at: dir) }
                     let output = dir.appendingPathComponent("drawing.dxf")

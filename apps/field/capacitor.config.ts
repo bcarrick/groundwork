@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'app.groundwork.field',
-  appName: 'Groundwork Field',
+  appName: 'Landscape Logics Field',
   webDir: 'dist-native',
   ios: { contentInset: 'never' },
   android: { allowMixedContent: false },

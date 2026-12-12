@@ -32,7 +32,7 @@ import { store } from '../app/store';
 import { newProject } from '../model/defaults';
 import { fmtMoney } from '../lib/units';
 import { cx } from '../ui/kit';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 
 function clientProjects(c: ClientRecord, projects: ProjectMeta[]): ProjectMeta[] {
   const nl = c.name.trim().toLowerCase();

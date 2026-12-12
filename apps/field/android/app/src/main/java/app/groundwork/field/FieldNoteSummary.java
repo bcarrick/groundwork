@@ -222,17 +222,17 @@ final class FieldNoteSummary {
                 save.setEnabled(false);
                 close.setEnabled(false);
                 editorDialog.setCancelable(false);
-                status.setText("Saving to Groundwork…");
+                status.setText("Saving to Landscape Logics…");
                 FieldCrm.saveSummary(reviewed, summaryId, visitId, crm)
                         .addOnCompleteListener(ContextCompat.getMainExecutor(activity), result -> {
                             if (!editorDialog.isShowing()) return;
                             if (result.isSuccessful()) {
                                 editorDialog.dismiss();
-                                dialog.setMessage("Saved to the Groundwork project.\n\n" + reviewed);
+                                dialog.setMessage("Saved to the Landscape Logics project.\n\n" + reviewed);
                                 reviewAction.setEnabled(false);
                                 copyAction.setOnClickListener(button -> copy(reviewed));
                             } else {
-                                status.setText("Couldn’t save to Groundwork. Check your connection and project access, then retry.");
+                                status.setText("Couldn’t save to Landscape Logics. Check your connection and project access, then retry.");
                                 save.setText("Retry save");
                                 save.setEnabled(true);
                                 close.setEnabled(true);

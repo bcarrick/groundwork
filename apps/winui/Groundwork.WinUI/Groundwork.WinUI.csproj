@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Groundwork for Windows: a native WinUI 3 (Windows App SDK) app. The window, title bar, menus, dialogs and
+  <!-- Landscape Logics for Windows: a native WinUI 3 (Windows App SDK) app. The window, title bar, menus, dialogs and
        every service the design surface needs (files, HTTP, LiDAR, sign-in, file types) are C#. The 3D design surface
        is the shared Studio (apps/winui → packages/studio) in WebView2, served from the Web folder next to the exe.
 
@@ -12,17 +12,17 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <RootNamespace>Groundwork</RootNamespace>
-    <AssemblyName>Groundwork</AssemblyName>
-    <Product>Groundwork</Product>
-    <Company>Groundwork</Company>
-    <Description>Groundwork 3D landscape design for Windows</Description>
+    <AssemblyName>LandscapeLogics</AssemblyName>
+    <Product>Landscape Logics</Product>
+    <Company>Landscape Logics</Company>
+    <Description>Landscape Logics 3D landscape design for Windows</Description>
     <Version>0.3.0</Version>
     <ApplicationIcon>..\..\windows\src-tauri\icons\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
-    <!-- Unpackaged and self-contained: a plain Groundwork.exe folder (no MSIX, no certificate, no separate
+    <!-- Unpackaged and self-contained: a plain LandscapeLogics.exe folder (no MSIX, no certificate, no separate
          Windows App Runtime install). The installer is Inno Setup (..\installer\Groundwork.iss). -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -42,19 +42,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Shared with the Tauri build: the app and document icons, and the USGS LiDAR script Groundwork Native runs
-         (edited in apps/mac; `npm run lidar:sync -w @groundwork/windows` copies it to apps/windows). -->
+    <!-- Shared with the Tauri build: the app and document icons, and the USGS LiDAR script Landscape Logics for Mac runs
+         (edited in apps/mac; `npm run lidar:sync -w @landscapelogics/windows` copies it to apps/windows). -->
     <Content Include="..\..\windows\src-tauri\icons\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\windows\src-tauri\icons\document.ico" Link="document.ico" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\windows\src-tauri\resources\lidar_analyze.py" Link="Resources\lidar_analyze.py" LogicalName="lidar_analyze.py" />
   </ItemGroup>
 
-  <!-- The Studio page (npm run build -w @groundwork/winui → ..\dist) is served from Web\ next to Groundwork.exe. -->
+  <!-- The Studio page (npm run build -w @landscapelogics/winui → ..\dist) is served from Web\ next to LandscapeLogics.exe. -->
   <ItemGroup Condition="Exists('..\dist\index.html')">
     <Content Include="..\dist\**\*" Link="Web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The MCP connector for ChatGPT, Claude and Codex (apps/windows/src-tauri/mcp, built with cargo by build.ps1). -->
-  <ItemGroup Condition="Exists('..\..\windows\src-tauri\mcp\target\release\groundwork-mcp.exe')">
-    <Content Include="..\..\windows\src-tauri\mcp\target\release\groundwork-mcp.exe" Link="groundwork-mcp.exe" CopyToOutputDirectory="PreserveNewest" />
+  <ItemGroup Condition="Exists('..\..\windows\src-tauri\mcp\target\release\landscapelogics-mcp.exe')">
+    <Content Include="..\..\windows\src-tauri\mcp\target\release\landscapelogics-mcp.exe" Link="landscapelogics-mcp.exe" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

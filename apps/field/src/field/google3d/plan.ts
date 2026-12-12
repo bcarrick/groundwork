@@ -1,8 +1,8 @@
-// What Groundwork Field's 3D views are and how they're described, shared by the Google 3D views page
+// What Landscape Logics Field's 3D views are and how they're described, shared by the Google 3D views page
 // (page.ts) and its tests. Kept free of three.js. The phones take the "quick" plan by default: 16 views,
 // landscape first (wide views of the lot and its trees), then the yard from above, then the house.
 
-import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DRing, type Orbit3DShot } from '@groundwork/studio/gis/orbit3d';
+import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DRing, type Orbit3DShot } from '@landscapelogics/studio/gis/orbit3d';
 
 export interface View3DRequest {
   apiKey: string;

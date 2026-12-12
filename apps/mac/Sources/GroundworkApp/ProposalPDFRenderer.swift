@@ -214,7 +214,7 @@ final class ProposalPDFRenderer {
         let title = "\(project.name) — Client Proposal (\(settings.quoteNumber))"
         let info: [CFString: Any] = [
             kCGPDFContextTitle: title,
-            kCGPDFContextCreator: "Groundwork Native",
+            kCGPDFContextCreator: "Landscape Logics for Mac",
             kCGPDFContextAuthor: effectiveCompanyName,
         ]
         guard let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, info as CFDictionary) else { return Data() }

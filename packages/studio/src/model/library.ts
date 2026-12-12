@@ -1,4 +1,4 @@
-// Design libraries, as Groundwork Native has them (DesignLibrary.swift there): built-in presets (ready-made groups
+// Design libraries, as Landscape Logics for Mac has them (DesignLibrary.swift there): built-in presets (ready-made groups
 // of objects) and CAD symbols, plus library packs you import, a JSON file with models, materials, plant photos,
 // symbols and presets. A pack's models and materials join the project's imported assets; the rest is kept in
 // project.designLibraries under the pack's title, in the same shape the Mac stores, so both apps read it.
@@ -39,7 +39,7 @@ export interface DesignLibraryPack extends DesignLibraryRecord {
 
 const ring = Array.from({ length: 25 }, (_, i) => ({ x: Math.cos((i * Math.PI) / 12) * 0.42, y: Math.sin((i * Math.PI) / 12) * 0.42 }));
 
-/** The symbols every project has (Groundwork Native's PlanSymbol.original). */
+/** The symbols every project has (Landscape Logics for Mac's PlanSymbol.original). */
 export const ORIGINAL_SYMBOLS: PlanSymbol[] = [
   { id: 'groundwork-tree', name: 'Tree canopy', paths: [ring, [{ x: -0.12, y: 0 }, { x: 0.12, y: 0 }], [{ x: 0, y: -0.12 }, { x: 0, y: 0.12 }]] },
   { id: 'groundwork-valve', name: 'Valve', paths: [[{ x: -0.42, y: -0.27 }, { x: 0.42, y: 0.27 }, { x: 0.42, y: -0.27 }, { x: -0.42, y: 0.27 }, { x: -0.42, y: -0.27 }]] },
@@ -56,7 +56,7 @@ export const ORIGINAL_SYMBOLS: PlanSymbol[] = [
 
 const rect = (cx: number, cy: number, w: number, d: number) => rectPath(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2);
 
-/** The presets every project has (Groundwork Native's DesignPreset.original), in meters around their center. */
+/** The presets every project has (Landscape Logics for Mac's DesignPreset.original), in meters around their center. */
 export function originalPresets(): DesignPreset[] {
   return [
     {
@@ -105,7 +105,7 @@ export function placePreset(preset: DesignPreset, point: Vec2): AnyObject[] {
   });
 }
 
-/** A CAD symbol placed at `point`, as Groundwork Native places one: symbol markup that names it by symbolID. */
+/** A CAD symbol placed at `point`, as Landscape Logics for Mac places one: symbol markup that names it by symbolID. */
 export function symbolMarkup(symbol: PlanSymbol, point: Vec2): MarkupObj {
   return newMarkup('symbol', 'notes', [{ x: point.x, y: point.y }], { symbolID: symbol.id, name: symbol.name, symbol: symbol.name });
 }
@@ -116,7 +116,7 @@ export function plantPhoto(p: Project, plantId: string): string | undefined {
   return undefined;
 }
 
-/** Adds a library pack to a project, as Groundwork Native's importInto does, with the same checks. Returns the new project. */
+/** Adds a library pack to a project, as Landscape Logics for Mac's importInto does, with the same checks. Returns the new project. */
 export function importLibraryPack(p: Project, pack: DesignLibraryPack): Project {
   if (!pack?.title?.trim() || !pack.attribution?.trim()) throw new Error('Library packs need a title and a source or license attribution.');
   const ok =

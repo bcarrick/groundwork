@@ -1,4 +1,4 @@
-// Groundwork Native: app entry point.
+// Landscape Logics for Mac: app entry point.
 
 import GroundworkCore
 import SwiftUI
@@ -31,7 +31,7 @@ struct GroundworkApp: App {
                 // Choosing it copies the version, to paste into a bug report.
                 Button("Version \(BuildInfo.short)") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("Groundwork Native \(BuildInfo.short)", forType: .string)
+                    NSPasteboard.general.setString("Landscape Logics for Mac \(BuildInfo.short)", forType: .string)
                 }
                 Divider()
                 Button("Add Connector to Antigravity (Gemini)…") { AntigravitySetup.install() }

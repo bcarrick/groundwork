@@ -174,7 +174,7 @@ function drawPageChrome(doc: jsPDF, title: string, company: string, quoteNo: str
   doc.line(0.55, H - 0.52, W - 0.55, H - 0.52);
   doc.setTextColor(...MUTED);
   doc.setFontSize(8);
-  doc.text(`Prepared with Groundwork Landscape Studio`, 0.55, H - 0.32);
+  doc.text(`Prepared with Landscape Logics Landscape Studio`, 0.55, H - 0.32);
   doc.text(`Page ${pageNum} of ${totalPages}`, W - 0.55, H - 0.32, { align: 'right' });
 }
 
@@ -191,7 +191,7 @@ function addImageSafe(doc: jsPDF, dataUrl: string, x: number, y: number, w: numb
 export async function generateProposalPDF(project: Project, site: SiteModel, opts: ProposalPdfOptions): Promise<void> {
   const cfg = store.get().config;
   const crm = { ...defaultProjectCrm(project.id), ...(project.crm ?? {}) };
-  const company = project.info.company || cfg.company || 'Groundwork Landscape Studio';
+  const company = project.info.company || cfg.company || 'Landscape Logics Landscape Studio';
   const designer = project.info.designer || cfg.designer || '';
   const logo = cfg.logo || '';
   const quoteNo = crm.quoteNumber || `GW-${new Date().getFullYear()}`;
