@@ -1,4 +1,4 @@
-// Reads files out of a ZIP archive in memory: stored and deflated entries (what Groundwork Field and the web app
+// Reads files out of a ZIP archive in memory: stored and deflated entries (what Landscape Logics Field and the web app
 // write), from the central directory. ZIP64 isn't supported; visit packages are at most 120 MB.
 
 import Compression

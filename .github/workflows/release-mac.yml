@@ -64,12 +64,12 @@ jobs:
               exit 1
             fi
             RELEASE_TAG="$GITHUB_REF_NAME"
-            RELEASE_TITLE="Groundwork Native $APP_VERSION"
+            RELEASE_TITLE="Landscape Logics for Mac $APP_VERSION"
             VERIFY_TAG="1"
           else
             SHORT_SHA="$(git rev-parse --short=12 "$GITHUB_SHA")"
             RELEASE_TAG="mac-build-$GITHUB_RUN_NUMBER-$SHORT_SHA"
-            RELEASE_TITLE="Groundwork Native $APP_VERSION (build $GITHUB_RUN_NUMBER)"
+            RELEASE_TITLE="Landscape Logics for Mac $APP_VERSION (build $GITHUB_RUN_NUMBER)"
             VERIFY_TAG="0"
           fi
           PRERELEASE="0"
@@ -82,7 +82,7 @@ jobs:
           echo "ARCHS=$ARCHS" >> "$GITHUB_ENV"
           if [[ "$GITHUB_REF_TYPE" = "branch" && "$GITHUB_REF_NAME" != "main" ]]; then
             RELEASE_TAG="mac-test-$GITHUB_RUN_NUMBER-$(git rev-parse --short=12 "$GITHUB_SHA")"
-            RELEASE_TITLE="Groundwork Native $APP_VERSION test build $GITHUB_RUN_NUMBER ($GITHUB_REF_NAME)"
+            RELEASE_TITLE="Landscape Logics for Mac $APP_VERSION test build $GITHUB_RUN_NUMBER ($GITHUB_REF_NAME)"
             PRERELEASE="1"
           fi
 
@@ -183,7 +183,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DMG="build/Groundwork-Native-$VERSION.dmg"
+          DMG="build/LandscapeLogics-Mac-$VERSION.dmg"
           test -f "$DMG"
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

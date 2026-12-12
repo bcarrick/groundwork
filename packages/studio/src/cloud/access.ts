@@ -1,4 +1,4 @@
-// The access list: who may sign in to Groundwork. One document per person at access/{lowercase email}.
+// The access list: who may sign in to Landscape Logics. One document per person at access/{lowercase email}.
 // Only admins can read the whole list or change it (enforced by firestore.rules).
 import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
 import { db, OWNER_EMAIL } from './firebase';

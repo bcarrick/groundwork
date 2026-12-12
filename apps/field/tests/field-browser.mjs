@@ -1,4 +1,4 @@
-/** Run against a local, built Groundwork server with GW_FIELD_KEY configured. */
+/** Run against a local, built Landscape Logics server with GW_FIELD_KEY configured. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -79,7 +79,7 @@ async function run(name, engine) {
     await page.getByRole('button', { name: 'Field settings' }).click();
     await page.getByLabel('Team key').fill(key);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await page.getByText('Groundwork is connected. Saved visits will sync automatically.').waitFor();
+    await page.getByText('Landscape Logics is connected. Saved visits will sync automatically.').waitFor();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     // Reopen the map while connected once, then verify navigation and persistence offline.
     await page.getByRole('button', { name: 'Site map', exact: true }).click();
@@ -147,7 +147,7 @@ async function run(name, engine) {
     assert.equal(trace.properties.method, 'gps');
     assert(trace.properties.mapFeet > 20);
     assert(file('.gwnative') && file('/elevation.json'));
-    assert.match(strFromU8(contents[file('/context.md')]), /Groundwork field visit instructions/);
+    assert.match(strFromU8(contents[file('/context.md')]), /Landscape Logics field visit instructions/);
     assert(Object.keys(contents).some((f) => f.endsWith('.jpg')));
     if (name === 'Chromium') { assert.equal(report.fieldVisit.photos[0].heading, 0); assert.equal(report.fieldVisit.photos[0].fix.accuracy, 2); }
 
@@ -166,7 +166,7 @@ async function run(name, engine) {
     await page.getByRole('button', { name: 'Sync inbox' }).click();
     await page.getByRole('button', { name: 'Open visit ZIP' }).waitFor();
     await page.locator('input[accept=".zip,application/zip"]').setInputFiles(output);
-    await page.getByRole('button', { name: 'Open in Groundwork' }).click();
+    await page.getByRole('button', { name: 'Open in Landscape Logics' }).click();
     await page.waitForURL(server + '/');
     await page.getByRole('button', { name: /Open project file/i }).waitFor();
     const design = await page.evaluate(() => new Promise((resolve, reject) => {

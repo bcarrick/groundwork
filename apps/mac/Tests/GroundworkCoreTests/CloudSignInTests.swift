@@ -137,7 +137,7 @@ func formFields(_ request: URLRequest) -> [String: String] {
         #expect((favicon as? HTTPURLResponse)?.statusCode == 404)
         let (page, ok) = try await URLSession.shared.data(from: URL(string: redirect + "/?code=abc%2F1&state=s9")!)
         #expect((ok as? HTTPURLResponse)?.statusCode == 200)
-        #expect(String(decoding: page, as: UTF8.self).contains("Back to Groundwork"))
+        #expect(String(decoding: page, as: UTF8.self).contains("Back to Landscape Logics"))
         #expect(try await waiting.value == ["code": "abc/1", "state": "s9"])
     }
 

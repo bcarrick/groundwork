@@ -1,4 +1,4 @@
-// The landscape-first capture geometry (src/gis/captureExtras.ts), ported from Groundwork for Mac with
+// The landscape-first capture geometry (src/gis/captureExtras.ts), ported from Landscape Logics for Mac with
 // its tests (CaptureRealismTests.swift): the Street View camera model, line of sight, close-up and tree
 // aiming, wall rulers, yard zones, and ruled walls starting bare in the starting design.
 import { test } from 'node:test';

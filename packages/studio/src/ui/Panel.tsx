@@ -41,7 +41,7 @@ import { DataPanel } from '../data/DataPanel';
 import { ConstructionPanel } from '../construction/ConstructionPanel';
 import { PresentationPanel } from '../presentation/PresentationPanel';
 import { ProjectCrmSection } from '../crm/ProjectCrmSection';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { pickFile, readFileAsDataURL } from '../app/persistence';
 import { parseSurveyPoints } from '../gis/survey';
 import { xlsxSurveyText } from '../gis/xlsx';

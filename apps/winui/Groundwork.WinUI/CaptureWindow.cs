@@ -98,7 +98,7 @@ internal sealed class CaptureWindow : Window
         stack.Children.Add(new TextBlock { Text = "Capture Property from Address", Style = Res("TitleTextBlockStyle") });
         stack.Children.Add(new TextBlock
         {
-            Text = "Collects public aerials, building outlines, the county parcel, terrain and (with a key) Street View and Google 3D into a folder, with a Groundwork design to start from.",
+            Text = "Collects public aerials, building outlines, the county parcel, terrain and (with a key) Street View and Google 3D into a folder, with a Landscape Logics design to start from.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75,
         });
@@ -672,7 +672,7 @@ internal sealed class CaptureWindow : Window
             Clipboard.SetContent(data);
             _result.Severity = InfoBarSeverity.Success;
             _result.Title = which == "build" ? "Build prompt copied" : "Survey prompt copied";
-            _result.Message = "Paste it into Claude or ChatGPT connected to Groundwork.";
+            _result.Message = "Paste it into Claude or ChatGPT connected to Landscape Logics.";
             _result.IsOpen = true;
         }
         catch (Exception e)
@@ -728,7 +728,7 @@ internal sealed class CaptureWindow : Window
 
     private async Task<JsonNode?> Call(string method, JsonObject? args = null, int timeoutSecs = 30)
     {
-        var bridge = _bridge() ?? throw new UserFacingException("Groundwork is still starting. Try again in a moment.");
+        var bridge = _bridge() ?? throw new UserFacingException("Landscape Logics is still starting. Try again in a moment.");
         return await bridge.CallPageAsync(method, args, timeoutSecs);
     }
 

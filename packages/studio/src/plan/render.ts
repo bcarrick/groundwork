@@ -758,7 +758,7 @@ function drawMarkup(ctx: CanvasRenderingContext2D, v: PlanView, o: MarkupObj, st
       ctx.setLineDash([]);
       const lib = o.symbolID ? currentSymbols.find((s) => s.id === o.symbolID) : undefined;
       if (lib) {
-        // A design library symbol, drawn from its paths at `size` wide (Groundwork Native draws it the same).
+        // A design library symbol, drawn from its paths at `size` wide (Landscape Logics for Mac draws it the same).
         const w = o.size ?? 0.9;
         ctx.beginPath();
         for (const path of lib.paths) {
@@ -1362,7 +1362,7 @@ function drawObject(ctx: CanvasRenderingContext2D, v: PlanView, o: AnyObject, st
   switch (o.type) {
     case 'hardscape': {
       if (o.road) {
-        // Roads, as Groundwork Native draws them: sidewalk band, paved area, then the lane stripes.
+        // Roads, as Landscape Logics for Mac draws them: sidewalk band, paved area, then the lane stripes.
         const fillRings = (rings: Vec2[][], fill: string | CanvasPattern) => {
           ctx.beginPath();
           for (const r of rings) pathTo(ctx, v, r, true);

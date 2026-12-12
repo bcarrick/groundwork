@@ -1,14 +1,14 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { ensureCCWPath } from '@groundwork/studio/geom/path';
-import { captureFolderName, designFileName, projectFromReport, settleCaptureProject } from '@groundwork/studio/gis/captureDesign';
-import { computeFootprintStats, renderContextMarkdown, type CapturedImage, type PropertyReport } from '@groundwork/studio/gis/propertyCapture';
-import { newGuide, newHardscape, newLabel, newPlant, newPropertyLine } from '@groundwork/studio/model/defaults';
-import type { FieldChecklistItem } from '@groundwork/studio/crm/types';
-import { defaultProjectCrm } from '@groundwork/studio/crm/types';
-import { SiteModel } from '@groundwork/studio/model/site';
-import type { Project, SavedCamera } from '@groundwork/studio/model/types';
-import { projectFileText } from '@groundwork/studio/app/interop';
-import { encodeF32 } from '@groundwork/studio/terrain/terrain';
+import { ensureCCWPath } from '@landscapelogics/studio/geom/path';
+import { captureFolderName, designFileName, projectFromReport, settleCaptureProject } from '@landscapelogics/studio/gis/captureDesign';
+import { computeFootprintStats, renderContextMarkdown, type CapturedImage, type PropertyReport } from '@landscapelogics/studio/gis/propertyCapture';
+import { newGuide, newHardscape, newLabel, newPlant, newPropertyLine } from '@landscapelogics/studio/model/defaults';
+import type { FieldChecklistItem } from '@landscapelogics/studio/crm/types';
+import { defaultProjectCrm } from '@landscapelogics/studio/crm/types';
+import { SiteModel } from '@landscapelogics/studio/model/site';
+import type { Project, SavedCamera } from '@landscapelogics/studio/model/types';
+import { projectFileText } from '@landscapelogics/studio/app/interop';
+import { encodeF32 } from '@landscapelogics/studio/terrain/terrain';
 import { buildingsOnSite } from './gis';
 import { closedRing, dimensions, distance, kinds, openRing, projectPoint, terrainAt, validPosition, type FieldNote, type FieldPhoto, type JobPack, type Position, type TerrainPatch, type Visit, type Zone } from './model';
 
@@ -52,7 +52,7 @@ export function visitReport(visit: PackageVisit, pack?: PackagePack) {
   const photos = visit.photos.map((photo) => {
     const height = photo.fix && pack?.terrain ? terrainAt(pack.terrain, photo.fix.point) : null;
     return {
-      file: photoFile(photo), source: 'Groundwork Field', kind: 'street',
+      file: photoFile(photo), source: 'Landscape Logics Field', kind: 'street',
       date: new Date(photo.created).toISOString(), key: true,
       description: [visit.zones.find((z) => z.id === photo.zoneId)?.name ?? 'Site photo',
         photo.checkpointId ? `Perimeter ${photo.checkpointId}` : null].filter(Boolean).join(' · '),
@@ -137,8 +137,8 @@ function fieldSummary(visit: PackageVisit, report: PropertyReport) {
       ...visit.views3d.flatMap((set) => set.notes.map((n) => `- ${oneLine(n)}`)),
       ...views3D(visit).map(({ set, view }) => `- [${oneLine(view.description)}](${view.file}) · ${set.source} · camera ${view.camera.map((c) => c.toFixed(1)).join(', ')} m`)] : []),
     '',
-    '### Groundwork field visit instructions', '',
-    'Paste the two messages under "Prompt: build this property in Groundwork" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
+    '### Landscape Logics field visit instructions', '',
+    'Paste the two messages under "Prompt: build this property in Landscape Logics" into Claude: the survey, then the build. Field photos and tape measurements outrank every map source; the field zones and trees are already in the design at their recorded points. Mark what is existing and what is proposed work.', '',
   ].join('\n');
 }
 
@@ -266,7 +266,7 @@ export async function exportVisit(visit: Visit, pack?: JobPack) {
 
 export interface ImportedVisit { visit: Visit; report: PropertyReport; context: string; terrain?: TerrainPatch }
 export async function decodeVisit(blob: Blob): Promise<ImportedVisit> {
-  if (blob.size > archiveLimit) throw new Error('This Groundwork ZIP exceeds the 120 MB handoff limit.');
+  if (blob.size > archiveLimit) throw new Error('This Landscape Logics ZIP exceeds the 120 MB handoff limit.');
   let expandedSize = 0;
   const all = unzipSync(new Uint8Array(await blob.arrayBuffer()), {
     filter: (file) => {
@@ -277,7 +277,7 @@ export async function decodeVisit(blob: Blob): Promise<ImportedVisit> {
     },
   });
   const index = Object.keys(all).filter((name) => name.endsWith('/metadata.json'));
-  if (index.length !== 1) throw new Error('Choose a Groundwork Field visit ZIP.');
+  if (index.length !== 1) throw new Error('Choose a Landscape Logics Field visit ZIP.');
   const root = index[0].slice(0, -'metadata.json'.length);
   const json = (key: string) => all[root + key] ? JSON.parse(strFromU8(all[root + key])) : undefined;
   const report = json('metadata.json') as PropertyReport & { fieldVisit?: Record<string, unknown> };
@@ -321,7 +321,7 @@ export function mergeVisit(project: Project, data: ImportedVisit) {
   if (gap > Math.max(80, Math.hypot(project.site.width, project.site.depth))) throw new Error('This visit is outside the project’s site. Choose the matching property or open it as a new design.');
   const prefix = `field-${visit.id}-`;
   const cx = project.site.x + project.site.width / 2, cy = project.site.y + project.site.depth / 2;
-  // The Groundwork GIS loaders store geographic north along +Y and offset the origin to the site center.
+  // The Landscape Logics GIS loaders store geographic north along +Y and offset the origin to the site center.
   const objects = zoneObjects(visit, origin);
   for (const object of objects) {
     if (object.type === 'hardscape') object.points = object.points.map((p) => ({ ...p, x: p.x + cx, y: p.y + cy }));

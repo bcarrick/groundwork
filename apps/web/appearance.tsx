@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { Check } from 'lucide-react';
-import { store, useStore } from '@groundwork/studio/app/store';
-import { readStudioTheme, studioThemes } from '@groundwork/studio/app/themes';
+import { store, useStore } from '@landscapelogics/studio/app/store';
+import { readStudioTheme, studioThemes } from '@landscapelogics/studio/app/themes';
 import './appearance.css';
 
 function useSelectedTheme() {

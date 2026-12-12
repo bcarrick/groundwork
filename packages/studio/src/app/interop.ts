@@ -1,5 +1,5 @@
-// File interchange with Groundwork Native (Mac). Both apps save the same JSON document
-// (.gwnative / .groundwork.json), but a few fields are stored differently. Groundwork Native decodes with
+// File interchange with Landscape Logics for Mac. Both apps save the same JSON document
+// (.gwnative / .groundwork.json), but a few fields are stored differently. Landscape Logics for Mac decodes with
 // Swift's strict Codable, so one mismatched field makes it refuse the whole file. Windows therefore
 // converts at the file boundary only:
 //   toSharedFile    on every save / export / capture design: writes the Mac shape for each differing field

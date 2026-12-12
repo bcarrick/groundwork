@@ -5,13 +5,13 @@
 // descriptions back into JSON for the native inspector (InspectorPane.cs), and calls the handlers when the
 // person edits a native control. Studio's inspector code itself stays as it is, so the two can't drift apart.
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import * as Kit from '@groundwork/studio/ui/kit';
-import { fmtLen, fmtSmall, parseLength, getUnits } from '@groundwork/studio/lib/units';
-import { useStore } from '@groundwork/studio/app/store';
-import type { MatRef } from '@groundwork/studio/model/types';
-import type { MaterialCategory } from '@groundwork/studio/materials/types';
+import * as Kit from '@landscapelogics/studio/ui/kit';
+import { fmtLen, fmtSmall, parseLength, getUnits } from '@landscapelogics/studio/lib/units';
+import { useStore } from '@landscapelogics/studio/app/store';
+import type { MatRef } from '@landscapelogics/studio/model/types';
+import type { MaterialCategory } from '@landscapelogics/studio/materials/types';
 
-export * from '@groundwork/studio/ui/kit';
+export * from '@landscapelogics/studio/ui/kit';
 
 const Capturing = createContext(false);
 

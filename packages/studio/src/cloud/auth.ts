@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, OWNER_EMAIL } from './firebase';
-import { isTauri } from '@groundwork/platform';
+import { isTauri } from '@landscapelogics/platform';
 import { cancelDesktopSignIn, signInWithGoogleDesktop } from './desktopSignIn';
 
 export type AuthStatus = 'loading' | 'signed-out' | 'denied' | 'signed-in';
@@ -14,7 +14,7 @@ export interface AuthState {
   /** The signed-in person's role from the access list (the owner is always an admin). */
   role: Role | null;
   error: string | null;
-  /** Groundwork Windows: Google's sign-in page is open in the default browser. */
+  /** Landscape Logics for Windows: Google's sign-in page is open in the default browser. */
   waitingForBrowser: boolean;
 }
 
@@ -76,7 +76,7 @@ export function currentUser(): User | null {
   return state.status === 'signed-in' ? state.user : null;
 }
 
-/** Google sign-in in a popup; falls back to a full-page redirect where popups are blocked. In Groundwork Windows it
+/** Google sign-in in a popup; falls back to a full-page redirect where popups are blocked. In Landscape Logics for Windows it
  *  goes through the default browser instead (desktopSignIn.ts), since Google won't sign in inside the app's window. */
 export async function signInWithGoogle(): Promise<void> {
   if (isTauri()) {
@@ -110,7 +110,7 @@ export async function signInWithGoogle(): Promise<void> {
   }
 }
 
-/** Stops a Groundwork Windows sign-in that is waiting for the browser. */
+/** Stops a Landscape Logics for Windows sign-in that is waiting for the browser. */
 export function cancelSignIn(): void {
   cancelDesktopSignIn();
 }

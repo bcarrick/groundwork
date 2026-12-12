@@ -1,7 +1,7 @@
 // The reference capture (tests/fixtures/reference-capture, 1144 Amberwood Lane, Webster NY): regenerates
 // context.md and the capture prompt from its metadata.json and compares them with the checked-in snapshots,
 // so every change to the capture text shows up as a reviewable diff. After an intended change, refresh them:
-//   npm run capture:snapshot -w @groundwork/studio
+//   npm run capture:snapshot -w @landscapelogics/studio
 // Also checks the design scorer (src/gis/captureScore.ts) on made-up designs and on the capture's own
 // starting design.
 import { test } from 'node:test';
@@ -43,7 +43,7 @@ test('reference capture: context.md and prompts match the snapshots', { skip: !h
     }
     if (!existsSync(at) || readFileSync(at, 'utf8') !== text) stale.push(file);
   }
-  assert.deepEqual(stale, [], `Capture text changed: ${stale.join(', ')}. If that's intended, run \`npm run capture:snapshot -w @groundwork/studio\` and commit the new snapshots.`);
+  assert.deepEqual(stale, [], `Capture text changed: ${stale.join(', ')}. If that's intended, run \`npm run capture:snapshot -w @landscapelogics/studio\` and commit the new snapshots.`);
 });
 
 test('reference capture: the starting design scores what the capture measured', { skip: !hasFixture && 'no fixture yet' }, () => {

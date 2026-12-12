@@ -6,20 +6,23 @@ using System.Text.Json.Nodes;
 namespace Groundwork.Services;
 
 /// <summary>
-/// Adds Groundwork's connector (groundwork-mcp.exe) to Claude Desktop's claude_desktop_config.json, so nobody has to
+/// Adds Landscape Logics' connector (landscapelogics-mcp.exe) to Claude Desktop's claude_desktop_config.json, so nobody has to
 /// merge JSON by hand. Every other setting in the file (Claude keeps its own "preferences" there) is kept as it is;
 /// the file is backed up first and is never rewritten if it can't be read as JSON.
 /// </summary>
 public static class ClaudeDesktop
 {
-    /// <summary>The name of Groundwork's entry under mcpServers (the same one the Claude Code setup command uses).</summary>
-    public const string ServerName = "groundwork-windows";
+    /// <summary>The name of Landscape Logics' entry under mcpServers (the same one the Claude Code setup command uses).</summary>
+    public const string ServerName = "landscapelogics-windows";
+
+    /// <summary>The entry name builds from before the Landscape Logics rename used; adding the connector removes it.</summary>
+    public const string LegacyServerName = "groundwork-windows";
 
     private const string ConfigName = "claude_desktop_config.json";
 
     public sealed record Outcome(bool Ok, string Message, List<string> Files, bool ClaudeRunning);
 
-    public static string ConnectorPath => Path.Combine(AppPaths.ExeDir, "groundwork-mcp.exe");
+    public static string ConnectorPath => Path.Combine(AppPaths.ExeDir, "landscapelogics-mcp.exe");
 
     /// <summary>
     /// Claude Desktop's config folders on this PC. The regular installer keeps the file in %APPDATA%\Claude; the
@@ -53,7 +56,7 @@ public static class ClaudeDesktop
     {
         if (!File.Exists(connectorPath))
             return new Outcome(false,
-                $"This copy of Groundwork has no connector ({Path.GetFileName(connectorPath)} is missing next to Groundwork.exe). Reinstall Groundwork with the latest installer.",
+                $"This copy of Landscape Logics has no connector ({Path.GetFileName(connectorPath)} is missing next to LandscapeLogics.exe). Reinstall Landscape Logics with the latest installer.",
                 new List<string>(), IsClaudeRunning());
 
         var written = new List<string>();
@@ -75,17 +78,17 @@ public static class ClaudeDesktop
 
         var running = IsClaudeRunning();
         if (problems.Count > 0 && written.Count == 0)
-            return new Outcome(false, "Groundwork couldn't add itself to Claude Desktop. " + string.Join(" ", problems), written, running);
+            return new Outcome(false, "Landscape Logics couldn't add itself to Claude Desktop. " + string.Join(" ", problems), written, running);
 
-        var msg = "Groundwork is set up in Claude Desktop. " + (running
+        var msg = "Landscape Logics is set up in Claude Desktop. " + (running
             ? "Quit Claude completely (right-click its icon by the clock → Quit) and open it again to load it."
-            : "Open Claude Desktop and Groundwork's tools will be there.");
+            : "Open Claude Desktop and Landscape Logics' tools will be there.");
         if (problems.Count > 0) msg += " Some copies couldn't be changed: " + string.Join(" ", problems);
         return new Outcome(true, msg, written, running);
     }
 
     /// <summary>
-    /// Puts Groundwork's entry in one config file, keeping everything else. Returns false when it was already there
+    /// Puts Landscape Logics' entry in one config file, keeping everything else. Returns false when it was already there
     /// (nothing written). Throws, without touching the file, when the file isn't readable JSON.
     /// </summary>
     public static bool MergeInto(string file, string connectorPath)
@@ -124,7 +127,8 @@ public static class ClaudeDesktop
             root["mcpServers"] = servers;
         }
 
-        if (servers[ServerName] is JsonObject existing &&
+        var hadLegacy = servers.Remove(LegacyServerName);
+        if (!hadLegacy && servers[ServerName] is JsonObject existing &&
             string.Equals(existing["command"]?.GetValue<string>(), connectorPath, StringComparison.OrdinalIgnoreCase))
             return false;
 
@@ -136,10 +140,10 @@ public static class ClaudeDesktop
 
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         if (original != null)
-            File.Copy(file, file + ".groundwork-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: true);
+            File.Copy(file, file + ".landscapelogics-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: true);
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        var temp = file + ".groundwork-tmp";
+        var temp = file + ".landscapelogics-tmp";
         File.WriteAllText(temp, json + Environment.NewLine, new UTF8Encoding(false));
         File.Move(temp, file, overwrite: true);
         Log.Info($"Added the Claude connector ({connectorPath}) to {file}");

@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Groundwork for Windows (WinUI 3)
+    name: Build Landscape Logics for Windows (WinUI 3)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -67,11 +67,11 @@ jobs:
       - name: Zip the app folder (runs without installing)
         shell: pwsh
         working-directory: apps/winui
-        run: Compress-Archive -Path publish/win-x64/* -DestinationPath installer/Output/Groundwork-win-x64-portable.zip
+        run: Compress-Archive -Path publish/win-x64/* -DestinationPath installer/Output/LandscapeLogics-win-x64-portable.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Groundwork-WinUI
+          name: LandscapeLogics-WinUI
           path: apps/winui/installer/Output/*
           if-no-files-found: error
 
@@ -86,7 +86,7 @@ jobs:
       - name: Download WinUI release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: Groundwork-WinUI
+          name: LandscapeLogics-WinUI
           path: release-assets
 
       - name: Publish GitHub Release on winui-v* tags

@@ -1,4 +1,4 @@
-// Draws the Groundwork app icon (rolling hills under a sun) and writes an .iconset folder.
+// Draws the Landscape Logics app icon (rolling hills under a sun) and writes an .iconset folder.
 // Usage: swift make-icon.swift <output.iconset>
 import AppKit
 

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Groundwork.Services;
 
-/// <summary>Property Capture's folders: "&lt;address&gt;.groundwork", the same name Groundwork Native uses.</summary>
+/// <summary>Property Capture's folders: "&lt;address&gt;.groundwork", the same name Landscape Logics for Mac uses.</summary>
 public static class CaptureFolders
 {
     public static string CreateUnique(string baseDir, string name, string? suffix)
@@ -70,14 +70,14 @@ public static class CaptureFolders
         return trimmed.Length == 0 ? "Property" : trimmed;
     }
 
-    /// <summary>Gives a capture folder Groundwork's icon in Explorer (desktop.ini, as the Tauri build did).</summary>
+    /// <summary>Gives a capture folder Landscape Logics' icon in Explorer (desktop.ini, as the Tauri build did).</summary>
     private static void StampFolderIcon(string folder)
     {
         try
         {
-            var exe = Environment.ProcessPath ?? Path.Combine(AppPaths.ExeDir, "Groundwork.exe");
+            var exe = Environment.ProcessPath ?? Path.Combine(AppPaths.ExeDir, "LandscapeLogics.exe");
             var ini = Path.Combine(folder, "desktop.ini");
-            File.WriteAllText(ini, $"[.ShellClassInfo]\r\nIconResource={exe},0\r\nInfoTip=Groundwork Property Capture\r\n");
+            File.WriteAllText(ini, $"[.ShellClassInfo]\r\nIconResource={exe},0\r\nInfoTip=Landscape Logics Property Capture\r\n");
             File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
             var dir = new DirectoryInfo(folder);
             dir.Attributes |= FileAttributes.ReadOnly;

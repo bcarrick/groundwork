@@ -1,4 +1,4 @@
-// Who may use Groundwork: the owner, or someone on the access list at access/{lowercase email}, the same check the
+// Who may use Landscape Logics: the owner, or someone on the access list at access/{lowercase email}, the same check the
 // web app makes (src/cloud/auth.ts there) and firestore.rules enforces. Admins manage the list, as in the web app's
 // Manage access (src/cloud/access.ts there); only admins can read or change it.
 

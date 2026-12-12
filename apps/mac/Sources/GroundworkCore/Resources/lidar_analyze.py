@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""USGS 3DEP lidar for Groundwork's Property Capture.
+"""USGS 3DEP lidar for Landscape Logics' Property Capture.
 
 Finds the lidar tiles around a building (The National Map API), downloads them (cached), crops a
 circle around it and writes, in the capture's local frame (meters from the building center, x east,
@@ -13,8 +13,8 @@ Input: one JSON object on stdin (lat, lon, radius, footprint [[x, y], ...], buil
 user_agent, the app's own User-Agent for the USGS requests).
 Progress: JSON lines {"progress": "..."} on stdout; the last line is {"result": {...}} or {"error": "..."}.
 
-Groundwork Native (Mac) and Groundwork Windows run this same file. Edit the copy in groundwork-native
-(Sources/GroundworkCore/Resources/lidar_analyze.py); Groundwork Windows copies it with `npm run lidar:sync`.
+Landscape Logics for Mac and Landscape Logics for Windows run this same file. Edit the copy in apps/mac
+(Sources/GroundworkCore/Resources/lidar_analyze.py); Landscape Logics for Windows copies it with `npm run lidar:sync`.
 """
 import json
 import math
@@ -31,7 +31,7 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
-UA = "Groundwork (landscape design app)"  # replaced by the app's user_agent
+UA = "Landscape Logics (landscape design app)"  # replaced by the app's user_agent
 TNM = "https://tnmaccess.nationalmap.gov/api/v1/products"
 
 
@@ -280,7 +280,7 @@ def write_ply(path, x, y, z, cls):
     cols = np.array([CLASS_COLORS.get(int(c), (170, 170, 170)) for c in range(256)], dtype=np.uint8)[cls.astype(np.uint8)]
     with open(path, "wb") as f:
         f.write(("ply\nformat binary_little_endian 1.0\n"
-                 f"comment Groundwork lidar, meters, x east y north z up\nelement vertex {n}\n"
+                 f"comment Landscape Logics lidar, meters, x east y north z up\nelement vertex {n}\n"
                  "property float x\nproperty float y\nproperty float z\n"
                  "property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar classification\nend_header\n").encode("utf-8"))
         rec = np.zeros(n, dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("r", "u1"), ("g", "u1"), ("b", "u1"), ("c", "u1")])
@@ -293,7 +293,7 @@ def write_ply(path, x, y, z, cls):
 def write_obj(path, dtm, x0, y0, cell):
     ny, nx = dtm.shape
     with open(path, "w", encoding="utf-8") as f:
-        f.write("# Groundwork lidar bare earth, 1 m grid, meters, x east y north z up\n")
+        f.write("# Landscape Logics lidar bare earth, 1 m grid, meters, x east y north z up\n")
         for j in range(ny):
             for i in range(nx):
                 f.write(f"v {x0 + (i + 0.5) * cell:.2f} {y0 + (j + 0.5) * cell:.2f} {dtm[j, i]:.3f}\n")

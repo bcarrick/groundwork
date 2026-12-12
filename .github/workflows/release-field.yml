@@ -223,9 +223,9 @@ jobs:
 
           mkdir -p "$GITHUB_WORKSPACE/release-android"
           cp app/build/outputs/bundle/release/app-release.aab \
-            "$GITHUB_WORKSPACE/release-android/Groundwork-Field-${{ needs.validate.outputs.version }}.aab"
+            "$GITHUB_WORKSPACE/release-android/LandscapeLogics-Field-${{ needs.validate.outputs.version }}.aab"
           cp app/build/outputs/apk/release/app-release.apk \
-            "$GITHUB_WORKSPACE/release-android/Groundwork-Field-${{ needs.validate.outputs.version }}.apk"
+            "$GITHUB_WORKSPACE/release-android/LandscapeLogics-Field-${{ needs.validate.outputs.version }}.apk"
 
       - name: Build debug-signed Android APK
         if: needs.validate.outputs.android_signed != 'true'
@@ -236,7 +236,7 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           mkdir -p "$GITHUB_WORKSPACE/release-android"
           cp app/build/outputs/apk/debug/app-debug.apk \
-            "$GITHUB_WORKSPACE/release-android/Groundwork-Field-${{ needs.validate.outputs.version }}-debug.apk"
+            "$GITHUB_WORKSPACE/release-android/LandscapeLogics-Field-${{ needs.validate.outputs.version }}-debug.apk"
 
       - name: Remove Android signing assets
         if: always()
@@ -420,7 +420,7 @@ jobs:
             exit 1
           fi
           ipa_path="$(find "$export_path" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
-          cp "$ipa_path" "$GITHUB_WORKSPACE/release-ios/Groundwork-Field-${{ needs.validate.outputs.version }}.ipa"
+          cp "$ipa_path" "$GITHUB_WORKSPACE/release-ios/LandscapeLogics-Field-${{ needs.validate.outputs.version }}.ipa"
 
       # Without an Apple Developer Program membership the IPA can't be signed here. This builds the same Release app
       # unsigned and packages it as an IPA, which a re-signing tool (or Xcode with a free Apple ID) can install.
@@ -447,7 +447,7 @@ jobs:
           mkdir -p "$payload/Payload"
           cp -R "$app_path" "$payload/Payload/"
           mkdir -p "$GITHUB_WORKSPACE/release-ios"
-          (cd "$payload" && zip -qry "$GITHUB_WORKSPACE/release-ios/Groundwork-Field-${{ needs.validate.outputs.version }}-unsigned.ipa" Payload)
+          (cd "$payload" && zip -qry "$GITHUB_WORKSPACE/release-ios/LandscapeLogics-Field-${{ needs.validate.outputs.version }}-unsigned.ipa" Payload)
 
       - name: Remove Apple signing assets
         if: always()
@@ -511,5 +511,5 @@ jobs:
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
               --verify-tag \
               --generate-notes \
-              --title "Groundwork Field $GITHUB_REF_NAME"
+              --title "Landscape Logics Field $GITHUB_REF_NAME"
           fi

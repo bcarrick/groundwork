@@ -8,13 +8,13 @@ import { defaultProjectCrm, stageMeta } from '../crm/types';
 import { syncClientFromProject } from '../crm/clients';
 import { store } from './store';
 import { uid } from '../lib/random';
-import { isTauri, openProjectTextNative, saveBlobNative } from '@groundwork/platform';
+import { isTauri, openProjectTextNative, saveBlobNative } from '@landscapelogics/platform';
 import { projectFileText } from './interop';
 import { metaFromProject, type ProjectMeta } from './projectMeta';
 import { migrate, parseProjectText } from './projectFile';
 
 export { migrate, parseProjectText };
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { listClients, putClientLocal, removeClientLocal, useClientStorage, legacyClientsDB, clientsStore } from '../crm/clients';
 
 type Store = ReturnType<typeof createStore>;
@@ -460,7 +460,7 @@ export function safeName(s: string) {
   return (s || 'project').replace(/[^a-z0-9\- _]+/gi, '').trim().replace(/\s+/g, '-') || 'project';
 }
 
-/** Saves the design as "<name>.gwnative", the file Groundwork Native (Mac) opens; the Save dialog also
+/** Saves the design as "<name>.gwnative", the file Landscape Logics for Mac opens; the Save dialog also
  *  offers .groundwork.json. Either way the JSON is the shared format (see interop.ts). */
 export function exportProjectFile(p: Project = store.get().project) {
   const blob = new Blob([projectFileText(p)], { type: 'application/json' });

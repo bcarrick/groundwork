@@ -5,7 +5,7 @@
 // [out:json] query - and a mirror that drops the POST body answers with an empty XML result. Parsing
 // those as JSON gave "Unexpected token '<'" and hid the real reason. This client checks what came back,
 // turns server remarks into readable errors, retries busy servers, and tries several mirrors.
-import { nativeFetchText } from '@groundwork/platform';
+import { nativeFetchText } from '@landscapelogics/platform';
 
 export const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',

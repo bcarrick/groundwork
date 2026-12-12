@@ -1,4 +1,4 @@
-# Groundwork for Windows (WinUI 3)
+# Landscape Logics for Windows (WinUI 3)
 
 A native Windows app built on WinUI 3 (Windows App SDK 1.8, C#, .NET 8). The window, Mica title bar, menu bar, dialogs and everything that touches Windows are native. The 3D design surface is the shared Studio (`packages/studio`) in Microsoft Edge WebView2, so designs, tools and features stay the same as on the web and Mac.
 
@@ -12,7 +12,7 @@ It replaces the Tauri build in `apps/windows` once it has been tried on Windows.
 | Window | WinUI 3 `Window` with Mica, the title bar extended into the app, remembered size and maximized state |
 | Menus | WinUI `MenuBar` in the title bar: File, Edit, View, Design, Tools, Help (`Menus.cs`). Items turn on, off and get ticked from Studio's state; feature-gated items hide when the feature is off in Settings → Features |
 | Dialogs | Windows App SDK Open, Save and folder pickers; `ContentDialog` for About and "not responding" |
-| Files | `.gwnative` opens Groundwork (per-user registry, no admin), File → Open recent, one running copy (a second double-click hands the file to the open window) |
+| Files | `.gwnative` opens Landscape Logics (per-user registry, no admin), File → Open recent, one running copy (a second double-click hands the file to the open window) |
 | Errors | `InfoBar` for a missing WebView2, a crashed design view (with Reload), missing files |
 | Property Capture | `CaptureWindow.cs`: its own window. Address search with suggestions, a satellite map of the lot (building outlines, numbered choices, click to pick the house), coverage and source choices, Google key and folder, then live progress with picture thumbnails. When it finishes: the address check, Open design, Load lot, Show folder, Copy survey prompt, Copy build prompt and Open context.md. Closing it while it runs asks before stopping. The capture itself is Studio's own engine, run in the page (`captureBridge.ts`) |
 | Inspector | `InspectorPane.cs`: the panel at the right of a design, in WinUI controls: project settings (Site, Scene, Analysis, Details) and the selected object's properties, with lengths typed in your units, sliders, switches, drop-downs, a colour picker and a searchable material picker. It is Studio's own inspector, read through `inspectorBridge.ts`, so every object type and setting Studio has is there. View → Windows inspector switches back to Studio's HTML panel; the Present, Plans and Data drawers still use Studio's panel |
@@ -20,9 +20,9 @@ It replaces the Tauri build in `apps/windows` once it has been tried on Windows.
 
 ## How the page and the app talk
 
-`HostBridge.cs` and `host.ts` pass JSON over WebView2's `postMessage`. `platform.ts` implements Studio's platform layer (`@groundwork/platform`) with the same commands as the Tauri build (`apps/windows/src-tauri/src/lib.rs`). `hostMenu.ts` runs menu commands in Studio and sends the menu state back. `homeBridge.ts` answers the native Home's calls (`HostBridge.CallPageAsync`): the project list and the actions on a project, through Studio's own storage code, since projects live in the page's storage and sync to the account. `captureBridge.ts` answers the capture window's calls and streams its progress (`capture-event`, `capture-done`); anything in Studio that opens Property Capture opens the native window instead. `inspectorBridge.ts` renders Studio's inspector (`ui/Panel.tsx`) off screen with `inspectorKit.tsx`, which `vite.config.ts` puts in place of Studio's UI kit: outside that off-screen copy it draws Studio's normal controls, inside it each control becomes a small description (kind, label, value, choices) whose change handler the native pane calls (`inspectorSet`). The page stays loaded behind the native Home and comes forward for sign-in and Studio's dialogs.
+`HostBridge.cs` and `host.ts` pass JSON over WebView2's `postMessage`. `platform.ts` implements Studio's platform layer (`@landscapelogics/platform`) with the same commands as the Tauri build (`apps/windows/src-tauri/src/lib.rs`). `hostMenu.ts` runs menu commands in Studio and sends the menu state back. `homeBridge.ts` answers the native Home's calls (`HostBridge.CallPageAsync`): the project list and the actions on a project, through Studio's own storage code, since projects live in the page's storage and sync to the account. `captureBridge.ts` answers the capture window's calls and streams its progress (`capture-event`, `capture-done`); anything in Studio that opens Property Capture opens the native window instead. `inspectorBridge.ts` renders Studio's inspector (`ui/Panel.tsx`) off screen with `inspectorKit.tsx`, which `vite.config.ts` puts in place of Studio's UI kit: outside that off-screen copy it draws Studio's normal controls, inside it each control becomes a small description (kind, label, value, choices) whose change handler the native pane calls (`inspectorSet`). The page stays loaded behind the native Home and comes forward for sign-in and Studio's dialogs.
 
-The page is served from `Web\` next to `Groundwork.exe` as `http://tauri.localhost`, the address the Tauri build used. On first start Groundwork copies the Tauri build's WebView2 profile (`%LOCALAPPDATA%\com.groundwork.windows\EBWebView`) into its own (`%LOCALAPPDATA%\Groundwork\WebView2`), so projects, settings and keys kept on the PC carry over. The MCP connector (`groundwork-mcp.exe`) already accepts that address.
+The page is served from `Web\` next to `LandscapeLogics.exe` as `http://tauri.localhost`, the address the Tauri build used. On first start Landscape Logics copies the Tauri build's WebView2 profile (`%LOCALAPPDATA%\com.groundwork.windows\EBWebView`) into its own (`%LOCALAPPDATA%\Landscape Logics\WebView2`), so projects, settings and keys kept on the PC carry over. The MCP connector (`landscapelogics-mcp.exe`) already accepts that address.
 
 ## Build on Windows
 
@@ -31,19 +31,19 @@ On Windows 10 or 11 (a VM is fine), with Node.js 22 and the .NET 8 SDK:
 ```powershell
 winget install OpenJS.NodeJS.LTS Microsoft.DotNet.SDK.8 Rustlang.Rustup JRSoftware.InnoSetup
 cd apps\winui
-.\build.ps1 -Run          # builds and starts Groundwork from apps\winui\publish\win-x64
-.\build.ps1 -Installer    # also makes installer\Output\Groundwork-Setup-<version>-x64.exe
+.\build.ps1 -Run          # builds and starts Landscape Logics from apps\winui\publish\win-x64
+.\build.ps1 -Installer    # also makes installer\Output\LandscapeLogics-Setup-<version>-x64.exe
 ```
 
-Rust is only for `groundwork-mcp.exe` (Assistants → Connect); without it the build warns and leaves it out. Visual Studio isn't needed. To work on it in Visual Studio 2022, install the "WinUI application development" workload, open `Groundwork.WinUI\Groundwork.WinUI.csproj`, and build the page first with `npm run build -w @groundwork/winui`.
+Rust is only for `landscapelogics-mcp.exe` (Assistants → Connect); without it the build warns and leaves it out. Visual Studio isn't needed. To work on it in Visual Studio 2022, install the "WinUI application development" workload, open `Groundwork.WinUI\Groundwork.WinUI.csproj`, and build the page first with `npm run build -w @landscapelogics/winui`.
 
-For live page edits, run `npm run dev -w @groundwork/winui` and start Groundwork with `GROUNDWORK_DEV_URL=http://localhost:1430` (this also turns on DevTools, F12). `GROUNDWORK_DEVTOOLS=1` turns DevTools on for the built page.
+For live page edits, run `npm run dev -w @landscapelogics/winui` and start Landscape Logics with `GROUNDWORK_DEV_URL=http://localhost:1430` (this also turns on DevTools, F12). `GROUNDWORK_DEVTOOLS=1` turns DevTools on for the built page.
 
-The app's log is at `%LOCALAPPDATA%\Groundwork\groundwork.log` (Help → Show log file).
+The app's log is at `%LOCALAPPDATA%\Landscape Logics\groundwork.log` (Help → Show log file).
 
 ## Claude Desktop
 
-The installer's **Add Groundwork to Claude Desktop** option (on by default), **Tools → Add Groundwork to Claude Desktop**, and the button in **Assistants → Set Up Assistants…** all add `groundwork-mcp.exe` to Claude Desktop's `claude_desktop_config.json` as `groundwork-windows`. Every other setting in that file is kept, the old file is saved next to it as `claude_desktop_config.json.groundwork-backup-<time>`, and a file that isn't valid JSON is left alone. It writes to `%APPDATA%\Claude` and to the Microsoft Store build's copy under `%LOCALAPPDATA%\Packages\*Claude*\LocalCache\Roaming\Claude`, whichever exist. Quit Claude from the tray and reopen it afterwards. `Groundwork.exe --add-claude-connector` does the same without opening a window (`Services/ClaudeDesktop.cs`).
+The installer's **Add Landscape Logics to Claude Desktop** option (on by default), **Tools → Add Landscape Logics to Claude Desktop**, and the button in **Assistants → Set Up Assistants…** all add `landscapelogics-mcp.exe` to Claude Desktop's `claude_desktop_config.json` as `landscapelogics-windows` (and removes the old `groundwork-windows` entry). Every other setting in that file is kept, the old file is saved next to it as `claude_desktop_config.json.groundwork-backup-<time>`, and a file that isn't valid JSON is left alone. It writes to `%APPDATA%\Claude` and to the Microsoft Store build's copy under `%LOCALAPPDATA%\Packages\*Claude*\LocalCache\Roaming\Claude`, whichever exist. Quit Claude from the tray and reopen it afterwards. `LandscapeLogics.exe --add-claude-connector` does the same without opening a window (`Services/ClaudeDesktop.cs`).
 
 ## Releases
 

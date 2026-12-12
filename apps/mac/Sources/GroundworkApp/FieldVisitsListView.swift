@@ -34,13 +34,13 @@ struct FieldVisitsListView: View {
     @ViewBuilder private var content: some View {
         switch visits.state {
         case .idle, .loading:
-            note("arrow.triangle.2.circlepath", "Loading field visits…", "Checking for visits saved from Groundwork Field.")
+            note("arrow.triangle.2.circlepath", "Loading field visits…", "Checking for visits saved from Landscape Logics Field.")
         case .failed(let message):
             note("exclamationmark.triangle", "Couldn’t load field visits", message)
         case .ready:
             let rows = filtered
             if visits.visits.isEmpty {
-                note("iphone", "No field visits yet", "Visits saved in Groundwork Field on a phone show up here, ready to import as designs.")
+                note("iphone", "No field visits yet", "Visits saved in Landscape Logics Field on a phone show up here, ready to import as designs.")
             } else if rows.isEmpty {
                 Text("No visits match “\(query)”.").foregroundStyle(.secondary).frame(maxHeight: .infinity)
             } else {

@@ -5,7 +5,7 @@ using Microsoft.Windows.AppLifecycle;
 namespace Groundwork;
 
 /// <summary>
-/// Starts Groundwork. Only one copy runs: opening a .gwnative file while Groundwork is already open hands the file to
+/// Starts Landscape Logics. Only one copy runs: opening a .gwnative file while Landscape Logics is already open hands the file to
 /// the open window instead of starting a second one.
 /// </summary>
 public static class Program
@@ -15,7 +15,7 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // The installer's "Add Groundwork to Claude Desktop" option: do only that, without opening a window.
+        // The installer's "Add Landscape Logics to Claude Desktop" option: do only that, without opening a window.
         if (args.Any(a => a.Equals("--add-claude-connector", StringComparison.OrdinalIgnoreCase)))
         {
             var outcome = Services.ClaudeDesktop.AddConnector();
@@ -53,7 +53,7 @@ public static class Program
     }
 }
 
-/// <summary>The design file Groundwork was started with, if any (double-click in Explorer, or "Open with").</summary>
+/// <summary>The design file Landscape Logics was started with, if any (double-click in Explorer, or "Open with").</summary>
 public static class StartupArgs
 {
     private static string? _projectPath;

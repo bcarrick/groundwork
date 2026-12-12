@@ -34,7 +34,7 @@ public enum BuildInfo {
 
     /// What the shared capture engine records as the capture's generator (CaptureGenerator in captureReport.ts).
     public static var generator: [String: Any] {
-        var g: [String: Any] = ["app": "Groundwork Native (Mac)", "version": version]
+        var g: [String: Any] = ["app": "Landscape Logics for Mac", "version": version]
         if let build { g["build"] = build }
         if let commit { g["commit"] = commit }
         if let builtAt { g["builtAt"] = builtAt }

@@ -1,8 +1,8 @@
-// Platform layer for the web edition of Groundwork.
+// Platform layer for the web edition of Landscape Logics.
 //
-// Groundwork Windows (Tauri) implements these functions with native dialogs, disk access and a Rust HTTP
+// Landscape Logics for Windows (Tauri) implements these functions with native dialogs, disk access and a Rust HTTP
 // client. The web app keeps the same function names, since the shared Studio code imports this file as
-// '@groundwork/platform' (see apps/web/vite.config.ts), but implements them with browser APIs:
+// '@landscapelogics/platform' (see apps/web/vite.config.ts), but implements them with browser APIs:
 //  - files are saved as downloads and opened with a file picker;
 //  - Property Capture writes into an in-memory folder that the user downloads as a ZIP;
 //  - every data source used by the app sends CORS headers, so plain fetch() works;
@@ -112,7 +112,7 @@ export async function nativeFetchDataUrl(url: string): Promise<{ status: number;
 const captureFolders = new Map<string, Map<string, Uint8Array>>();
 
 export async function defaultCaptureFolder(): Promise<string> {
-  return 'Groundwork Property Captures';
+  return 'Landscape Logics Property Captures';
 }
 
 /** Folder picking isn't possible in the browser; captures download as a ZIP instead. */
@@ -174,13 +174,13 @@ export async function getMcpHelperPathNative(): Promise<string> {
   return '';
 }
 
-/** Groundwork for Windows (WinUI) can write its connector into Claude Desktop's config itself; this build can't. */
+/** Landscape Logics for Windows (WinUI) can write its connector into Claude Desktop's config itself; this build can't. */
 export function canAddClaudeDesktopConnector(): boolean {
   return false;
 }
 
 export async function addClaudeDesktopConnectorNative(): Promise<{ ok: boolean; message: string }> {
-  throw new Error('Adding the connector to Claude Desktop is only built into Groundwork for Windows.');
+  throw new Error('Adding the connector to Claude Desktop is only built into Landscape Logics for Windows.');
 }
 
 export interface QuickFolder {
@@ -204,7 +204,7 @@ export interface DirEntryInfo {
 }
 
 export async function readImageDataUrlNative(_path: string): Promise<string> {
-  throw new Error('Reading files from disk requires the Groundwork desktop app.');
+  throw new Error('Reading files from disk requires the Landscape Logics desktop app.');
 }
 
 /** No local folders in the browser, so the Home screen's folder browser stays hidden. */
@@ -217,7 +217,7 @@ export async function listDirectoryEntriesNative(_path: string): Promise<DirEntr
 }
 
 export async function readProjectFileNative(_path: string): Promise<string> {
-  throw new Error('Reading files from disk requires the Groundwork desktop app.');
+  throw new Error('Reading files from disk requires the Landscape Logics desktop app.');
 }
 
 export async function takeStartupProjectPathNative(): Promise<string | null> {
@@ -248,10 +248,10 @@ export interface NativeLidarRequest {
 export async function cancelLidarAnalysisNative(_jobId: string): Promise<void> {}
 
 export async function runLidarAnalysisNative<T>(_req: NativeLidarRequest): Promise<T> {
-  throw new Error('USGS LiDAR point-cloud analysis requires the Groundwork desktop app.');
+  throw new Error('USGS LiDAR point-cloud analysis requires the Landscape Logics desktop app.');
 }
 
-/** Where Google's sign-in page redirected to (Groundwork Windows only). */
+/** Where Google's sign-in page redirected to (Landscape Logics for Windows only). */
 export interface OAuthRedirect {
   redirect_uri: string;
   code: string | null;
@@ -261,7 +261,7 @@ export interface OAuthRedirect {
 
 /** Not used here: the browser signs in with Firebase's popup (src/cloud/auth.ts). */
 export async function oauthLoopbackNative(_authUrl: string): Promise<OAuthRedirect> {
-  throw new Error('This sign-in is only used in Groundwork Windows.');
+  throw new Error('This sign-in is only used in Landscape Logics for Windows.');
 }
 
 export async function cancelOAuthLoopbackNative(): Promise<void> {}

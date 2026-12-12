@@ -1,6 +1,6 @@
 /** The original Studio palette uses the existing saved value "dark". */
 export const studioThemes = [
-  { id: 'dark', name: 'Groundwork', description: 'Forest & charcoal' },
+  { id: 'dark', name: 'Landscape Logics', description: 'Forest & charcoal' },
   { id: 'light', name: 'Daylight', description: 'White & cobalt' },
   { id: 'blueprint', name: 'Blueprint', description: 'Navy & cyan' },
   { id: 'terracotta', name: 'Terracotta', description: 'Parchment & clay' },

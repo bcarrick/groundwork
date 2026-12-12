@@ -12,7 +12,7 @@ enum AgentHost {
                     didCreateProject: (EditorHandle) -> Void) async throws -> AgentResult {
         try Task.checkCancellation()
         if client == .chatGPT && sharedEditor?.window == nil {
-            throw ToolError("Open Assistants > ChatGPT in Groundwork and choose Share This Project.")
+            throw ToolError("Open Assistants > ChatGPT in Landscape Logics and choose Share This Project.")
         }
         let a = args.objectValue ?? [:]
         if tool == "new_project" {

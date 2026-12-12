@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 enum PhotoReconstruction {
     static func build(from folder: URL, progress: (Double) -> Void) async throws -> ImportedModel {
         guard PhotogrammetrySession.isSupported else { throw ToolError("This Mac doesn’t support RealityKit Object Capture.") }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Reconstruction-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LandscapeLogics-Reconstruction-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let destination = directory.appendingPathComponent("reconstruction.usdz")

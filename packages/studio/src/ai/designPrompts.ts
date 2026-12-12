@@ -1,5 +1,5 @@
 // The in-app AI designer's rules and words, kept apart from any SDK or editor so every app sends Gemini the same
-// thing: the web app and Groundwork Windows (src/ai/gemini.ts), and Groundwork Native, which runs this file through
+// thing: the web app and Landscape Logics for Windows (src/ai/gemini.ts), and Landscape Logics for Mac, which runs this file through
 // JavaScriptCore (scripts/native-interop-entry.ts → Resources/web-interop.js) and makes the same requests over REST.
 // Models, error handling, the design rules, response schemas, price list, catalog digest and every prompt.
 import { DESIGN_TOOL_DECLARATIONS } from './toolDeclarations';
@@ -108,7 +108,7 @@ function quotaMessage(msg: string): string {
 
 // ------------------------------------------------------------------ design rules and planning
 
-export const DESIGN_RULES = `You are the design assistant inside Groundwork, a 3D landscape and outdoor living design app used by a landscape company to design for and sell to homeowners.
+export const DESIGN_RULES = `You are the design assistant inside Landscape Logics, a 3D landscape and outdoor living design app used by a landscape company to design for and sell to homeowners.
 
 Coordinates and units
 - Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east, y = north. get_design reports the site's x_range and y_range and every object's center and size.

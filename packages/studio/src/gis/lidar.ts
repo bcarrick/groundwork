@@ -1,9 +1,9 @@
 // USGS 3DEP elevation and LiDAR point-cloud analysis for Property Capture,
-// ported from Groundwork Native's Lidar.swift:
+// ported from Landscape Logics for Mac's Lidar.swift:
 // 1) 1 m bare-earth terrain elevation from USGS 3DEP ImageServer (32-bit float GeoTIFF, tiled or stripped)
 // 2) Classified LiDAR point cloud from The National Map / AWS usgs-lidar-public (Entwine + LAZ) via lidar_analyze.py
 
-import { nativeFetchBytes, runLidarAnalysisNative } from '@groundwork/platform';
+import { nativeFetchBytes, runLidarAnalysisNative } from '@landscapelogics/platform';
 
 export interface LidarRoofPlane {
   pitchDeg: number;
@@ -72,12 +72,12 @@ export const USGS_3DEP_TERRAIN_CREDIT =
 
 /**
  * Reads an uncompressed, single-band, 32-bit IEEE754 float TIFF (tiled or stripped, little or big endian).
- * Port of `GIS.floatTIFF` in Groundwork Native's `Lidar.swift`.
+ * Port of `GIS.floatTIFF` in Landscape Logics for Mac's `Lidar.swift`.
  */
 /**
  * Labels every tree T1, T2… (on the lot first, then nearest the house) and every shrub patch S1, S2…
  * (nearest first), and keeps both lists in that order, so context.md, the photos and a returned survey
- * name each plant the same way. Matches Groundwork Native's LidarSummary.assignPlantIDs.
+ * name each plant the same way. Matches Landscape Logics for Mac's LidarSummary.assignPlantIDs.
  */
 export function assignPlantIDs(summary: LidarSummary): LidarSummary {
   const onLot = (t: LidarTree) => t.onLot ?? Math.hypot(t.x, t.y) < 30;

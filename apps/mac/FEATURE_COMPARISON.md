@@ -1,8 +1,8 @@
-# Groundwork and Realtime Landscaping Architect
+# Landscape Logics and Realtime Landscaping Architect
 
 This comparison uses Idea Spectrum’s Architect overview, pool and spa page, 2026 release notes, and help contents. [Product overview](https://ideaspectrum.com/professional-landscape-software/) · [Pool and spa design](https://ideaspectrum.com/swimming-pool-design-software/) · [2026 features](https://ideaspectrum.com/new-landscape-design-software/) · [Help](https://ideaspectrum.com/help/realtime/realtime-landscaping-plus-pro-and-architect.html)
 
-| Workflow | What Groundwork already had | What this update adds |
+| Workflow | What Landscape Logics already had | What this update adds |
 | --- | --- | --- |
 | Plan and 3D editing | Split plan and orbit views, outline and edge editing, measurements, and true DXF arcs | Click a 3D object to inspect it, choose CAD linework or color wash, create exact three-point and tangent arcs, and manage selection, visibility and locks in Design Objects |
 | Houses and hardscape | House footprints, roof profiles, decks and railings, patios, paths, driveways, retaining walls, pergolas and kitchens | Editable recessed openings, shutters, and façade trim. Property Capture builds an editable façade from the footprint, known materials and storeys, and estimated door and window locations |
@@ -16,7 +16,7 @@ This comparison uses Idea Spectrum’s Architect overview, pool and spa page, 20
 
 ## Advanced workflows
 
-| Workflow | Groundwork controls | Scope |
+| Workflow | Landscape Logics controls | Scope |
 | --- | --- | --- |
 | Asset collections | **Project Settings → Site → Design Library** | Includes original CAD symbols and editable scene presets. Library packs can embed models, surface materials, plant photos, symbols and presets with attribution. Idea Spectrum's collections require a separately supplied, licensed pack. |
 | Pools and spas | **Draw → Shapes**, then select the basin | Set depth stations and grade direction, glass wall edges, seat and stair placement, width, rise and tread. Preview moving water, steam, spillway flow and jets. Cross sections and volume use the selected depth profile. |
@@ -24,14 +24,14 @@ This comparison uses Idea Spectrum’s Architect overview, pool and spa page, 20
 | Roads and solids | **Draw → Transportation → Road Centerline** and **Draw → Shapes → Custom Shape** | Edit road alignments, lanes, shoulders, sidewalks, curbs, linework and crosswalks. Create boxes, spheres, cylinders, cones and tapered footprint extrusions with cutouts. Engineering-grade road grading and arbitrary mesh editing remain outside these tools. |
 | Materials and motion | **Project Settings → Site**, environment settings, and the string-lights inspector | Project image decals onto site surfaces, and add height-map relief to compatible hardscape. Enable snowfall, birds or butterflies, and set string lights to twinkle or chase. |
 | Drawings, models and surveys | **Project Settings → Site** | Open DXF and convert DWG through LibreDWG. Import USDZ and COLLADA directly. Use Blender for OBJ, FBX and glTF, and a compatible Blender importer for 3DS or SketchUp. Survey Elevations reads CSV, delimited text and the first visible worksheet in XLSX or XLSM files, using saved formula results. |
-| Video | **Present → Video Storyboard → Renderer** | Choose Realtime or Blender Cycles for H.264 MP4 export. Camera moves, lighting, titles, captions and music use the storyboard timeline. Groundwork scene effects can animate in both renderers. |
+| Video | **Present → Video Storyboard → Renderer** | Choose Realtime or Blender Cycles for H.264 MP4 export. Camera moves, lighting, titles, captions and music use the storyboard timeline. Landscape Logics scene effects can animate in both renderers. |
 | Property evidence | **Project Settings → Site → Surveyed Property Detail** | Apply field measurements and identified plants to a captured design. Place an existing scan at a measured scale or reconstruct overlapping site photographs on a Mac with RealityKit Object Capture support. Captured estimates require measured source data for exact façade and species details. |
 
 ## Library and field-survey files
 
-Library packs are JSON documents with a `title` and an `attribution`. Optional `models` and `materials` use Groundwork’s embedded asset format. `plantPhotos` maps catalog plant IDs to base64 image data. `symbols` use normalized plan paths of two or more points. A preset’s `objects` use Groundwork’s design-object format. Placing a preset creates fresh object IDs.
+Library packs are JSON documents with a `title` and an `attribution`. Optional `models` and `materials` use Landscape Logics’s embedded asset format. `plantPhotos` maps catalog plant IDs to base64 image data. `symbols` use normalized plan paths of two or more points. A preset’s `objects` use Landscape Logics’s design-object format. Placing a preset creates fresh object IDs.
 
-Field survey JSON contains a `source` and optional `facade`, `plants`, and `replaceEstimatedPlants`. Coordinates are in local project meters. The `facade` can specify a `houseID`, `outline`, `wallHeight`, and `openings` using the Groundwork opening format. When replacing an outline, supply the openings together using the new edge indices. Each entry in `plants` has a catalog `species`, a `location` with `x` and `y`, and optional `height` and `spread`. `replaceEstimatedPlants` removes unlocked, unidentified estimates when the survey supplies plants.
+Field survey JSON contains a `source` and optional `facade`, `plants`, and `replaceEstimatedPlants`. Coordinates are in local project meters. The `facade` can specify a `houseID`, `outline`, `wallHeight`, and `openings` using the Landscape Logics opening format. When replacing an outline, supply the openings together using the new edge indices. Each entry in `plants` has a catalog `species`, a `location` with `x` and `y`, and optional `height` and `spread`. `replaceEstimatedPlants` removes unlocked, unidentified estimates when the survey supplies plants.
 
 ## Windows port
 

@@ -2,9 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@groundwork/edition": ["./edition.tsx"],
-      "@groundwork/platform": ["../web/platform.ts"],
-      "@groundwork/studio/*": ["../../packages/studio/src/*"]
+      "@landscapelogics/edition": ["./edition.tsx"],
+      "@landscapelogics/platform": ["../web/platform.ts"],
+      "@landscapelogics/studio/*": ["../../packages/studio/src/*"]
     }
   },
   "include": ["main.ts", "edition.tsx", "src", "../../packages/studio/src"]

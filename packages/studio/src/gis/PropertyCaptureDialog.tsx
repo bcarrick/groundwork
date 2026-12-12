@@ -17,7 +17,7 @@ import {
   openInExplorerNative,
   openPathDefaultNative,
   pickFolderNative,
-} from '@groundwork/platform';
+} from '@landscapelogics/platform';
 import {
   buildCapturePrompt,
   surveyCapturePrompt,
@@ -122,7 +122,7 @@ export function PropertyCaptureDialog({
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState<'survey' | 'build' | null>(null);
-  // Groundwork Windows saves captures into a folder on disk; the web keeps them in memory for a ZIP download.
+  // Landscape Logics for Windows saves captures into a folder on disk; the web keeps them in memory for a ZIP download.
   const [baseFolder, setBaseFolder] = useState(() => {
     try {
       return localStorage.getItem(FOLDER_KEY) || '';
@@ -437,7 +437,7 @@ export function PropertyCaptureDialog({
           {phase === 'setup' ? (
             <>
               <div className="tip" style={{ marginTop: 0 }}>
-                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos and 3D views, contact sheets, and a <code>context.md</code> with two messages for Claude (survey the photos, then build the property in Groundwork through its MCP tools), plus a Groundwork design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
+                Collects top-down aerials (Esri &amp; USGS), building outlines &amp; addresses (USA Structures with OpenStreetMap fallback), county tax parcels &amp; assessor details, 1 m USGS 3DEP bare-earth terrain (with Terrarium fallback), a street map, optional Google Street View photos and 3D views, contact sheets, and a <code>context.md</code> with two messages for Claude (survey the photos, then build the property in Landscape Logics through its MCP tools), plus a Landscape Logics design you can open right away. Everything downloads as one ZIP (<code>&lt;address&gt;.groundwork.zip</code>).
               </div>
 
               <form
@@ -625,7 +625,7 @@ export function PropertyCaptureDialog({
                   {phase === 'running'
                     ? statusMsg
                     : phase === 'finished'
-                      ? `Captured ${lastReport?.images.length ?? thumbs.length} images${design ? ' and a Groundwork design' : ''}`
+                      ? `Captured ${lastReport?.images.length ?? thumbs.length} images${design ? ' and a Landscape Logics design' : ''}`
                       : phase === 'cancelled'
                         ? 'Capture cancelled — you can still download what was collected'
                         : `Capture failed: ${errorMsg}`}
@@ -802,7 +802,7 @@ export function PropertyCaptureDialog({
               )}
               {design && (
                 <Button variant="primary" icon={<Layers size={14} />} onClick={openDesign}>
-                  Open in Groundwork
+                  Open in Landscape Logics
                 </Button>
               )}
               {selectedMatch && (

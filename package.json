@@ -1,5 +1,5 @@
 {
-  "name": "groundwork",
+  "name": "landscapelogics",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,13 +8,13 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @groundwork/web",
-    "build": "npm run build -w @groundwork/web",
-    "build:single": "npm run build:single -w @groundwork/web",
-    "preview": "npm run preview -w @groundwork/web",
+    "dev": "npm run dev -w @landscapelogics/web",
+    "build": "npm run build -w @landscapelogics/web",
+    "build:single": "npm run build:single -w @landscapelogics/web",
+    "preview": "npm run preview -w @landscapelogics/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test -w @groundwork/studio",
-    "test:rules": "npm run test:rules -w @groundwork/web",
+    "test": "npm test -w @landscapelogics/studio",
+    "test:rules": "npm run test:rules -w @landscapelogics/web",
     "catalogs:native": "node scripts/export-native-catalogs.mjs",
     "interop:native": "node scripts/export-native-interop.mjs"
   },

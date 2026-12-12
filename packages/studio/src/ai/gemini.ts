@@ -39,7 +39,7 @@ import {
   type ProposalPlan,
 } from './designPrompts';
 
-// The rules, schemas and prompt text live in designPrompts.ts so Groundwork Native sends Gemini exactly the same.
+// The rules, schemas and prompt text live in designPrompts.ts so Landscape Logics for Mac sends Gemini exactly the same.
 export { DEFAULT_MODEL, FALLBACK_MODELS, BUILD_MODEL, isBillingError } from './designPrompts';
 export { optionInstructions, type Tier, type ProposalOption, type ProposalPlan, type PlanInput } from './designPrompts';
 
@@ -124,7 +124,7 @@ const LAST_ERROR_KEY = 'groundwork.aiLastError';
 /** Keep the raw error text (console + localStorage) so a refused request can be diagnosed later. */
 function recordError(model: string, e: unknown) {
   const raw = errText(e);
-  console.warn(`[Groundwork AI] ${model} refused the request:`, raw);
+  console.warn(`[Landscape Logics AI] ${model} refused the request:`, raw);
   try {
     localStorage.setItem(LAST_ERROR_KEY, JSON.stringify({ at: new Date().toISOString(), model, error: raw.slice(0, 4000) }));
   } catch {

@@ -8,7 +8,7 @@ import { computeEstimate } from '../data/smartData';
 import { SiteModel } from '../model/site';
 import { optionTierLabel, type ClientRecord } from '../crm/types';
 import { currentUser } from '../cloud/auth';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { Toggle, cx } from '../ui/kit';
 import { findShareForClient, listFeedback, publishShare, setShareRevoked, shareUrl, type PublishOption } from './shareCloud';
 import { currentFavorite, feedbackActivityText, type FeedbackEntry, type ShareDoc } from './shareModel';

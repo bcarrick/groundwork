@@ -1,9 +1,9 @@
 {
-  "name": "@groundwork/studio",
+  "name": "@landscapelogics/studio",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The Groundwork Studio app shared by the web, Windows and Field shells. Each shell supplies @groundwork/edition and @groundwork/platform.",
+  "description": "The Landscape Logics Studio app shared by the web, Windows and Field shells. Each shell supplies @landscapelogics/edition and @landscapelogics/platform.",
   "exports": {
     "./*": "./src/*"
   },

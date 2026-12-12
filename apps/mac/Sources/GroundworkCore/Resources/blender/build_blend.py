@@ -1,4 +1,4 @@
-"""Groundwork -> Blender: build an organized .blend from a Groundwork "Export for Blender" package.
+"""Landscape Logics -> Blender: build an organized .blend from a Landscape Logics "Export for Blender" package.
 
 Run it either way (Blender 4.2 or newer):
   * double-click Build-Blend-File.command (Mac) or Build-Blend-File.bat (Windows), or
@@ -22,11 +22,11 @@ import bpy
 from mathutils import Vector
 
 # ----------------------------------------------------------------------------- settings
-DRAPE_AERIAL = None      # None = as the design had it in Groundwork; True / False to force
+DRAPE_AERIAL = None      # None = as the design had it in Landscape Logics; True / False to force
 ADD_SKY = True           # physical sky matched to the sun
 ADD_CAMERAS = True       # one camera per saved view
 ADD_OVERVIEW_CAMERA = True  # a "Design Overview" camera framing the landscaping, from the side with the most work
-ACTIVE_CAMERA = None     # camera name to render from; None = first view you saved in Groundwork, else Design Overview
+ACTIVE_CAMERA = None     # camera name to render from; None = first view you saved in Landscape Logics, else Design Overview
 ADD_LIGHTS = True        # landscape / string lights as Blender lights
 LIGHT_POWER_SCALE = 1.0  # multiply every landscape light's power
 RENDER_ENGINE = "EEVEE"  # "EEVEE" or "CYCLES"
@@ -330,7 +330,7 @@ def add_lights(cols, lights, on):
 
 
 def add_cameras(scene, cols, cams):
-    """One camera per saved view. Returns (camera, auto) pairs; auto = added by Groundwork, not the designer."""
+    """One camera per saved view. Returns (camera, auto) pairs; auto = added by Landscape Logics, not the designer."""
     made = []
     for c in cams:
         data = bpy.data.cameras.new(c["name"])
@@ -376,7 +376,7 @@ def add_overview_camera(scene, cols):
     away = Vector((center.x, center.y, 0)) - (sum(house, Vector()) / len(house) if house else Vector())
     away.z = 0
     if away.length < 0.5:
-        away = Vector((0.55, -0.9, 0))  # nothing to go by: Groundwork's own overview angle (from the south-east)
+        away = Vector((0.55, -0.9, 0))  # nothing to go by: Landscape Logics' own overview angle (from the south-east)
     away.normalize()
     side = Vector((-away.y, away.x, 0)) * 0.45  # a little off-axis so it reads as 3D
     data = bpy.data.cameras.new("Design Overview")
@@ -446,7 +446,7 @@ def main():
     here = package_dir()
     with open(os.path.join(here, "scene.json"), "r", encoding="utf-8") as f:
         info = json.load(f)
-    name = info.get("project") or "Groundwork design"
+    name = info.get("project") or "Landscape Logics design"
     log("Building '%s' from %s" % (name, here))
 
     scene = prepare_scene(name)

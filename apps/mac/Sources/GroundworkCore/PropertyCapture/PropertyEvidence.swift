@@ -15,7 +15,7 @@ public struct PropertyEvidence: Codable, Equatable, Sendable {
     public struct Plant: Codable, Equatable, Sendable {
         /// The capture's label for the plant (T1, S2…), kept as the plant's name.
         public var id: String?
-        /// A Groundwork species ID, or a botanical or common name that matches one.
+        /// A Landscape Logics species ID, or a botanical or common name that matches one.
         public var species: String
         public var location: Vec2
         public var height: Double?
@@ -71,7 +71,7 @@ public struct PropertyEvidence: Codable, Equatable, Sendable {
         if let plants {
             let mapped = try plants.map { record -> DesignObject in
                 guard let species = Self.species(record.species) else {
-                    throw ToolError("“\(record.species)”\(record.id.map { " (\($0))" } ?? "") isn’t a Groundwork species. Use a species ID from the capture’s context.md, or a botanical name in the catalog.")
+                    throw ToolError("“\(record.species)”\(record.id.map { " (\($0))" } ?? "") isn’t a Landscape Logics species. Use a species ID from the capture’s context.md, or a botanical name in the catalog.")
                 }
                 guard record.location.x.isFinite, record.location.y.isFinite, (record.height ?? 1) > 0, (record.spread ?? 1) > 0 else {
                     throw ToolError("A field plant has invalid dimensions.")

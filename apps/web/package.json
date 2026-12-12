@@ -1,5 +1,5 @@
 {
-  "name": "@groundwork/web",
+  "name": "@landscapelogics/web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,7 +12,7 @@
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-groundwork-rules \"node --test --test-concurrency=1 tests/*.rules.test.mjs\""
   },
   "dependencies": {
-    "@groundwork/studio": "*"
+    "@landscapelogics/studio": "*"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

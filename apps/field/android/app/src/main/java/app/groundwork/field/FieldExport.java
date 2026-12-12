@@ -96,15 +96,15 @@ final class FieldExport {
     // ---- Team Server Sync ----
 
     static String validateServer(String input) throws IOException {
-        if (input == null || input.trim().isEmpty()) throw new IOException("Enter the Groundwork server URL.");
+        if (input == null || input.trim().isEmpty()) throw new IOException("Enter the Landscape Logics server URL.");
         URI uri;
         try { uri = new URI(input.trim()); }
-        catch (URISyntaxException e) { throw new IOException("Enter a valid HTTPS Groundwork server URL."); }
+        catch (URISyntaxException e) { throw new IOException("Enter a valid HTTPS Landscape Logics server URL."); }
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
                 || uri.getUserInfo() != null
                 || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))
                 || uri.getQuery() != null || uri.getFragment() != null) {
-            throw new IOException("Enter the HTTPS address of the Groundwork server, with no path.");
+            throw new IOException("Enter the HTTPS address of the Landscape Logics server, with no path.");
         }
         return "https://" + uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
     }
@@ -168,6 +168,6 @@ final class FieldExport {
                 if (!msg.isEmpty()) return new IOException(msg);
             }
         } catch (Exception ignored) {}
-        return new IOException("Groundwork responded with HTTP " + code + ".");
+        return new IOException("Landscape Logics responded with HTTP " + code + ".");
     }
 }

@@ -1,8 +1,8 @@
-// Groundwork for Mac's Property Capture: the shared engine (src/gis/propertyCapture.ts), the same code
+// Landscape Logics for Mac's Property Capture: the shared engine (src/gis/propertyCapture.ts), the same code
 // Studio runs on the web and Windows, bundled by scripts/export-native-interop.mjs into the Mac app's
 // Resources/capture/ and run in a hidden web view (SharedCapture.swift). The Mac plugs in what only it
 // has: Apple's satellite, 3D Flyover and Look Around (rendered by MapKit and saved by the app), and
-// Apple's Vision for reading house numbers. @groundwork/platform is native-capture-platform.ts here.
+// Apple's Vision for reading house numbers. @landscapelogics/platform is native-capture-platform.ts here.
 import {
   runPropertyCapture,
   type AddressMatch,

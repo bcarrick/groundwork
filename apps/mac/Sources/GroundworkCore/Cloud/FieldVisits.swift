@@ -1,6 +1,6 @@
-// The visits Groundwork Field synced to the account, and importing one as a project of its own. The same records,
+// The visits Landscape Logics Field synced to the account, and importing one as a project of its own. The same records,
 // rules and project ids as the web app (src/cloud/fieldVisitModel.ts and src/app/fieldVisitImport.ts there), so a
-// visit imported on any platform is the same project everywhere. The package format is specified in the Groundwork
+// visit imported on any platform is the same project everywhere. The package format is specified in the Landscape Logics
 // Field repo (docs/field-visit-package.md).
 //
 // Firestore: users/{uid}/fieldVisits/{visitId}

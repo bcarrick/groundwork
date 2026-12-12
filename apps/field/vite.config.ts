@@ -48,8 +48,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig(({ mode }) => mode === 'google3d' ? {
   resolve: {
     alias: {
-      '@groundwork/platform': here('../web/platform.ts'),
-      '@groundwork/studio': here('../../packages/studio/src'),
+      '@landscapelogics/platform': here('../web/platform.ts'),
+      '@landscapelogics/studio': here('../../packages/studio/src'),
     },
   },
   plugins: [viteSingleFile()],
@@ -65,12 +65,12 @@ export default defineConfig(({ mode }) => mode === 'google3d' ? {
   // The shared Studio code imports this app's edition and platform layer by these names. Field's Studio runs in a
   // browser or WebView, so it uses the web app's browser platform layer.
   // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
-  define: buildStamp('Groundwork Field', here('./package.json')),
+  define: buildStamp('Landscape Logics Field', here('./package.json')),
   resolve: {
     alias: {
-      '@groundwork/edition': here('./edition.tsx'),
-      '@groundwork/platform': here('../web/platform.ts'),
-      '@groundwork/studio': here('../../packages/studio/src'),
+      '@landscapelogics/edition': here('./edition.tsx'),
+      '@landscapelogics/platform': here('../web/platform.ts'),
+      '@landscapelogics/studio': here('../../packages/studio/src'),
     },
   },
   plugins: mode === 'single' ? [react(), viteSingleFile()] : mode === 'native' ? [react()] : [react(), fieldOffline()],

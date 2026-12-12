@@ -1,5 +1,5 @@
 // The account's projects and clients in Firestore, read and written over REST in exactly the web app's layout
-// (src/cloud/sync.ts there), so the web app, Groundwork Windows and this app share one project list:
+// (src/cloud/sync.ts there), so the web app, Landscape Logics for Windows and this app share one project list:
 //
 //   users/{uid}/projects/{projectId}                 { meta, modified, version, chunks, deleted }
 //   users/{uid}/projects/{projectId}/chunks/{v}_{i}  { d }   the project JSON (web app shape) in pieces

@@ -1,7 +1,7 @@
-import { nativeFetchBytes, nativeFetchText } from '@groundwork/platform';
-import { fetchBuildings, IMAGERY_SOURCES } from '@groundwork/studio/gis/gis';
-import { fetch3DEP } from '@groundwork/studio/gis/lidar';
-import { fetchUSAStructuresNear, MONROE_COUNTY_PARCELS_URL, parcelRecordFromFeature, queryArcGIS } from '@groundwork/studio/gis/publicRecords';
+import { nativeFetchBytes, nativeFetchText } from '@landscapelogics/platform';
+import { fetchBuildings, IMAGERY_SOURCES } from '@landscapelogics/studio/gis/gis';
+import { fetch3DEP } from '@landscapelogics/studio/gis/lidar';
+import { fetchUSAStructuresNear, MONROE_COUNTY_PARCELS_URL, parcelRecordFromFeature, queryArcGIS } from '@landscapelogics/studio/gis/publicRecords';
 import { contains, distance, inParcel, openRing, projectPoint, validPosition, type Bounds, type JobPack, type Parcel, type Position, type RasterTile, type Visit } from './model';
 
 const NYS = 'https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer';

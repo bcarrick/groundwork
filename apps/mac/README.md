@@ -1,10 +1,10 @@
-# Groundwork Native
+# Landscape Logics for Mac
 
-A native Mac rewrite of Groundwork, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It saves designs as `.gwnative` files (Groundwork Native designs: the same JSON as the web version's `.groundwork.json` files, with their own icon and Kind in Finder, and a double-click opens them here). It still opens `.groundwork.json` files, and Save As can still write one for the web version.
+A native Mac rewrite of Landscape Logics, the 3D landscape design app, in Swift, SwiftUI and RealityKit. It saves designs as `.gwnative` files (Landscape Logics for Mac designs: the same JSON as the web version's `.groundwork.json` files, with their own icon and Kind in Finder, and a double-click opens them here). It still opens `.groundwork.json` files, and Save As can still write one for the web version.
 
 It lives in the groundwork monorepo as `apps/mac`, next to the web, Windows and Field apps. It is its own Swift package (open `apps/mac/Package.swift`), and it loads catalogs, the interop bundle and the LiDAR script generated from the shared TypeScript code (`npm run catalogs:native` and `npm run interop:native` at the top of the monorepo; the Checks workflow fails when they are out of date).
 
-Groundwork Native supports the full design workflow and connects to ChatGPT, Claude Desktop, and Claude Code. See [ROADMAP.md](ROADMAP.md) for architecture and project history and [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the Realtime Landscaping Architect comparison and feature locations.
+Landscape Logics for Mac supports the full design workflow and connects to ChatGPT, Claude Desktop, and Claude Code. See [ROADMAP.md](ROADMAP.md) for architecture and project history and [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the Realtime Landscaping Architect comparison and feature locations.
 
 ## Build and run
 
@@ -12,7 +12,7 @@ The app runs on macOS 15 or later. Building it needs Xcode 26, because it uses t
 
 ```bash
 scripts/build-app.sh
-open "build/Groundwork Native.app"
+open "build/Landscape Logics.app"
 ```
 
 The script builds a universal (Apple silicon and Intel) app, bundles the plant, object and material catalogs, draws the icon, and signs it ad hoc.
@@ -61,19 +61,19 @@ Choose **File > Capture Property from Address…** (Option-Command-N), type an a
 
 **Street View close-ups.** With a Google key, the capture also takes about 15 aimed close-ups from up to three panoramas in front of the house: the whole front, each half, the foundation beds, the front yard and both side yards (`street-level/closeups/`). Every Street View image records its panorama, heading, pitch, field of view and focal length, so a saved view in the design can be matched to it. The capture reports how many billable Street View images it used.
 
-**Lidar (US).** Turn on **USGS lidar** to measure the house and yard from the public 3DEP lidar survey: roof ridge and eave heights, the pitch and direction of each roof plane, every tree with its height and crown radius, a classified point cloud (`lidar/points.ply`) and a bare-earth mesh (`lidar/terrain_1m.obj`) in the same coordinates as `context.md`. The points come from the USGS cloud copy on AWS (only the pieces around the house, in seconds). Where the newest survey isn't on the cloud copy yet, the capture uses the newest one that is and says so in `context.md`; it downloads whole tiles from the USGS tile server (often 100 MB or more each) only when no survey there is on the cloud copy. Lidar runs alongside the images, and the progress screen shows its status on its own line, plus the time elapsed and a rough time left. The first time, the app sets up a small Python environment with laspy, numpy and pyproj in `~/Library/Application Support/Groundwork Native/lidar-venv` (Python 3 from the Xcode Command Line Tools). Site facts also use the USGS 1 m bare-earth elevation for the slope when it's available.
+**Lidar (US).** Turn on **USGS lidar** to measure the house and yard from the public 3DEP lidar survey: roof ridge and eave heights, the pitch and direction of each roof plane, every tree with its height and crown radius, a classified point cloud (`lidar/points.ply`) and a bare-earth mesh (`lidar/terrain_1m.obj`) in the same coordinates as `context.md`. The points come from the USGS cloud copy on AWS (only the pieces around the house, in seconds). Where the newest survey isn't on the cloud copy yet, the capture uses the newest one that is and says so in `context.md`; it downloads whole tiles from the USGS tile server (often 100 MB or more each) only when no survey there is on the cloud copy. Lidar runs alongside the images, and the progress screen shows its status on its own line, plus the time elapsed and a rough time left. The first time, the app sets up a small Python environment with laspy, numpy and pyproj in `~/Library/Application Support/Landscape Logics for Mac/lidar-venv` (Python 3 from the Xcode Command Line Tools). Site facts also use the USGS 1 m bare-earth elevation for the slope when it's available.
 
 **Landscape.** With lidar on, `context.md` lists the trees on the lot (front, back or side yard, position, height and crown spread) and patches of low planting such as shrubs and hedges, each with its ID (T1…, S1…) and the photos that show it.
 
-**Groundwork design.** When the capture finds the building, it also writes `<address>.gwnative` into the folder: the aerial photo and terrain, the house from its outline (with lidar heights and roof pitch when measured), the lot lines, neighboring buildings, trees and shrubs at their measured positions and sizes (species are placeholders), and a saved view matching each Street View photo. **Open in Groundwork** in the finished capture window opens it. The assistants' `render_3d` tool also takes a `fov` (horizontal degrees) to match a photo's field of view.
+**Landscape Logics design.** When the capture finds the building, it also writes `<address>.gwnative` into the folder: the aerial photo and terrain, the house from its outline (with lidar heights and roof pitch when measured), the lot lines, neighboring buildings, trees and shrubs at their measured positions and sizes (species are placeholders), and a saved view matching each Street View photo. **Open in Landscape Logics** in the finished capture window opens it. The assistants' `render_3d` tool also takes a `fov` (horizontal degrees) to match a photo's field of view.
 
-**Finishing it with an assistant.** Open the `.gwnative` design, connect Claude (**Assistants > Connect Claude**) or ChatGPT, attach `context.md` and the images it lists, and paste the survey message (`prompt-1-survey.txt`). Check the survey Claude writes and correct it, then paste the build message (`prompt-2-build.txt`). The assistant edits the open design through Groundwork's MCP tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is a Groundwork design, not a Blender script: the landscape first (each tree and shrub's species with a confidence), then the yard, then the house. Coordinates are meters from the building center with x east, y north and z up, the design's own coordinates. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
+**Finishing it with an assistant.** Open the `.gwnative` design, connect Claude (**Assistants > Connect Claude**) or ChatGPT, attach `context.md` and the images it lists, and paste the survey message (`prompt-1-survey.txt`). Check the survey Claude writes and correct it, then paste the build message (`prompt-2-build.txt`). The assistant edits the open design through Landscape Logics' MCP tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is a Landscape Logics design, not a Blender script: the landscape first (each tree and shrub's species with a confidence), then the yard, then the house. Coordinates are meters from the building center with x east, y north and z up, the design's own coordinates. Coverage (Quick, Standard, Detailed) sets how many 3D views are taken; Detailed rings are dense enough to try photogrammetry. Everything is fetched through each provider's official interface; imagery stays subject to their terms.
 
 ## Releasing
 
-GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `Groundwork-Native-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release, Apple silicon only), and for `mac-v*` tags (a universal, versioned release). To try a branch before it merges, run **Actions → Release · Mac → Run workflow** on it: that publishes a `mac-test-*` prerelease. macOS runner minutes cost ten times Linux minutes, so these builds don't run on their own for branches.
+GitHub Actions (`.github/workflows/release-mac.yml` at the top of the monorepo) builds `LandscapeLogics-Mac-<version>.dmg` with `scripts/release.sh` after every push to `main` that changes `apps/mac` (a `mac-build-<run>-<commit>` release, Apple silicon only), and for `mac-v*` tags (a universal, versioned release). To try a branch before it merges, run **Actions → Release · Mac → Run workflow** on it: that publishes a `mac-test-*` prerelease. macOS runner minutes cost ten times Linux minutes, so these builds don't run on their own for branches.
 
-Groundwork isn't in the paid Apple Developer Program, so these DMGs are signed ad hoc and not notarized. They run on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security. The Developer ID and notarization steps below only matter if that changes.
+Landscape Logics isn't in the paid Apple Developer Program, so these DMGs are signed ad hoc and not notarized. They run on any Mac once the first launch is allowed: right-click the app and choose **Open**, or use **Open Anyway** in System Settings > Privacy & Security. The Developer ID and notarization steps below only matter if that changes.
 
 ### Local release setup (Developer ID)
 
@@ -122,7 +122,7 @@ For a user-facing versioned release:
    git push origin mac-v0.2
    ```
 
-The workflow stops if an explicit `mac-v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing (and notarization, when the secrets are set) and packaging create or update a GitHub Release and upload `Groundwork-Native-<version>.dmg` as a release asset.
+The workflow stops if an explicit `mac-v*` tag and the app version do not match. For both a `main` push and a version tag, successful tests, signing (and notarization, when the secrets are set) and packaging create or update a GitHub Release and upload `LandscapeLogics-Mac-<version>.dmg` as a release asset.
 
 To download it, open this repository on GitHub, select **Releases** in the right-hand sidebar (or open the repository's **Releases** page), choose the tag, expand **Assets**, and download the `.dmg` file.
 
@@ -149,14 +149,14 @@ To download it, open this repository on GitHub, select **Releases** in the right
 
 ## Design with ChatGPT
 
-Connect Groundwork to ChatGPT through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). ChatGPT can inspect the project you share, search the catalog, report quantities, and request plan and 3D images. With write access it can also edit that project. Edits appear in Groundwork's undo history and use the existing project file format.
+Connect Landscape Logics to ChatGPT through [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). ChatGPT can inspect the project you share, search the catalog, report quantities, and request plan and 3D images. With write access it can also edit that project. Edits appear in Landscape Logics' undo history and use the existing project file format.
 
 ### Set up once
 
 You need a ChatGPT workspace that allows custom MCP servers, a private tunnel associated with that workspace, and a tunnel runtime key with **Tunnels Read + Use**. Whoever creates the tunnel needs **Tunnels Read + Manage**. Full read and write access is available on eligible Business, Enterprise, and Edu workspaces. Pro custom servers have read and fetch access. [ChatGPT workspace requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
-1. Install [OpenAI's tunnel client](https://github.com/openai/tunnel-client#install-with-homebrew) on the Mac running Groundwork. Create or select a private tunnel in [OpenAI Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels) and associate it with your ChatGPT workspace.
-2. In Groundwork, open **Assistants → ChatGPT…**. **Copy Tunnel Setup Command** uses the installed app's helper path. The example below assumes the app is in Applications and Terminal is using zsh.
+1. Install [OpenAI's tunnel client](https://github.com/openai/tunnel-client#install-with-homebrew) on the Mac running Landscape Logics. Create or select a private tunnel in [OpenAI Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels) and associate it with your ChatGPT workspace.
+2. In Landscape Logics, open **Assistants → ChatGPT…**. **Copy Tunnel Setup Command** uses the installed app's helper path. The example below assumes the app is in Applications and Terminal is using zsh.
 
    ```zsh
    read -r 'CONTROL_PLANE_TUNNEL_ID?Tunnel ID: '
@@ -164,7 +164,7 @@ You need a ChatGPT workspace that allows custom MCP servers, a private tunnel as
    printf '\n'
    export CONTROL_PLANE_API_KEY
 
-   groundwork_helper='/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp'
+   groundwork_helper='/Applications/Landscape Logics.app/Contents/Helpers/landscapelogics-mcp'
    tunnel-client init --sample sample_mcp_stdio_local --profile groundwork \
      --tunnel-id "$CONTROL_PLANE_TUNNEL_ID" \
      --mcp-command "'$groundwork_helper' --client chatgpt"
@@ -172,29 +172,29 @@ You need a ChatGPT workspace that allows custom MCP servers, a private tunnel as
    tunnel-client run --profile groundwork
    ```
 
-3. While the tunnel is running, open [ChatGPT Plugins](https://chatgpt.com/plugins) on the web. Select **+ → Add custom MCP server**. Name it **Groundwork Native**, choose **Tunnel**, and select your private tunnel. For this local stdio setup select **No authentication** for the server connection. The tunnel runtime uses its OpenAI key. Create and install the plugin for your use. [ChatGPT custom MCP setup](https://developers.openai.com/api/docs/guides/custom-mcp-server)
+3. While the tunnel is running, open [ChatGPT Plugins](https://chatgpt.com/plugins) on the web. Select **+ → Add custom MCP server**. Name it **Landscape Logics for Mac**, choose **Tunnel**, and select your private tunnel. For this local stdio setup select **No authentication** for the server connection. The tunnel runtime uses its OpenAI key. Create and install the plugin for your use. [ChatGPT custom MCP setup](https://developers.openai.com/api/docs/guides/custom-mcp-server)
 
 On later sessions, load the runtime key into `CONTROL_PLANE_API_KEY` in the current terminal and run `tunnel-client run --profile groundwork`.
 
 ### Share and verify a project
 
-1. Open a project in Groundwork and select **Assistants → ChatGPT… → Share This Project**. ChatGPT stays on that project while you work in other windows. If you ask ChatGPT to create a project, sharing moves to the new project.
-2. Start a chat, mention **@Groundwork Native**, and ask “Summarize the current site and show me the plan.” Check the project name and plan image. On a disposable project with write access, ask it to add a small patio, then undo the edit in Groundwork.
-3. Select **Stop Sharing** or close the shared project to end Groundwork's session. Keep one tunnel client running per tunnel ID while you use ChatGPT. Stop it with Control-C when you're done.
+1. Open a project in Landscape Logics and select **Assistants → ChatGPT… → Share This Project**. ChatGPT stays on that project while you work in other windows. If you ask ChatGPT to create a project, sharing moves to the new project.
+2. Start a chat, mention **@Landscape Logics for Mac**, and ask “Summarize the current site and show me the plan.” Check the project name and plan image. On a disposable project with write access, ask it to add a small patio, then undo the edit in Landscape Logics.
+3. Select **Stop Sharing** or close the shared project to end Landscape Logics' session. Keep one tunnel client running per tunnel ID while you use ChatGPT. Stop it with Control-C when you're done.
 
-The helper runs over stdio and Groundwork communicates with it over loopback. The private tunnel reaches OpenAI over an outbound connection. For local troubleshooting, the [tunnel client's development proxy](https://github.com/openai/tunnel-client/blob/master/docs/development.md#mcp-tunnel-proxy-test-patterns) can verify the helper with `tunnel-client dev proxy --mcp-command "'$groundwork_helper' --client chatgpt" --print-json`. A successful local test verifies the connector independently of ChatGPT workspace access.
+The helper runs over stdio and Landscape Logics communicates with it over loopback. The private tunnel reaches OpenAI over an outbound connection. For local troubleshooting, the [tunnel client's development proxy](https://github.com/openai/tunnel-client/blob/master/docs/development.md#mcp-tunnel-proxy-test-patterns) can verify the helper with `tunnel-client dev proxy --mcp-command "'$groundwork_helper' --client chatgpt" --print-json`. A successful local test verifies the connector independently of ChatGPT workspace access.
 
 ### Use Codex locally in the ChatGPT desktop app
 
-For a local Codex chat, add a server under **Settings → MCP servers → Add server** and choose **STDIO**. Name it `groundwork-native`, set the command to `/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp`, and add `--client` and `chatgpt` as two arguments. Save and restart when prompted. Share a project in Groundwork, then use `/mcp` to check the connection in a new local Codex chat. Hosted ChatGPT Chat and Work use the private tunnel setup above. [Local MCP settings](https://learn.chatgpt.com/docs/extend/mcp)
+For a local Codex chat, add a server under **Settings → MCP servers → Add server** and choose **STDIO**. Name it `landscapelogics-mac`, set the command to `/Applications/Landscape Logics.app/Contents/Helpers/landscapelogics-mcp`, and add `--client` and `chatgpt` as two arguments. Save and restart when prompted. Share a project in Landscape Logics, then use `/mcp` to check the connection in a new local Codex chat. Hosted ChatGPT Chat and Work use the private tunnel setup above. [Local MCP settings](https://learn.chatgpt.com/docs/extend/mcp)
 
 ## Design with Claude
 
-Groundwork Native includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version plus `export_ar`, which saves a USDZ for AR Quick Look or a GLB.
+Landscape Logics for Mac includes a connector that lets Claude Desktop or Claude Code design in the app, with the same 18 tools as the web version plus `export_ar`, which saves a USDZ for AR Quick Look or a GLB.
 
-1. Choose **Groundwork Native > Add Connector to Claude Desktop**, then restart Claude Desktop. (For Claude Code: `claude mcp add groundwork-native -- "/Applications/Groundwork Native.app/Contents/Helpers/groundwork-mcp"`.)
-2. Open or create a project and choose **Assistants → Connect Claude** in the toolbar. The Assistants button shows connection status. Groundwork remembers the Claude setting and reconnects next time.
-3. Ask Claude to design. If Groundwork is closed, the connector opens it.
+1. Choose **Landscape Logics for Mac > Add Connector to Claude Desktop**, then restart Claude Desktop. (For Claude Code: `claude mcp add landscapelogics-mac -- "/Applications/Landscape Logics.app/Contents/Helpers/landscapelogics-mcp"`.)
+2. Open or create a project and choose **Assistants → Connect Claude** in the toolbar. The Assistants button shows connection status. Landscape Logics remembers the Claude setting and reconnects next time.
+3. Ask Claude to design. If Landscape Logics is closed, the connector opens it.
 
 Claude works on the project window it opened with new_project, or otherwise the frontmost project window. Each change is one undo step named after the tool (for example "Claude: Add Object").
 
@@ -206,7 +206,7 @@ Both connectors listen only on your Mac (127.0.0.1) and reject browser connectio
 |---|---|
 | `Sources/GroundworkCore` | Model, geometry, catalogs, units, and shared assistant tools |
 | `Sources/GroundworkApp` | SwiftUI documents, plan canvas, RealityKit scene, inspector, renderers, and assistant bridge |
-| `Sources/GroundworkConnector` | `groundwork-mcp`, the stdio server bundled in the app's Helpers folder |
+| `Sources/GroundworkConnector` | `landscapelogics-mcp`, the stdio server bundled in the app's Helpers folder |
 | `Tests/GroundworkCoreTests` | Tests, including a lossless round trip of a web project |
 | `App/Info.plist` | App bundle settings |
 | `scripts/` | Build script and icon generator |

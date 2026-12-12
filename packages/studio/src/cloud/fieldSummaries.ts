@@ -1,4 +1,4 @@
-// Reviewed AI field summaries saved by Groundwork Field (iOS/Android), read-only on the web.
+// Reviewed AI field summaries saved by Landscape Logics Field (iOS/Android), read-only on the web.
 //
 // Firestore: users/{uid}/projects/{projectId}/fieldSummaries/{mobile UUID}
 //   { schemaVersion: 1, text: string, visitId: string, reviewedAt: server timestamp }

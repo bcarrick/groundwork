@@ -1,5 +1,5 @@
 // Renders Google Photorealistic 3D Tiles (Map Tiles API) offscreen with three.js and 3d-tiles-renderer,
-// for Property Capture's 3D views on Windows and the web (Groundwork Native uses Apple's Flyover).
+// for Property Capture's 3D views on Windows and the web (Landscape Logics for Mac uses Apple's Flyover).
 //
 // - Billing: Google bills only the root tileset request, and one TilesRenderer makes one, so a whole
 //   capture costs one request (1,000 a month are free).
@@ -8,7 +8,7 @@
 // - Each view carries Google's attribution, as its policies ask: the Google Maps name and the data
 //   providers of the tiles in view, along the bottom.
 // The web and Windows load it with import() through google3dStudio.ts (which supplies the Draco
-// decoder files), so the unit tests (Node) never load three.js; Groundwork Native runs the same code
+// decoder files), so the unit tests (Node) never load three.js; Landscape Logics for Mac runs the same code
 // in a hidden web view (scripts/native-google3d-entry.ts, bundled by scripts/export-native-interop.mjs).
 
 import * as THREE from 'three';

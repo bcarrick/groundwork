@@ -98,7 +98,7 @@ private struct HeaderBar: View {
                         .padding(6)
                         .background(palette.primaryBg)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                    Text("Groundwork Field")
+                    Text("Landscape Logics Field")
                         .font(.headline)
                         .foregroundColor(palette.ink)
                 }
@@ -1077,12 +1077,12 @@ private struct PackTabView: View {
                     if store.cloudAccount != nil {
                         Button("Link CRM project") { showCloudProjects = true }
                     }
-                    Button(store.cloudAccount == nil ? "Sign in to Groundwork" : "Sync visit to Studio") {
+                    Button(store.cloudAccount == nil ? "Sign in to Landscape Logics" : "Sync visit to Studio") {
                         store.queueCloudVisit(visit.id)
                     }
                     Text(store.syncLabel(for: visit)).font(.caption).foregroundColor(palette.muted)
                 }
-                Text("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.")
+                Text("Export the Landscape Logics visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.")
                     .font(.caption).foregroundColor(palette.muted)
                 HStack(spacing: 8) {
                     Button { store.exportActiveVisitZIP() } label: {
@@ -1230,8 +1230,8 @@ private struct FieldSettingsView: View {
             }
 
             FieldCard(palette: palette) {
-                Text("Groundwork cloud sync").font(.headline).foregroundColor(palette.ink)
-                Text("Open a visit’s Job pack to sync it to Studio with your Groundwork account.")
+                Text("Landscape Logics cloud sync").font(.headline).foregroundColor(palette.ink)
+                Text("Open a visit’s Job pack to sync it to Studio with your Landscape Logics account.")
                     .font(.caption).foregroundColor(palette.muted)
                 if FieldCrm.isAvailable {
                     Button(store.cloudAccount.map { "Signed in as " + $0 } ?? "Sign in with Google") {
@@ -1312,14 +1312,14 @@ private struct PrivacyView: View {
             Text("Privacy and data").font(.title2.bold()).foregroundColor(palette.ink)
             FieldCard(palette: palette) {
                 Text("Field records").font(.headline).foregroundColor(palette.ink)
-                Text("Groundwork uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.")
+                Text("Landscape Logics uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.")
                     .font(.caption).foregroundColor(palette.muted)
                 Text("Map and sync services").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
-                Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Groundwork account you signed in with.")
+                Text("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Landscape Logics account you signed in with.")
                     .font(.caption).foregroundColor(palette.muted)
                 if FieldNoteSummary.isAvailable {
                     Text("AI note summaries").font(.headline).foregroundColor(palette.ink).padding(.top, 4)
-                    Text("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Groundwork project.")
+                    Text("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Landscape Logics project.")
                         .font(.caption).foregroundColor(palette.muted)
                 }
             }
@@ -1338,7 +1338,7 @@ private struct SyncInboxView: View {
             Text("Sync inbox").font(.title2.bold()).foregroundColor(palette.ink)
             FieldCard(palette: palette) {
                 if store.cloudAccount == nil && (store.teamKey.isEmpty || store.serverUrl.isEmpty) {
-                    Text("Sign in to Groundwork in Field settings to see your synced visits.")
+                    Text("Sign in to Landscape Logics in Field settings to see your synced visits.")
                         .font(.caption).foregroundColor(palette.muted)
                     Button("Open Field settings") { store.go(.settings) }
                         .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)

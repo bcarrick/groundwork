@@ -519,7 +519,7 @@ struct Context {
         var obj = project.objects[idx]
         guard !project.isLocked(obj) else { throw ToolError("Unlock this object in Design Objects before editing it.") }
         if case .other(let type, _) = obj, type != "markup", type != "stringLights" {
-            throw ToolError("Objects of type \(obj.type) can't be edited in Groundwork Native yet.")
+            throw ToolError("Objects of type \(obj.type) can't be edited in Landscape Logics for Mac yet.")
         }
         var raw = toJSON(obj)
         if raw["water"] != nil, let depth = try optLen(a["water_depth"], "water_depth") {

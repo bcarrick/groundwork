@@ -1,4 +1,4 @@
-// @groundwork/platform for Property Capture inside Groundwork for Mac. The Mac runs the shared capture
+// @landscapelogics/platform for Property Capture inside Landscape Logics for Mac. The Mac runs the shared capture
 // engine (src/gis/propertyCapture.ts) in a hidden web view (apps/mac Sources/GroundworkCore/PropertyCapture/
 // SharedCapture.swift); every native call here is a message the app answers: network requests go out
 // through URLSession (no CORS, no referrer), files are written into the capture folder, and lidar runs in
@@ -13,7 +13,7 @@ declare global {
 /** Sends a message to the app and waits for its answer (WKScriptMessageHandlerWithReply). */
 export async function call<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
   const handler = window.webkit?.messageHandlers?.gwcap;
-  if (!handler) throw new Error('Groundwork for Mac isn’t connected to this page.');
+  if (!handler) throw new Error('Landscape Logics for Mac isn’t connected to this page.');
   return (await handler.postMessage({ type, ...payload })) as T;
 }
 
@@ -26,7 +26,7 @@ export function post(type: string, payload: Record<string, unknown> = {}) {
   }
 }
 
-/** Requests go through the app, the way Groundwork for Windows sends them through Tauri. */
+/** Requests go through the app, the way Landscape Logics for Windows sends them through Tauri. */
 export function isTauri(): boolean {
   return true;
 }

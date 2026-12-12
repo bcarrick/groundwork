@@ -1,4 +1,4 @@
-// The Field visits inbox on the Mac: the visits Groundwork Field synced to the signed-in account, checked again every
+// The Field visits inbox on the Mac: the visits Landscape Logics Field synced to the signed-in account, checked again every
 // 30 seconds while the inbox is on screen, and imported with the web app's rules (src/app/fieldVisitImport.ts):
 //  - one project per visit revision, with the same id as the web app's import, so importing a revision again (here,
 //    on another computer or on the web) opens the first import instead of making a copy;

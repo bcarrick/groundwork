@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { store, useStore } from '../app/store';
 import { forceCloseApp, isCloseBypassed } from '../app/commands';
 import { flushSave } from '../app/persistence';
-import { onCloseRequestedNative, setWindowTitleNative } from '@groundwork/platform';
+import { onCloseRequestedNative, setWindowTitleNative } from '@landscapelogics/platform';
 import { Home } from './Home';
 import { Editor } from './Editor';
 import { MobileEditor } from './MobileEditor';
@@ -10,7 +10,7 @@ import { useMobileLayout } from './device';
 import './mobile.css';
 import { Dialogs } from './Dialogs';
 import { PropertyCaptureHost } from '../gis/PropertyCaptureDialog';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 
 export function App() {
   const screen = useStore((s) => s.screen);
@@ -25,7 +25,7 @@ export function App() {
   const gate = edition.useAccountGate();
 
   useEffect(() => {
-    const title = screen === 'editor' ? `${dirty ? '● ' : ''}${projectName || 'Untitled'} — Groundwork` : 'Groundwork';
+    const title = screen === 'editor' ? `${dirty ? '● ' : ''}${projectName || 'Untitled'} — Landscape Logics` : 'Landscape Logics';
     document.title = title;
     void setWindowTitleNative(title);
   }, [screen, projectName, dirty]);

@@ -10,7 +10,7 @@ using Windows.UI;
 namespace Groundwork;
 
 /// <summary>
-/// Groundwork's window: a Mica title bar with the app's menus (File, Edit, View, Design, Tools, Help), the native
+/// Landscape Logics' window: a Mica title bar with the app's menus (File, Edit, View, Design, Tools, Help), the native
 /// dialogs, and the 3D design surface (the shared Studio page) in WebView2 below it.
 /// </summary>
 public sealed class MainWindow : Window
@@ -39,13 +39,13 @@ public sealed class MainWindow : Window
     private bool _homeShown;
     private bool _allowClose;
     private bool _pageReady;
-    private string _projectTitle = "Groundwork";
+    private string _projectTitle = "Landscape Logics";
     private string? _pendingOpenPath;
     private DispatcherQueueTimerHandle? _closeWatchdog;
 
     public MainWindow()
     {
-        Title = "Groundwork";
+        Title = "Landscape Logics";
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -85,7 +85,7 @@ public sealed class MainWindow : Window
 
         _titleText = new TextBlock
         {
-            Text = "Groundwork",
+            Text = "Landscape Logics",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(16, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -119,7 +119,7 @@ public sealed class MainWindow : Window
         Grid.SetRow(_home, 2);
         _root.Children.Add(_home);
 
-        _loadingText = new TextBlock { Text = "Starting Groundwork…", HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.8 };
+        _loadingText = new TextBlock { Text = "Starting Landscape Logics…", HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.8 };
         _loading = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 0x14, 0x17, 0x15)) };
         var loadingStack = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         loadingStack.Children.Add(new ProgressRing { IsActive = true, Width = 36, Height = 36 });
@@ -155,7 +155,7 @@ public sealed class MainWindow : Window
 
             if (Services.ProfileMigration.NeedsMigration())
             {
-                _loadingText.Text = "Bringing over your projects from the previous Groundwork…";
+                _loadingText.Text = "Bringing over your projects from the previous Landscape Logics…";
                 await Task.Run(Services.ProfileMigration.CopyTauriProfile);
             }
 
@@ -220,8 +220,8 @@ public sealed class MainWindow : Window
             if (devUrl == null && !File.Exists(Path.Combine(AppPaths.WebDir, "index.html")))
             {
                 _loading.Visibility = Visibility.Collapsed;
-                ShowInfo(InfoBarSeverity.Error, "Groundwork's design files are missing",
-                    "Reinstall Groundwork, or build the page with `npm run build -w @groundwork/winui` before building the app.", null, null);
+                ShowInfo(InfoBarSeverity.Error, "Landscape Logics' design files are missing",
+                    "Reinstall Landscape Logics, or build the page with `npm run build -w @landscapelogics/winui` before building the app.", null, null);
                 return;
             }
             core.Navigate(devUrl ?? $"http://{AppHost}/index.html");
@@ -230,7 +230,7 @@ public sealed class MainWindow : Window
         {
             Log.Error("WebView2 startup failed", ex);
             _loading.Visibility = Visibility.Collapsed;
-            ShowInfo(InfoBarSeverity.Error, "Groundwork couldn't start its design view", ex.Message, null, null);
+            ShowInfo(InfoBarSeverity.Error, "Landscape Logics couldn't start its design view", ex.Message, null, null);
         }
     }
 
@@ -253,7 +253,7 @@ public sealed class MainWindow : Window
     {
         _loading.Visibility = Visibility.Collapsed;
         ShowInfo(InfoBarSeverity.Error, "Microsoft Edge WebView2 is needed",
-            "Groundwork's 3D design view runs on WebView2, which comes with Windows 11. Install it, then reopen Groundwork.",
+            "Landscape Logics' 3D design view runs on WebView2, which comes with Windows 11. Install it, then reopen Landscape Logics.",
             "Get WebView2", () => Services.Shell.OpenUrl("https://developer.microsoft.com/microsoft-edge/webview2/"));
     }
 
@@ -337,7 +337,7 @@ public sealed class MainWindow : Window
     {
         if (!_pageReady)
         {
-            ShowInfo(InfoBarSeverity.Informational, "Groundwork is still starting", "Try that again in a moment.", null, null);
+            ShowInfo(InfoBarSeverity.Informational, "Landscape Logics is still starting", "Try that again in a moment.", null, null);
             return;
         }
         if (Capture == null)
@@ -353,7 +353,7 @@ public sealed class MainWindow : Window
         if (Capture != null) Capture.OnDone(done);
     }
 
-    /// <summary>A capture finished while Groundwork's main window was minimized or behind.</summary>
+    /// <summary>A capture finished while Landscape Logics' main window was minimized or behind.</summary>
     internal void NotifyCaptureFinished(string address) =>
         ShowInfo(InfoBarSeverity.Success, "Property capture finished", address, "Show", OpenCaptureWindow);
 
@@ -365,7 +365,7 @@ public sealed class MainWindow : Window
 
     internal void SetProjectTitle(string title)
     {
-        _projectTitle = string.IsNullOrWhiteSpace(title) ? "Groundwork" : title;
+        _projectTitle = string.IsNullOrWhiteSpace(title) ? "Landscape Logics" : title;
         Title = _projectTitle;
         _titleText.Text = _projectTitle;
     }
@@ -416,8 +416,8 @@ public sealed class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = _root.XamlRoot,
-            Title = "Groundwork isn't responding",
-            Content = "The design view didn't answer. Close Groundwork anyway? Changes from the last few seconds may not be saved.",
+            Title = "Landscape Logics isn't responding",
+            Content = "The design view didn't answer. Close Landscape Logics anyway? Changes from the last few seconds may not be saved.",
             PrimaryButtonText = "Close anyway",
             CloseButtonText = "Keep waiting",
             DefaultButton = ContentDialogButton.Close,
@@ -470,18 +470,18 @@ public sealed class MainWindow : Window
         }
         if (!_pageReady)
         {
-            ShowInfo(InfoBarSeverity.Informational, "Groundwork is still starting", "Try that again in a moment.", null, null);
+            ShowInfo(InfoBarSeverity.Informational, "Landscape Logics is still starting", "Try that again in a moment.", null, null);
             return;
         }
         _bridge?.PostEvent("command", new JsonObject { ["id"] = id });
     }
 
-    /// <summary>Tools → Add Groundwork to Claude Desktop: writes the connector into Claude's config file.</summary>
+    /// <summary>Tools → Add Landscape Logics to Claude Desktop: writes the connector into Claude's config file.</summary>
     internal Services.ClaudeDesktop.Outcome AddToClaudeDesktop()
     {
         var outcome = Services.ClaudeDesktop.AddConnector();
         ShowInfo(outcome.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error,
-            outcome.Ok ? "Added to Claude Desktop" : "Couldn't add Groundwork to Claude Desktop",
+            outcome.Ok ? "Added to Claude Desktop" : "Couldn't add Landscape Logics to Claude Desktop",
             outcome.Message,
             outcome.Files.Count > 0 ? "Show config file" : null,
             outcome.Files.Count > 0 ? () => Services.Shell.OpenInExplorer(outcome.Files[0]) : null);
@@ -494,19 +494,19 @@ public sealed class MainWindow : Window
         try { webView = CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch { webView = "not installed"; }
         var text = new StackPanel { Spacing = 6 };
-        text.Children.Add(new TextBlock { Text = $"Groundwork for Windows {AppPaths.Version}", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        text.Children.Add(new TextBlock { Text = $"Landscape Logics for Windows {AppPaths.Version}", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         text.Children.Add(new TextBlock { Text = "3D landscape and outdoor living design.", TextWrapping = TextWrapping.Wrap });
         text.Children.Add(new TextBlock
         {
-            Text = $"Native WinUI 3 app (Windows App SDK, .NET {Environment.Version.ToString(2)}). The 3D design surface is Groundwork Studio running in Microsoft Edge WebView2 {webView}.",
+            Text = $"Native WinUI 3 app (Windows App SDK, .NET {Environment.Version.ToString(2)}). The 3D design surface is Landscape Logics Studio running in Microsoft Edge WebView2 {webView}.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75,
         });
-        text.Children.Add(new TextBlock { Text = "Designs open in Groundwork on the web, Mac and Windows.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
+        text.Children.Add(new TextBlock { Text = "Designs open in Landscape Logics on the web, Mac and Windows.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
         var dialog = new ContentDialog
         {
             XamlRoot = _root.XamlRoot,
-            Title = "About Groundwork",
+            Title = "About Landscape Logics",
             Content = text,
             CloseButtonText = "OK",
             DefaultButton = ContentDialogButton.Close,
@@ -516,7 +516,7 @@ public sealed class MainWindow : Window
 
     // ------------------------------------------------------------------ opening files
 
-    /// <summary>A file opened from Explorer while Groundwork was already running, or from File → Open Recent.</summary>
+    /// <summary>A file opened from Explorer while Landscape Logics was already running, or from File → Open Recent.</summary>
     internal void BringToFrontAndOpen(string? path)
     {
         if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized) p.Restore();

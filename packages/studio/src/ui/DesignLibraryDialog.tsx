@@ -1,4 +1,4 @@
-// Design Library, as in Groundwork Native (DesignLibrarySheet there): import a library pack, see the installed
+// Design Library, as in Landscape Logics for Mac (DesignLibrarySheet there): import a library pack, see the installed
 // libraries, and place a preset or a CAD symbol at the site's center.
 import { useState } from 'react';
 import { BookOpen, Upload } from 'lucide-react';

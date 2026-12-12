@@ -1,6 +1,6 @@
 // First-use tool tips: a short coach mark the first time each tool, shape or mode is used.
 //
-// The same catalogue drives Groundwork Windows and Groundwork Native (see the "First-Use Tool Tips" doc), so
+// The same catalogue drives Landscape Logics for Windows and Landscape Logics for Mac (see the "First-Use Tool Tips" doc), so
 // keep ids stable. Key names use tokens rendered per platform: "Mod" = ⌘ on a Mac, Ctrl elsewhere.
 import { useEffect, useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';

@@ -166,7 +166,7 @@ function drawSheetHeader(doc: jsPDF, title: string, subtitle: string, project: P
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(215, 232, 222);
-  doc.text(`${cfg.company || 'Groundwork Landscape Studio'}  •  ${subtitle}`, 0.5, 0.54);
+  doc.text(`${cfg.company || 'Landscape Logics Landscape Studio'}  •  ${subtitle}`, 0.5, 0.54);
 
   // Badge on right
   doc.setFillColor(255, 255, 255);

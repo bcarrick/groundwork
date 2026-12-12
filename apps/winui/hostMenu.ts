@@ -1,9 +1,9 @@
 // The native window's menu bar and title bar (MainWindow.cs) drive Studio through this file: the app sends a
 // 'command' event with a menu item's id, and this page tells the app what the menus should show (which items are
 // on, checked or greyed out) whenever Studio's state changes.
-import { store, setStage, type AppState } from '@groundwork/studio/app/store';
-import { isFeatureOn, setFeature } from '@groundwork/studio/app/featureState';
-import type { FeatureId } from '@groundwork/studio/app/features';
+import { store, setStage, type AppState } from '@landscapelogics/studio/app/store';
+import { isFeatureOn, setFeature } from '@landscapelogics/studio/app/featureState';
+import type { FeatureId } from '@landscapelogics/studio/app/features';
 import {
   copySelection,
   cutSelection,
@@ -23,9 +23,9 @@ import {
   importFlow,
   exportFlow,
   guardUnsaved,
-} from '@groundwork/studio/app/commands';
-import { openAndKeep, parseProjectText } from '@groundwork/studio/app/persistence';
-import type { StageId } from '@groundwork/studio/model/types';
+} from '@landscapelogics/studio/app/commands';
+import { openAndKeep, parseProjectText } from '@landscapelogics/studio/app/persistence';
+import type { StageId } from '@landscapelogics/studio/model/types';
 import { notifyHost, onHostEvent } from './host';
 import { nativeInspectorOn, toggleNativeInspector } from './inspectorBridge';
 
@@ -290,7 +290,7 @@ export function runHostCommand(id: string): void {
   }
 }
 
-/** Opens a design file the app read from disk (File → Open Recent, or a file opened while Groundwork was running). */
+/** Opens a design file the app read from disk (File → Open Recent, or a file opened while Landscape Logics was running). */
 function openFileFromHost(payload: { path: string; text: string }) {
   guardUnsaved('open-file', async () => {
     try {

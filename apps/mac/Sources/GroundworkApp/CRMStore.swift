@@ -1,5 +1,5 @@
 // Central CRM store: persists Client Directory, Company Brand Profile, and watched project folders
-// to ~/Library/Application Support/Groundwork Native/crm.json, and scans .gwnative/.groundwork.json
+// to ~/Library/Application Support/Landscape Logics for Mac/crm.json, and scans .gwnative/.groundwork.json
 // files + open Editor windows into live ProjectSummary cards for the Pipeline & Client views.
 
 import AppKit
@@ -68,7 +68,7 @@ final class CRMStore {
     private static var storeURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("Groundwork Native", isDirectory: true).appendingPathComponent("crm.json")
+        return base.appendingPathComponent("Landscape Logics for Mac", isDirectory: true).appendingPathComponent("crm.json")
     }
 
     static var defaultProjectsFolder: URL {
@@ -77,7 +77,7 @@ final class CRMStore {
     }
 
     static var capturesFolder: URL {
-        defaultProjectsFolder.appendingPathComponent("Groundwork Property Captures", isDirectory: true)
+        defaultProjectsFolder.appendingPathComponent("Landscape Logics Property Captures", isDirectory: true)
     }
 
     private init() {
@@ -110,7 +110,7 @@ final class CRMStore {
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             try enc.encode(db).write(to: url, options: .atomic)
         } catch {
-            NSLog("Groundwork CRM save failed: \(error)")
+            NSLog("Landscape Logics CRM save failed: \(error)")
         }
     }
 
@@ -357,7 +357,7 @@ final class CRMStore {
             .sorted { ($0.nextFollowUpDate ?? "9999") < ($1.nextFollowUpDate ?? "9999") }
     }
 
-    /// Whether a project is one of the signed-in account's (synced with the web app and Groundwork Windows).
+    /// Whether a project is one of the signed-in account's (synced with the web app and Landscape Logics for Windows).
     func isAccountProject(_ summary: ProjectSummary) -> Bool {
         guard let url = summary.url, let folder = AccountStore.shared.projectsFolder else { return false }
         return url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path
@@ -370,7 +370,7 @@ final class CRMStore {
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         } catch {
-            NSLog("Groundwork: couldn't move \(url.path) to the Trash: \(error)")
+            NSLog("Landscape Logics: couldn't move \(url.path) to the Trash: \(error)")
             return
         }
         if inAccount { AccountSync.shared.projectDeleted(summary.projectID) }
@@ -495,7 +495,7 @@ final class CRMStore {
         crm.addActivity(source != nil ? "Created design option from \(source!.name)" : sourceURL != nil ? "Created design option from \(sourceURL!.deletingPathExtension().lastPathComponent)" : "Project created", kind: .stage)
         proj.crm = crm
 
-        // Signed in, new projects belong to the account (synced with the web app and Groundwork Windows).
+        // Signed in, new projects belong to the account (synced with the web app and Landscape Logics for Windows).
         let folder = AccountStore.shared.projectsFolder ?? Self.defaultProjectsFolder
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName = safe.isEmpty ? "New Landscape Project" : safe
@@ -513,7 +513,7 @@ final class CRMStore {
             NSDocumentController.shared.openDocument(withContentsOf: dest, display: true) { _, _, _ in }
             return dest
         } catch {
-            NSLog("Groundwork: failed to create project at \(dest): \(error)")
+            NSLog("Landscape Logics: failed to create project at \(dest): \(error)")
             return nil
         }
     }

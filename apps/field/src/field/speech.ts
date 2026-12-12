@@ -38,7 +38,7 @@ export async function prepareSpeech(progress: (s: string) => void) {
     progress(message);
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(180_000) });
     if (!response.ok || (response.headers.get('content-type') ?? '').includes('text/html')) {
-      throw new Error('This Groundwork server is missing its English speech assets.');
+      throw new Error('This Landscape Logics server is missing its English speech assets.');
     }
     await cache.put(url, response);
   }

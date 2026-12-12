@@ -2,7 +2,7 @@
 // The app sends { name: 'page-call', payload: { id, method, args } } and this page answers with a 'page-result'
 // message (see PageCalls in HostBridge.cs). Projects live in the page's storage (IndexedDB, synced to the account),
 // so the list and every change to it go through Studio's own persistence code.
-import { store } from '@groundwork/studio/app/store';
+import { store } from '@landscapelogics/studio/app/store';
 import {
   listProjects,
   loadProject,
@@ -11,9 +11,9 @@ import {
   duplicateProject,
   deleteProject,
   exportSavedProject,
-} from '@groundwork/studio/app/persistence';
-import { stageMeta } from '@groundwork/studio/crm/types';
-import { buildDemoProject } from '@groundwork/studio/demo/demo';
+} from '@landscapelogics/studio/app/persistence';
+import { stageMeta } from '@landscapelogics/studio/crm/types';
+import { buildDemoProject } from '@landscapelogics/studio/demo/demo';
 import { notifyHost, onHostEvent } from './host';
 import { captureMethods } from './captureBridge';
 import { inspectorMethods } from './inspectorBridge';

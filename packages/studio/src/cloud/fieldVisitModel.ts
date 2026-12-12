@@ -1,10 +1,10 @@
-// Field visits saved by Groundwork Field (iOS/Android): the document shape and the pure rules around it.
+// Field visits saved by Landscape Logics Field (iOS/Android): the document shape and the pure rules around it.
 // No Firebase or storage imports here, so the unit tests (tests/unit) can run it directly.
 //
 // Firestore: users/{uid}/fieldVisits/{visitId}
 //   { schemaVersion: 1, title, revision, projectId ('' if unlinked), updatedAt (timestamp), bytes, packageId }
 // Storage:   users/{uid}/fieldVisits/{visitId}/{packageId}   a ZIP with the visit's .gwnative design inside.
-// The package and this record are specified in the Groundwork Field repo: docs/field-visit-package.md.
+// The package and this record are specified in the Landscape Logics Field repo: docs/field-visit-package.md.
 
 export const FIELD_VISIT_SCHEMA = 1;
 
@@ -105,7 +105,7 @@ export function resolveLink<P extends LinkableProject>(visit: Pick<FieldVisit, '
 /**
  * What to tell the designer when a package download fails, from the Storage error code. `online` is
  * navigator.onLine: when the SDK gives up retrying while the browser is online, the request was most likely
- * blocked before it reached Groundwork (the bucket's CORS setting doesn't allow this site, or a network filter).
+ * blocked before it reached Landscape Logics (the bucket's CORS setting doesn't allow this site, or a network filter).
  */
 export function downloadErrorMessage(code: string, online: boolean, fallback: string): string {
   if (code === 'storage/object-not-found') return 'The visit’s package isn’t in the cloud yet. Wait for the phone to finish uploading, then try again.';
@@ -113,7 +113,7 @@ export function downloadErrorMessage(code: string, online: boolean, fallback: st
   if (code === 'storage/cannot-slice-blob' || code === 'storage/server-file-wrong-size') return 'The package changed while downloading. Try again.';
   if (code === 'storage/retry-limit-exceeded' || code === 'storage/unknown') {
     return online
-      ? 'The download was blocked before it reached Groundwork. Cloud Storage probably isn’t set to allow downloads from this site (its CORS setting); whoever manages Groundwork’s Firebase project can fix that. Then try again.'
+      ? 'The download was blocked before it reached Landscape Logics. Cloud Storage probably isn’t set to allow downloads from this site (its CORS setting); whoever manages Landscape Logics’s Firebase project can fix that. Then try again.'
       : 'You’re offline. Connect to the internet and try again.';
   }
   if (code === 'storage/canceled') return 'The download was canceled. Try again.';

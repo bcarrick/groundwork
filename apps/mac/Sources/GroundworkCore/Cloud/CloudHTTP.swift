@@ -26,7 +26,7 @@ public enum CloudError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notConfigured:
-            "Sign-in isn’t set up for Groundwork Native yet: add the desktop OAuth client ID and secret in CloudConfig.swift."
+            "Sign-in isn’t set up for Landscape Logics for Mac yet: add the desktop OAuth client ID and secret in CloudConfig.swift."
         case .network(let message): message
         case .server(let status, let message): message.isEmpty ? "The server answered with an error (HTTP \(status))." : message
         case .interrupted: "Sign-in was interrupted. Try again."

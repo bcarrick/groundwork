@@ -22,7 +22,7 @@ final class GroundworkAppDelegate: NSObject, NSApplicationDelegate {
         if dirty.count == 1, let name = names.first {
             alert.messageText = "Do you want to save the changes made to “\(name)” before quitting?"
         } else {
-            alert.messageText = "You have \(dirty.count) Groundwork projects with unsaved changes."
+            alert.messageText = "You have \(dirty.count) Landscape Logics projects with unsaved changes."
         }
         alert.informativeText = "Your changes will be lost if you quit without saving."
         alert.addButton(withTitle: "Save & Quit")

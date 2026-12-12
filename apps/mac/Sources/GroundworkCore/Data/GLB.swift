@@ -156,7 +156,7 @@ public enum GLB {
         mutating func finish() -> Data {
             while bin.count % 4 != 0 { bin.append(0) }
             var json: [String: Any] = [
-                "asset": ["version": "2.0", "generator": "Groundwork Native"],
+                "asset": ["version": "2.0", "generator": "Landscape Logics for Mac"],
                 "scene": 0,
                 "scenes": [["name": scene.name, "nodes": nodes.isEmpty ? [] : [0]]],
                 "nodes": nodes,

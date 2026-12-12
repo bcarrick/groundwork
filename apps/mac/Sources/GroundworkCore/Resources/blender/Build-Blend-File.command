@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the .blend file from this Groundwork export. Double-click to run.
+# Builds the .blend file from this Landscape Logics export. Double-click to run.
 cd "$(dirname "$0")" || exit 1
 BLENDER=""
 for c in "/Applications/Blender.app/Contents/MacOS/Blender" "$HOME/Applications/Blender.app/Contents/MacOS/Blender"; do

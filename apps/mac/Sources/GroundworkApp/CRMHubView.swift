@@ -41,7 +41,7 @@ struct CRMHubView: View {
     }
 
     var body: some View {
-        // Like the web app's Home: the projects and clients belong to the signed-in Groundwork account.
+        // Like the web app's Home: the projects and clients belong to the signed-in Landscape Logics account.
         if account.isSignedIn {
             hub
         } else {
@@ -86,7 +86,7 @@ struct CRMHubView: View {
             Button("Delete", role: .destructive) { store.deleteProject(s) }
         } message: { s in
             Text(store.isAccountProject(s)
-                 ? "It’s removed from your account, so it’s gone from the web app and Groundwork Windows too. This Mac’s copy goes to the Trash."
+                 ? "It’s removed from your account, so it’s gone from the web app and Landscape Logics for Windows too. This Mac’s copy goes to the Trash."
                  : "The project file goes to the Trash.")
         }
         .sheet(isPresented: $showNewProject) {

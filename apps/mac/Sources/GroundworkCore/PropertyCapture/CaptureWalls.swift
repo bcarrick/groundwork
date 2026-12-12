@@ -1,4 +1,4 @@
-// The house's walls as numbered footprint edges (the same edge numbers Groundwork's openings use), for
+// The house's walls as numbered footprint edges (the same edge numbers Landscape Logics' openings use), for
 // importing the survey Claude returns. The capture's own wall geometry (rulers, camera model) is in the
 // shared engine (packages/studio src/gis/captureExtras.ts).
 

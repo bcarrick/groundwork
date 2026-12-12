@@ -5,7 +5,7 @@ import type { ClientRecord } from './types';
 import type { Project } from '../model/types';
 import { uid } from '../lib/random';
 
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 
 /** Clients saved before sign-in existed; adopted by the first account (see adoptLegacyData). */
 export const legacyClientsDB = createStore('groundwork-clients', 'clients');

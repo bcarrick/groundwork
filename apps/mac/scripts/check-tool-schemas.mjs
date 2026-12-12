@@ -18,7 +18,7 @@ const MAC = {
   // [web text, Mac text] in the instructions.
   instructions: [
     ["open in the user's browser. These tools edit the live design.",
-      "open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window."],
+      "open on the user's Mac (Landscape Logics for Mac). These tools edit the open design in the frontmost project window."],
     ['save_project when the user is happy.',
       'save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).'],
     ['render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.',

@@ -1,4 +1,4 @@
-// Importing a Groundwork Field visit: unzip its package, open the embedded .gwnative design with the normal
+// Importing a Landscape Logics Field visit: unzip its package, open the embedded .gwnative design with the normal
 // project-file parser, and keep it as a project of its own.
 //
 // Rules:

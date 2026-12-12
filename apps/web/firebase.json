@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "target": "groundwork",
+    "target": "web",
     "public": "dist",
     "ignore": [
       "firebase.json",

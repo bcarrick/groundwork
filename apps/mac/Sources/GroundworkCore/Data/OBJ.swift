@@ -24,7 +24,7 @@ public enum OBJ {
                               alphaMask: ((USDZ.Texture) -> Data?)? = nil) -> [File] {
         var w = Writer(scene: scene, bakeTint: bakeTint, alphaMask: alphaMask)
         let base = fileName(name)
-        w.obj.append("# Groundwork Native export: \(scene.name)\n# Units: meters. Up: +Y. North: -Z.\nmtllib \(base).mtl\n")
+        w.obj.append("# Landscape Logics for Mac export: \(scene.name)\n# Units: meters. Up: +Y. North: -Z.\nmtllib \(base).mtl\n")
         w.walk(scene.root, matrix_identity_float4x4)
         return [File(path: "\(base).obj", data: Data(w.obj.utf8)), File(path: "\(base).mtl", data: Data(w.mtl().utf8))] + w.textureFiles
     }
@@ -166,7 +166,7 @@ public enum OBJ {
         }
 
         mutating func mtl() -> String {
-            var s = "# Groundwork Native materials\n"
+            var s = "# Landscape Logics for Mac materials\n"
             for i in usedMaterials {
                 let m = scene.materials[i]
                 s += "\nnewmtl M\(i)\n"

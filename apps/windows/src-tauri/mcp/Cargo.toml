@@ -1,7 +1,7 @@
 [package]
-name = "groundwork-mcp"
+name = "landscapelogics-mcp"
 version = "0.1.0"
-description = "Stdio MCP connector for Groundwork Windows (ChatGPT & Claude)"
+description = "Stdio MCP connector for Landscape Logics for Windows (ChatGPT & Claude)"
 authors = ["Brett Carrick"]
 edition = "2021"
 

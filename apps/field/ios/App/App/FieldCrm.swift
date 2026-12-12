@@ -39,7 +39,7 @@ enum FieldCrm {
 
         var errorDescription: String? {
             switch self {
-            case .signedOut: "Sign in with the Google account you use for Groundwork."
+            case .signedOut: "Sign in with the Google account you use for Landscape Logics."
             case .unavailable: "Google sign-in is unavailable in this build."
             case .changed: "The project changed or was removed. Refresh and try again."
             case .tooLarge: "This project is too large to load on the phone."
@@ -297,7 +297,7 @@ struct FieldCrmPicker: View {
                 if loading { ProgressView() }
                 if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Groundwork CRM")
+            .navigationTitle("Landscape Logics CRM")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(loading) } }
             .interactiveDismissDisabled(loading)
@@ -315,7 +315,7 @@ struct FieldCrmPicker: View {
             do { try await operation() }
             catch let error as FieldCrm.LoadError { status = error.localizedDescription }
             catch {
-                status = "Couldn’t access the CRM. Check your connection and use the Google account you use for Groundwork."
+                status = "Couldn’t access the CRM. Check your connection and use the Google account you use for Landscape Logics."
             }
         }
     }

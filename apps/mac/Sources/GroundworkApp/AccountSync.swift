@@ -173,7 +173,7 @@ final class AccountSync {
     }
 
     /// An account project was deleted here (its file is already in the Trash): the account gets a tombstone, so the
-    /// web app and Groundwork Windows remove it too. Until the tombstone is sent (offline, say), the project is
+    /// web app and Landscape Logics for Windows remove it too. Until the tombstone is sent (offline, say), the project is
     /// remembered and not downloaded again.
     func projectDeleted(_ projectID: String) {
         guard let uid = AccountStore.shared.uid else { return }

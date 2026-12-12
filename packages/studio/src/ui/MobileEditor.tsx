@@ -35,7 +35,7 @@ import { PIPELINE_STAGES, defaultProjectCrm, type ProjectStatus } from '../crm/t
 import { fmtTime } from './Editor';
 import { cx } from './kit';
 import { setLayoutOverride } from './device';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import type { AnyObject } from '../model/types';
 
 type SheetTab = 'details' | 'views' | 'estimate';

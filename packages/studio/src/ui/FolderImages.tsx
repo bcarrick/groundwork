@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, FolderOpen, Image as ImageIcon, X } from 'lucide-react';
-import { readImageDataUrlNative, openPathDefaultNative, openInExplorerNative, type DirEntryInfo } from '@groundwork/platform';
+import { readImageDataUrlNative, openPathDefaultNative, openInExplorerNative, type DirEntryInfo } from '@landscapelogics/platform';
 import { cx } from './kit';
 
 const THUMB_PX = 360;

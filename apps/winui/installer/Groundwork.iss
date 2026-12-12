@@ -1,5 +1,5 @@
-; Installer for Groundwork for Windows (WinUI 3). Built by ..\build.ps1 -Installer, or the Release · Windows (WinUI)
-; workflow. Installs for the current user (no admin prompt) into %LOCALAPPDATA%\Programs\Groundwork for Windows.
+; Installer for Landscape Logics for Windows (WinUI 3). Built by ..\build.ps1 -Installer, or the Release · Windows (WinUI)
+; workflow. Installs for the current user (no admin prompt) into %LOCALAPPDATA%\Programs\Landscape Logics for Windows.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -10,7 +10,7 @@
 #ifndef SourceDir
   #define SourceDir "..\publish\win-" + Arch
 #endif
-#if FileExists(SourceDir + "\groundwork-mcp.exe")
+#if FileExists(SourceDir + "\landscapelogics-mcp.exe")
   #define ConnectorIncluded "True"
 #else
   #define ConnectorIncluded "False"
@@ -18,20 +18,20 @@
 
 [Setup]
 AppId={{6C9E3B9E-4F7A-4C55-9B0E-2D3B8A1F6E21}
-AppName=Groundwork
+AppName=Landscape Logics
 AppVersion={#AppVersion}
-AppVerName=Groundwork {#AppVersion}
-AppPublisher=Groundwork
-DefaultDirName={localappdata}\Programs\Groundwork for Windows
-DefaultGroupName=Groundwork
+AppVerName=Landscape Logics {#AppVersion}
+AppPublisher=Landscape Logics
+DefaultDirName={localappdata}\Programs\Landscape Logics for Windows
+DefaultGroupName=Landscape Logics
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed={#Arch == "arm64" ? "arm64" : "x64compatible"}
 ArchitecturesInstallIn64BitMode={#Arch == "arm64" ? "arm64" : "x64compatible"}
 OutputDir=Output
-OutputBaseFilename=Groundwork-Setup-{#AppVersion}-{#Arch}
+OutputBaseFilename=LandscapeLogics-Setup-{#AppVersion}-{#Arch}
 SetupIconFile=..\..\windows\src-tauri\icons\icon.ico
-UninstallDisplayIcon={app}\Groundwork.exe
+UninstallDisplayIcon={app}\LandscapeLogics.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -41,35 +41,35 @@ MinVersion=10.0.17763
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: "claudedesktop"; Description: "Add Groundwork to Claude Desktop (keeps your other Claude settings; restart Claude afterwards)"; GroupDescription: "Assistants:"; Check: ConnectorIncluded
+Name: "claudedesktop"; Description: "Add Landscape Logics to Claude Desktop (keeps your other Claude settings; restart Claude afterwards)"; GroupDescription: "Assistants:"; Check: ConnectorIncluded
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Groundwork"; Filename: "{app}\Groundwork.exe"
-Name: "{userdesktop}\Groundwork"; Filename: "{app}\Groundwork.exe"; Tasks: desktopicon
+Name: "{userprograms}\Landscape Logics"; Filename: "{app}\LandscapeLogics.exe"
+Name: "{userdesktop}\Landscape Logics"; Filename: "{app}\LandscapeLogics.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\.gwnative"; ValueType: string; ValueName: ""; ValueData: "Groundwork.gwnative"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.gwnative"; ValueType: string; ValueName: "Content Type"; ValueData: "application/x-groundwork"
-Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative"; ValueType: string; ValueName: ""; ValueData: "Groundwork Landscape Design"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative"; ValueType: string; ValueName: ""; ValueData: "Landscape Logics Design"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\document.ico,0"
-Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Groundwork.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Groundwork.gwnative\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LandscapeLogics.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\.json\OpenWithProgids"; ValueType: string; ValueName: "Groundwork.gwnative"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\Groundwork.exe"; Parameters: "--add-claude-connector"; StatusMsg: "Adding Groundwork to Claude Desktop..."; Flags: runhidden waituntilterminated; Tasks: claudedesktop
-Filename: "{app}\Groundwork.exe"; Description: "Start Groundwork"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\LandscapeLogics.exe"; Parameters: "--add-claude-connector"; StatusMsg: "Adding Landscape Logics to Claude Desktop..."; Flags: runhidden waituntilterminated; Tasks: claudedesktop
+Filename: "{app}\LandscapeLogics.exe"; Description: "Start Landscape Logics"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Builds without Rust leave groundwork-mcp.exe out; then there is nothing to add to Claude Desktop.
+// Builds without Rust leave landscapelogics-mcp.exe out; then there is nothing to add to Claude Desktop.
 function ConnectorIncluded(): Boolean;
 begin
   Result := {#ConnectorIncluded};
 end;
 
-// Groundwork's design view needs Microsoft Edge WebView2, which Windows 11 includes. Offer the download if missing.
+// Landscape Logics' design view needs Microsoft Edge WebView2, which Windows 11 includes. Offer the download if missing.
 function WebView2Installed(): Boolean;
 var
   Version: String;
@@ -86,6 +86,6 @@ var
   ErrorCode: Integer;
 begin
   if (CurStep = ssPostInstall) and not WebView2Installed() then
-    if MsgBox('Groundwork needs Microsoft Edge WebView2 for its 3D design view. Open the download page now?', mbConfirmation, MB_YESNO) = IDYES then
+    if MsgBox('Landscape Logics needs Microsoft Edge WebView2 for its 3D design view. Open the download page now?', mbConfirmation, MB_YESNO) = IDYES then
       ShellExec('open', 'https://go.microsoft.com/fwlink/p/?LinkId=2124703', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
 end;

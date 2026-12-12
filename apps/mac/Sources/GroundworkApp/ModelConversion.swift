@@ -8,7 +8,7 @@ enum ModelConversion {
     static let extensions = ["usdz", "obj", "fbx", "dae", "3ds", "skp", "glb", "gltf"]
 
     static func load(_ source: URL, blender: URL = ExternalRenderProcess.blender) async throws -> ImportedModel {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork-Model-" + UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LandscapeLogics-Model-" + UUID().uuidString, isDirectory: true)
         var file = source
         defer { if file != source { try? FileManager.default.removeItem(at: directory) } }
         let format = source.pathExtension.lowercased()
@@ -32,7 +32,7 @@ enum ModelConversion {
         ]
         let contents = try Data(contentsOf: source)
         guard let scene = SCNSceneSource(data: contents, options: options)?.scene(options: options) else {
-            throw ToolError("Groundwork couldn’t read the COLLADA scene.")
+            throw ToolError("Landscape Logics couldn’t read the COLLADA scene.")
         }
         let asset = MDLAsset(scnScene: scene)
         let converted = directory.appendingPathComponent("stage", isDirectory: true)

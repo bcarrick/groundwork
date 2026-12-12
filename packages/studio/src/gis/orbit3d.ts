@@ -1,5 +1,5 @@
 // The plan for Property Capture's Google 3D views (Photorealistic 3D Tiles), kept free of three.js so
-// it can be unit tested. Groundwork Native orbits Apple's Flyover around the building from far out,
+// it can be unit tested. Landscape Logics for Mac orbits Apple's Flyover around the building from far out,
 // because MapKit won't bring its camera close; Google's tiles have no such limit, so these views are
 // framed on the lot and taken landscape first: the neighborhood and its trees, then the yard from
 // above (beds and plantings over the roofline), then the yard from a low angle, and the house last.

@@ -1,6 +1,6 @@
 name: Checks · Mac
 
-# Builds and tests Groundwork Native (Swift) on pull requests that change it. macOS runner minutes cost ten times
+# Builds and tests Landscape Logics for Mac (Swift) on pull requests that change it. macOS runner minutes cost ten times
 # Linux minutes, so this runs only when apps/mac changes (not for Markdown alone), skips draft pull requests until
 # they are marked ready, and cancels a run when a newer push arrives. Run it by hand from the Actions tab
 # ("Run workflow") on any branch.

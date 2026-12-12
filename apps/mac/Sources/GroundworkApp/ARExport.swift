@@ -159,7 +159,7 @@ enum ARExport {
 
     /// A temporary file named after the project, for previews and sharing.
     static func temporaryURL(_ project: Project) -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Groundwork AR", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Landscape Logics AR", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(fileName(project))
     }
@@ -576,7 +576,7 @@ struct Export3DSheet: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = ARExport.fileName(project, format: format)
         if format == .obj {
-            panel.message = "Groundwork saves a folder with the .obj file, its .mtl materials and the textures."
+            panel.message = "Landscape Logics saves a folder with the .obj file, its .mtl materials and the textures."
         } else {
             panel.allowedContentTypes = [format.contentType]
         }

@@ -1,6 +1,6 @@
 // Assistants toolbar menu (Claude, ChatGPT, Gemini) and the setup dialog for the local MCP connector. Each
 // assistant runs its own copy of the connector on its own port; the app connects to the ones the user turns on here.
-// The web app's connector is mcp/server.mjs (run with Node); Groundwork Windows bundles it as groundwork-mcp.exe.
+// The web app's connector is mcp/server.mjs (run with Node); Landscape Logics for Windows bundles it as landscapelogics-mcp.exe.
 import { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Sparkles, Wand2, Check, Copy, ExternalLink, Share2, Square, X, Settings2, RefreshCw } from 'lucide-react';
 import {
@@ -15,8 +15,8 @@ import {
 } from './bridge';
 import { describeAssistant, TONE_COLORS, type AssistantStatus, type AssistantTone } from './assistantStatus';
 import { store, useStore } from '../app/store';
-import { addClaudeDesktopConnectorNative, canAddClaudeDesktopConnector, getMcpHelperPathNative, isTauri } from '@groundwork/platform';
-import { edition } from '@groundwork/edition';
+import { addClaudeDesktopConnectorNative, canAddClaudeDesktopConnector, getMcpHelperPathNative, isTauri } from '@landscapelogics/platform';
+import { edition } from '@landscapelogics/edition';
 import { Button, TextInput } from '../ui/kit';
 
 const NAMES: Record<keyof AssistantsState, string> = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
@@ -131,7 +131,7 @@ export function AssistantsButton(p: { dark?: boolean; align?: 'left' | 'right'; 
             : undefined
         }
         onClick={() => setOpen((v) => !v)}
-        title={lead ? `${lead.d.title}. ${lead.d.detail}` : 'Connect ChatGPT or Claude to design in Groundwork'}
+        title={lead ? `${lead.d.title}. ${lead.d.detail}` : 'Connect ChatGPT or Claude to design in Landscape Logics'}
         aria-label={lead ? `Assistants: ${lead.d.title}` : 'Assistants'}
       >
         <MessageSquare size={14} />
@@ -322,7 +322,7 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={note}>
-            Claude, ChatGPT (Codex) and Gemini (Antigravity) can design in Groundwork through the connector in this project&apos;s{' '}
+            Claude, ChatGPT (Codex) and Gemini (Antigravity) can design in Landscape Logics through the connector in this project&apos;s{' '}
             <code>mcp/</code> folder. The assistant starts the connector on your computer; you turn the assistant on here, and every change it makes appears
             live and can be undone. One-time setup: install Node.js 18+, then run <code>npm install</code> in the <code>mcp</code> folder.
           </div>
@@ -395,7 +395,7 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="tip" style={{ marginTop: 0 }}>
-            The connector also serves Groundwork at <code>http://localhost:7520</code>, which connects most reliably. On the hosted site, allow the
+            The connector also serves Landscape Logics at <code>http://localhost:7520</code>, which connects most reliably. On the hosted site, allow the
             browser&apos;s prompt to access apps on your device if it asks.
           </div>
         </div>
@@ -410,12 +410,12 @@ function NodeConnectorSetup({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Setup for Groundwork Windows: the connector is the groundwork-mcp.exe helper the installer bundles. */
+/** Setup for Landscape Logics for Windows: the connector is the landscapelogics-mcp.exe helper the installer bundles. */
 function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
   const projectName = useStore((s) => s.project.name);
   const { claude, chatgpt, gemini } = useAssistants();
   useTicker(claude.enabled || chatgpt.enabled || gemini.enabled);
-  const [helperPath, setHelperPath] = useState('%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe');
+  const [helperPath, setHelperPath] = useState('%LOCALAPPDATA%\\Programs\\Landscape Logics\\landscapelogics-mcp.exe');
   const [copied, setCopied] = useState<'tunnel' | 'path' | 'claude' | 'gemini' | null>(null);
   const [claudeDesktop, setClaudeDesktop] = useState<{ busy: boolean; ok?: boolean; message?: string }>({ busy: false });
   const addToClaudeDesktop = async () => {
@@ -442,11 +442,11 @@ function WindowsConnectorSetup({ onClose }: { onClose: () => void }) {
     'tunnel-client run --profile groundwork',
   ].join('\n');
 
-  const claudeCodeCommand = `claude mcp add groundwork-windows -- "${helperPath}"`;
+  const claudeCodeCommand = `claude mcp add landscapelogics-windows -- "${helperPath}"`;
   const antigravityConfig = JSON.stringify(
     {
       mcpServers: {
-        'groundwork-windows': {
+        'landscapelogics-windows': {
           command: helperPath,
           args: ['--client', 'gemini'],
         },

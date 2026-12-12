@@ -5,7 +5,7 @@ import { FieldMap } from './FieldMap';
 import { currentLocation, recentFix, recordMemo } from './device';
 import { contains, dimensions, distance, inParcel, kinds, openRing, perimeterStops, selfIntersects, tags, zoneAt, type Fix, type JobPack, type Orientation, type Position, type Tag, type Visit, type Zone, type ZoneKind } from './model';
 import { speechReady, transcribe } from './speech';
-import { distToPolyline } from '@groundwork/studio/geom/path';
+import { distToPolyline } from '@landscapelogics/studio/geom/path';
 import { projectPoint } from './model';
 
 type Edit = (change: (visit: Visit) => Visit) => Promise<Visit>;
@@ -390,7 +390,7 @@ export function VisitWorkspace({ visit, pack, fix, gpsStatus, online, syncLabel,
           <button className="field-btn primary" disabled={!online || visit.practice || Boolean(busy) || Boolean(pack?.savedAt)} onClick={download}><Download size={18} /> {pack?.savedAt ? 'Pack downloaded' : pack ? 'Retry job pack' : 'Download job pack'}</button></div>
       </section>
       <section className="field-card field-detail">
-        <div><h2>Handoff</h2><p>Open the ZIP in Groundwork Studio or use the included design file in the desktop app.</p></div>
+        <div><h2>Handoff</h2><p>Open the ZIP in Landscape Logics Studio or use the included design file in the desktop app.</p></div>
         <div className="field-actions field-handoff"><button className="field-btn secondary" disabled={Boolean(busy)} onClick={exportZip}><FileDown size={17} /> Export visit ZIP</button>
           <button className="field-btn primary" disabled={recording || micPending} onClick={close}><Check size={18} /> Finish visit</button></div>
       </section>

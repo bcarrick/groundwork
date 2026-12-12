@@ -1,4 +1,4 @@
-// Roads, as Groundwork Native draws them (RoadSpec.swift there): a centerline with lanes, shoulders, an optional
+// Roads, as Landscape Logics for Mac draws them (RoadSpec.swift there): a centerline with lanes, shoulders, an optional
 // curb and sidewalk, and lane markings. A road is a driveway-kind hardscape whose outline is the paved area and
 // whose `road` field keeps the settings, so the same object opens in either app.
 import type { HardscapeObj, PathPoint, RoadSpec, Vec2 } from './types';
@@ -73,7 +73,7 @@ function pavedOutline(r: RoadSpec): PathPoint[] | null {
   return main.outer.map((q) => ({ x: q.x, y: q.y }));
 }
 
-/** A new road from a clicked centerline, as Groundwork Native makes one (Factory.road). */
+/** A new road from a clicked centerline, as Landscape Logics for Mac makes one (Factory.road). */
 export function newRoad(centerline: PathPoint[]): HardscapeObj | null {
   const spec = newRoadSpec(centerline.map((q) => ({ x: q.x, y: q.y, b: q.b })));
   const points = pavedOutline(spec);

@@ -5,9 +5,9 @@
 // hidden meanwhile. Present, Plans and Data drawers still use Studio's panel.
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { store, type AppState } from '@groundwork/studio/app/store';
-import { MATERIALS, MATERIAL_CATEGORY_LABELS } from '@groundwork/studio/materials/catalog';
-import type { MaterialCategory } from '@groundwork/studio/materials/types';
+import { store, type AppState } from '@landscapelogics/studio/app/store';
+import { MATERIALS, MATERIAL_CATEGORY_LABELS } from '@landscapelogics/studio/materials/catalog';
+import type { MaterialCategory } from '@landscapelogics/studio/materials/types';
 import { InspectorCapture, runInspectorHandler } from './inspectorKit';
 import { notifyHost } from './host';
 
@@ -181,7 +181,7 @@ function mount() {
   if (!PanelComponent) {
     if (!loadingPanel) {
       loadingPanel = true;
-      void import('@groundwork/studio/ui/Panel').then((m) => {
+      void import('@landscapelogics/studio/ui/Panel').then((m) => {
         PanelComponent = m.Panel;
         update();
       });

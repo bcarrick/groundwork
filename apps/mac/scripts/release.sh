@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a distributable "Groundwork Native" disk image: Developer ID signature with the
+# Builds a distributable "Landscape Logics for Mac" disk image: Developer ID signature with the
 # hardened runtime, notarized by Apple and stapled, so it opens on other Macs without
 # Gatekeeper warnings.
 #
@@ -27,8 +27,8 @@ fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" App/Info.plist)"
 BUILD="$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" App/Info.plist)"
-APP="build/Groundwork Native.app"
-DMG="build/Groundwork-Native-$VERSION.dmg"
+APP="build/Landscape Logics.app"
+DMG="build/LandscapeLogics-Mac-$VERSION.dmg"
 
 echo "Building and signing version $VERSION ($BUILD)..."
 SIGN_IDENTITY="$IDENTITY" HARDENED=1 scripts/build-app.sh
@@ -39,7 +39,7 @@ STAGE="$(mktemp -d)"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "Groundwork Native" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Landscape Logics" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 if [ "$IDENTITY" = "-" ]; then
     codesign --force --sign - "$DMG"

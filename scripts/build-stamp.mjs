@@ -12,7 +12,7 @@ const git = (args) => {
   }
 };
 
-/** @param {string} app  The app's display name, like "Groundwork Web". @param {string} pkgJson  Its package.json path. */
+/** @param {string} app  The app's display name, like "Landscape Logics Web". @param {string} pkgJson  Its package.json path. */
 export function buildStamp(app, pkgJson) {
   let version;
   try {

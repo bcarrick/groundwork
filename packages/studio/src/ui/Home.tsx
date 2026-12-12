@@ -44,12 +44,12 @@ import {
   openInExplorerNative,
   type QuickFolder,
   type DirEntryInfo,
-} from '@groundwork/platform';
+} from '@landscapelogics/platform';
 import { buildDemoProject } from '../demo/demo';
 import { IconButton, cx } from './kit';
 import { useFeature } from '../app/featureState';
 import { AssistantsButton } from '../agent/AssistantsMenu';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { useMobileLayout } from './device';
 import { ImageGrid, ImageViewer, Thumb } from './FolderImages';
 
@@ -249,7 +249,7 @@ export function Home() {
   const openDroppedFiles = async (files: FileList) => {
     const f = [...files].find((x) => PROJECT_FILE.test(x.name));
     if (!f) {
-      store.toast('Drop a Groundwork project file (.gwnative or .groundwork.json)', 'error');
+      store.toast('Drop a Landscape Logics project file (.gwnative or .groundwork.json)', 'error');
       return;
     }
     try {
@@ -340,7 +340,7 @@ export function Home() {
             <Mountain color="var(--on-accent, #e8f5e9)" size={18} />
           </div>
           <div>
-            <div className="home-brand-title">Groundwork</div>
+            <div className="home-brand-title">Landscape Logics</div>
             <div className="home-brand-sub">Landscape Studio</div>
           </div>
         </div>
@@ -574,7 +574,7 @@ export function Home() {
                 <div className="empty">Loading folder…</div>
               ) : filteredEntries.length === 0 ? (
                 <div className="empty">
-                  No subfolders, pictures or Groundwork project files (.gwnative, .groundwork.json) found here.
+                  No subfolders, pictures or Landscape Logics project files (.gwnative, .groundwork.json) found here.
                 </div>
               ) : (
                 <>
