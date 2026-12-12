@@ -10,6 +10,9 @@ SA=groundwork-functions
 SA_EMAIL="$SA@$PROJECT.iam.gserviceaccount.com"
 KEY_NAME="Groundwork capture (handed out by mapsKey)"
 cd "$(dirname "$0")/.."
+# Use an installed Firebase CLI, or run it through npx (no global install needed).
+if command -v firebase >/dev/null 2>&1; then FIREBASE=(firebase); else FIREBASE=(npx -y firebase-tools@latest); fi
+command -v gcloud >/dev/null 2>&1 || { echo "gcloud isn't installed. Install it with: curl https://sdk.cloud.google.com | bash"; exit 1; }
 
 echo "1/5 Turning on the APIs the functions use"
 gcloud services enable --project "$PROJECT" \
@@ -37,9 +40,9 @@ fi
 
 echo "4/5 Storing it as the MAPS_API_KEY secret"
 gcloud services api-keys get-key-string "$KEY_ID" --project "$PROJECT" --format 'value(keyString)' |
-  tr -d '\n' | firebase functions:secrets:set MAPS_API_KEY --project "$PROJECT" --data-file=- --force
+  tr -d '\n' | "${FIREBASE[@]}" functions:secrets:set MAPS_API_KEY --project "$PROJECT" --data-file=- --force
 
 echo "5/5 Deploying the functions and Firestore rules (App Check in monitoring mode)"
 cd ..
-firebase deploy --only functions,firestore:rules --project "$PROJECT"
+"${FIREBASE[@]}" deploy --only functions,firestore:rules --project "$PROJECT"
 echo "Done. Set daily quota caps for the three Maps APIs in Google Cloud console > APIs & Services > Quotas."
