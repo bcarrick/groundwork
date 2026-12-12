@@ -488,7 +488,7 @@ public class MainActivity extends AppCompatActivity {
         hlp.bottomMargin = dp(14);
         hero.setLayoutParams(hlp);
 
-        hero.addView(label("GROUNDWORK STUDIO", 11, color(R.color.gw_accent_dot), true));
+        hero.addView(label("LANDSCAPE LOGICS STUDIO", 11, color(R.color.gw_accent_dot), true));
         TextView h1 = label("Field visits", 26, color(R.color.gw_hero_ink), true);
         h1.setPadding(0, dp(4), 0, dp(4));
         hero.addView(h1);
@@ -1344,7 +1344,7 @@ public class MainActivity extends AppCompatActivity {
             LinearLayout syncCard = cardView();
             syncCard.addView(label("Self-hosted visit inbox", 16, color(R.color.gw_ink), true));
             syncCard.addView(label("Use the same HTTPS server URL and team key on the phone and computer.", 12, color(R.color.gw_muted), false));
-            EditText urlInput = input("https://groundwork.example.com", data.serverUrl, InputType.TYPE_TEXT_VARIATION_URI);
+            EditText urlInput = input("https://studio.example.com", data.serverUrl, InputType.TYPE_TEXT_VARIATION_URI);
             addTopMargin(urlInput, 8);
             syncCard.addView(urlInput);
             EditText keyInput = input("Team key (24+ chars)", data.teamKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);

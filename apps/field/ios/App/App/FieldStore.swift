@@ -713,7 +713,7 @@ final class FieldStore: ObservableObject {
             setBanner("Sign in with Google under Settings > Landscape Logics cloud sync to take Google 3D views.", warning: true)
             return
         }
-        // Groundwork hands out the Google Maps key for this one capture after checking the sign-in; it is kept in
+        // Landscape Logics hands out the Google Maps key for this one capture after checking the sign-in; it is kept in
         // memory only.
         views3DKeyPending = true
         views3DStatus = "Getting Google access…"

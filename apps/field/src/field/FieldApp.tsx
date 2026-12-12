@@ -581,7 +581,7 @@ export function FieldApp() {
           <div><h2>Connect to Landscape Logics Studio</h2><p>Use the same Landscape Logics server and team key on the phone and the computer.</p></div>
           <form className="field-settings-form" onSubmit={(e) => { e.preventDefault(); void teamSettings(); }}>
             {isNativeField && <label>Landscape Logics server URL<input type="url" autoComplete="url" inputMode="url"
-              placeholder="https://groundwork.example.com" value={typedServer} onChange={(e) => setTypedServer(e.target.value)} /></label>}
+              placeholder="https://studio.example.com" value={typedServer} onChange={(e) => setTypedServer(e.target.value)} /></label>}
             <label>Team key<input type="password" autoComplete="off" value={typedKey} onChange={(e) => setTypedKey(e.target.value)} /></label>
             <div className="field-actions"><button type="button" className="field-btn secondary" onClick={syncNow} disabled={!key || !online || Boolean(syncProgress)}>Sync now</button>
               <button className="field-btn primary" disabled={Boolean(busy)}>{typedKey.trim() ? 'Connect' : 'Save'}</button></div></form>

@@ -17,7 +17,7 @@ enum FieldNoteSummary {
         }
     }
 
-    // Gemini runs behind Groundwork's summarizeNotes Cloud Function (apps/web/functions in the monorepo), which picks
+    // Gemini runs behind Landscape Logics' summarizeNotes Cloud Function (apps/web/functions in the monorepo), which picks
     // the model and instructions, checks the Google sign-in and the access list, and applies per-person limits.
     // Nothing that grants Google API access on its own is built into the app.
     static let maxInputSize = 24_000
@@ -45,7 +45,7 @@ enum FieldNoteSummary {
     }
 }
 
-/// Groundwork's Cloud Functions, the only way Field reaches Gemini and the Google Maps key. Each call carries the
+/// Landscape Logics' Cloud Functions, the only way Field reaches Gemini and the Google Maps key. Each call carries the
 /// Firebase sign-in and a one-time App Check token.
 enum FieldFunctions {
     static func call(_ name: String, _ data: [String: Any], timeout: TimeInterval) async throws -> [String: Any] {

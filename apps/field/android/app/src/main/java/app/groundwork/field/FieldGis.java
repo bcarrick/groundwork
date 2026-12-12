@@ -544,7 +544,7 @@ final class FieldGis {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);
-        conn.setRequestProperty("User-Agent", "GroundworkField/0.2");
+        conn.setRequestProperty("User-Agent", "LandscapeLogicsField/0.2");
         int code = conn.getResponseCode();
         if (code != 200) throw new IOException("Service returned HTTP " + code);
         try (InputStream in = conn.getInputStream()) {
