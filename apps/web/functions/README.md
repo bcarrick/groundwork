@@ -11,7 +11,7 @@ Gemini or Maps key.
 | `mapsKey` | Web, Windows, Field | Hands out the Google Maps key for one Property Capture or Google 3D capture | 10 an hour, 30 a day (team 300 a day) |
 
 Each call must come from a verified Google account that is the owner or on the `access` list (the same list the
-Firestore rules use). Gemini runs on Vertex AI in `armstrong-property-care-55f43` with the functions' service
+Firestore rules use). Gemini runs on Vertex AI in `landscape-logics` with the functions' service
 account, so there is no Gemini key, and the paid Vertex terms apply (Google does not train on the prompts).
 Counters live in Firestore under `rateLimits/`, which the rules close to every client.
 
@@ -26,7 +26,7 @@ old installs keep working. Once the logs show only expected callers, put `ENFORC
 
 `bash scripts/setup.sh` (from `apps/web/functions`, signed in to gcloud and firebase as a project Owner) does steps 1 to 3.
 
-1. Create the service account `groundwork-functions@armstrong-property-care-55f43.iam.gserviceaccount.com` with
+1. Create the service account `landscape-logics-functions@landscape-logics.iam.gserviceaccount.com` with
    **Vertex AI User**, **Cloud Datastore User**, **Firebase App Check Token Verifier** and **Secret Manager Secret
    Accessor**, and enable the Vertex AI, Secret Manager, Cloud Functions and Cloud Run APIs.
 2. Create a Google Maps key limited to Map Tiles API, Maps Static API and Street View Static API, with daily quota

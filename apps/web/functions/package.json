@@ -10,7 +10,7 @@
     "build": "tsc -p .",
     "typecheck": "tsc --noEmit -p .",
     "test": "npm run build && node --test lib/*.test.js",
-    "deploy": "firebase deploy --only functions --project armstrong-property-care-55f43"
+    "deploy": "firebase deploy --only functions --project landscape-logics"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

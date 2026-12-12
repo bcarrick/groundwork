@@ -1,14 +1,14 @@
 #!/bin/bash
-# One-time setup and deploy for Groundwork's Cloud Functions in the data project. Run from apps/web/functions on a
+# One-time setup and deploy for Landscape Logics' Cloud Functions in the data project. Run from apps/web/functions on a
 # machine where `gcloud auth login` and `firebase login` are done with an Owner of the project:
 #   bash scripts/setup.sh
 # Safe to run again: steps that already happened are skipped. App Check stays in monitoring mode
 # (ENFORCE_APP_CHECK=false); no existing key is changed or deleted. The Maps key is never printed.
 set -euo pipefail
-PROJECT=armstrong-property-care-55f43
-SA=groundwork-functions
+PROJECT=landscape-logics
+SA=landscape-logics-functions
 SA_EMAIL="$SA@$PROJECT.iam.gserviceaccount.com"
-KEY_NAME="Groundwork capture (handed out by mapsKey)"
+KEY_NAME="Landscape Logics capture (handed out by mapsKey)"
 cd "$(dirname "$0")/.."
 # Use an installed Firebase CLI, or run it through npx (no global install needed).
 if command -v firebase >/dev/null 2>&1; then FIREBASE=(firebase); else FIREBASE=(npx -y firebase-tools@latest); fi
@@ -22,7 +22,7 @@ gcloud services enable --project "$PROJECT" \
 
 echo "2/5 Service account $SA_EMAIL"
 gcloud iam service-accounts describe "$SA_EMAIL" --project "$PROJECT" >/dev/null 2>&1 ||
-  gcloud iam service-accounts create "$SA" --project "$PROJECT" --display-name "Groundwork Cloud Functions"
+  gcloud iam service-accounts create "$SA" --project "$PROJECT" --display-name "Landscape Logics Cloud Functions"
 for role in roles/aiplatform.user roles/datastore.user roles/firebaseappcheck.tokenVerifier roles/secretmanager.secretAccessor; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA_EMAIL" --role "$role" \
     --condition None --quiet >/dev/null

@@ -1,8 +1,8 @@
-// Groundwork's Google API access, tied to the user's Google sign-in. Runs in armstrong-property-care-55f43, which
-// is already on Blaze. Every function checks: a valid Firebase App Check token (logged in monitoring mode, required
+// Landscape Logics' Google API access, tied to the user's Google sign-in. Runs in landscape-logics, which
+// must be on Blaze. Every function checks: a valid Firebase App Check token (logged in monitoring mode, required
 // once ENFORCE_APP_CHECK is true), a Firebase sign-in with a verified email on the access list, and per-user limits.
 //
-//   summarizeNotes  Groundwork Field's AI note summary (Android and iOS). The prompt lives here.
+//   summarizeNotes  Landscape Logics Field's AI note summary (Android and iOS). The prompt lives here.
 //   designGenerate  The web Studio's design assistant (plan and build requests, structured JSON).
 //   mapsKey         The Google Maps key for one capture (Street View, Static Maps, 3D tiles), kept only in memory.
 //
@@ -21,7 +21,7 @@ initializeApp();
 
 setGlobalOptions({
   region: 'us-central1',
-  serviceAccount: 'groundwork-functions@armstrong-property-care-55f43.iam.gserviceaccount.com',
+  serviceAccount: 'landscape-logics-functions@landscape-logics.iam.gserviceaccount.com',
 });
 
 /** Vertex AI location for Gemini. 'global' serves the newest models; change it if a model isn't offered there. */
