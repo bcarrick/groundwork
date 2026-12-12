@@ -83,7 +83,7 @@ Property Capture turns an address into a ready-to-edit Landscape Logics design o
 - Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map; Apple Flyover, Look Around and satellite views on the Mac
 - the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
 - 1 m USGS 3DEP bare-earth terrain (Terrarium fallback) and the slope
-- optional Google Street View photos, Google Static satellite imagery and Google 3D views (`3d-orbit/`, Photorealistic 3D Tiles, taken landscape first: the lot and its trees, the yard from above and low, then the house), using your own Google Maps API key (stored only on your device; see [Turning on the Google sources](#turning-on-the-google-sources-street-view-satellite-3d-views))
+- optional Google Street View photos, Google Static satellite imagery and Google 3D views (`3d-orbit/`, Photorealistic 3D Tiles, taken landscape first: the lot and its trees, the yard from above and low, then the house), once you sign in with Google (see [Turning on the Google sources](#turning-on-the-google-sources-street-view-satellite-3d-views))
 - on Windows and Mac, the USGS 3DEP lidar analysis (it needs Python on the computer): roof heights and pitch, and every tree and shrub patch with its height and crown
 - contact sheets, `metadata.json` and `context.md`
 - the Landscape Logics design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo and key 3D view
@@ -94,14 +94,14 @@ Property Capture turns an address into a ready-to-edit Landscape Logics design o
 
 ### Turning on the Google sources (Street View, satellite, 3D views)
 
-One Google Maps Platform API key covers all three, in every app. On the Mac, the Google 3D views come alongside Apple Flyover's.
+No key to enter: every app gets the Google Maps key for one capture at a time from the `mapsKey` Cloud Function (`apps/web/functions`), which checks your Google sign-in and the access list and applies per-person limits. The apps keep the key in memory for that capture and never save it. On the Mac, the Google 3D views come alongside Apple Flyover's.
 
-1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project and turn on billing. Google asks for a card, but the free monthly usage covers normal use.
-2. Under **APIs & Services → Library**, enable **Street View Static API**, **Maps Static API** and **Map Tiles API** (Map Tiles API is the one for the 3D views).
-3. Under **APIs & Services → Credentials**, create an API key, or use the one you already have for Street View. If the key is limited to certain APIs, add **Map Tiles API** to its list. On the web app, if you limit the key by website, allow the site's address. Landscape Logics for Windows sends requests from the app itself, so a website limit doesn't apply there.
-4. In **Capture Property**, turn on **Street View**, **Google Satellite** or **Google 3D views** (on the Mac: **Google Street View** or **3D views (Google Photorealistic 3D)**), and paste the key into the API key field. It's stored only on this computer (in the keychain on the Mac).
+1. Sign in with Google with an account on the access list (on the Mac: the **Account** menu).
+2. In **Capture Property**, turn on **Street View**, **Google Satellite** or **Google 3D views** (on the Mac: **Google Street View** or **3D views (Google Photorealistic 3D)**).
 
-Cost: each capture makes one billed 3D Tiles request, plus one per Street View photo and one for the satellite image. Google's free monthly usage is 1,000 3D Tiles captures and 10,000 Street View and Static Maps requests ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). With no key, or if Google refuses a request, those steps are skipped and `context.md` says what to enable. Google's imagery stays under its terms: keep it for your own reference and modeling, and don't republish it.
+The key itself is the `MAPS_API_KEY` secret in the `landscape-logics` project, with **Street View Static API**, **Maps Static API** and **Map Tiles API** enabled; see [apps/web/functions/README.md](apps/web/functions/README.md).
+
+Cost: each capture makes one billed 3D Tiles request, plus one per Street View photo and one for the satellite image. Google's free monthly usage is 1,000 3D Tiles captures and 10,000 Street View and Static Maps requests ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). When you're signed out, or if Google refuses a request, those steps are skipped and `context.md` says what to enable. Google's imagery stays under its terms: keep it for your own reference and modeling, and don't republish it.
 
 ## Homeowner proposal links
 

@@ -21,7 +21,6 @@ final class PropertyCaptureModel: ObservableObject {
     /// The address the current matches are for.
     @Published var searchedAddress = ""
     @Published var options = CaptureOptions()
-    @Published var googleKey = ""
     @Published var baseFolder: URL
     @Published var phase: Phase = .setup
     @Published var progress = 0.0
@@ -56,9 +55,11 @@ final class PropertyCaptureModel: ObservableObject {
 
     init() {
         baseFolder = Self.savedFolder()
-        googleKey = GoogleKeyStore.read() ?? ""
-        options.streetView = !googleKey.isEmpty
-        options.google3d = !googleKey.isEmpty
+        // Google Street View and 3D views get a Maps key from the mapsKey Cloud Function after sign-in; a key typed
+        // into older builds is no longer used, so remove it from the keychain.
+        GoogleKeyStore.forget()
+        options.streetView = AccountStore.shared.isSignedIn
+        options.google3d = AccountStore.shared.isSignedIn
     }
 
     var selectedMatch: AddressMatch? { matches.first { $0.id == selection } }
@@ -98,8 +99,6 @@ final class PropertyCaptureModel: ObservableObject {
     func start() {
         guard let match = selectedMatch else { return }
         refreshFolder()
-        let key = googleKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if options.streetView || options.google3d, !key.isEmpty { GoogleKeyStore.save(key) }
         let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = typed.isEmpty ? match.label : typed
         phase = .running
@@ -116,7 +115,8 @@ final class PropertyCaptureModel: ObservableObject {
             defer { endedAt = Date() }
             do {
                 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-                let f = try await PropertyCaptureEngine.run(match: match, address: name, options: opts, googleKey: opts.streetView || opts.google3d ? key : nil, baseFolder: base) { [weak self] e in
+                let key = opts.streetView || opts.google3d ? try await Self.mapsKey() : nil
+                let f = try await PropertyCaptureEngine.run(match: match, address: name, options: opts, googleKey: key, baseFolder: base) { [weak self] e in
                     self?.handle(e)
                 }
                 folder = f
@@ -129,6 +129,17 @@ final class PropertyCaptureModel: ObservableObject {
                 phase = .failed(error.localizedDescription)
             }
         }
+    }
+
+    struct SignInRequired: LocalizedError {
+        var errorDescription: String? { "Sign in with Google (Account menu) to use Google Street View and 3D views, or turn them off." }
+    }
+
+    /// The Google Maps key for this capture, from the mapsKey Cloud Function; kept in memory only.
+    private static func mapsKey() async throws -> String {
+        let account = AccountStore.shared
+        guard account.isSignedIn else { throw SignInRequired() }
+        return try await MapsKey.fetch(idToken: account.validSession().idToken, http: account.http)
     }
 
     private func handle(_ e: CaptureEvent) {
@@ -259,12 +270,12 @@ struct PropertyCaptureView: View {
 
             Section("Sources") {
                 toggle("3D orbit (Apple Maps Flyover)", "Views from every side and angle, all aimed at the building", $model.options.flyover)
-                toggle("3D views (Google Photorealistic 3D)", "Framed on the lot, landscape first: the lot and its trees, the yard from above and low, then the house. Uses your Google key with Map Tiles API enabled", $model.options.google3d)
+                toggle("3D views (Google Photorealistic 3D)", "Framed on the lot, landscape first: the lot and its trees, the yard from above and low, then the house. Needs Google sign-in", $model.options.google3d)
                 toggle("Street level (Apple Look Around)", "Photos from the street toward the house", $model.options.lookAround)
                 toggle("Top-down imagery", "Esri aerial photo to scale with the outline marked, plus Apple satellite and street map", $model.options.aerial)
                 toggle("Site facts and address check", "Building outline and address (USA Structures, OpenStreetMap), lot lines and assessor record, nearby street and features, slope", $model.options.siteInfo)
                 toggle("USGS lidar (US)", "Measured roof heights and pitch, trees with heights and crowns, a point cloud and 1 m terrain. The first time, sets up a small Python environment (about a minute)", $model.options.lidar)
-                toggle("Google Street View", "Needs your own Google Maps Platform API key with the Street View Static API enabled", $model.options.streetView)
+                toggle("Google Street View", "Photos from Google's street-level imagery. Needs Google sign-in", $model.options.streetView)
                 if model.options.streetView {
                     Toggle("Close-ups of the front, entry, beds and side yards (about 15 more images)", isOn: $model.options.closeups)
                         .font(.callout)
@@ -273,12 +284,10 @@ struct PropertyCaptureView: View {
                         .disabled(!model.options.lidar)
                 }
                 if model.options.streetView || model.options.google3d {
-                    SecureField("API key", text: $model.googleKey, prompt: Text("Google Maps Platform API key"))
-                    HStack {
-                        Text("Saved in your keychain and sent only to Google. 3D views need Map Tiles API enabled on the key's project.").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Link("Get a key", destination: URL(string: "https://developers.google.com/maps/documentation/streetview/get-api-key")!).font(.caption)
-                    }
+                    Text(AccountStore.shared.isSignedIn
+                         ? "Uses Landscape Logics’ Google Maps access for your account; nothing to enter."
+                         : "Sign in with Google (Account menu) to use Google Street View and 3D views.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -478,32 +487,16 @@ struct PropertyCaptureView: View {
 
     private var anySource: Bool {
         let o = model.options
-        return o.flyover || o.lookAround || o.aerial || o.siteInfo || ((o.streetView || o.google3d) && !model.googleKey.trimmingCharacters(in: .whitespaces).isEmpty)
+        return o.flyover || o.lookAround || o.aerial || o.siteInfo || ((o.streetView || o.google3d) && AccountStore.shared.isSignedIn)
     }
 }
 
-/// The Google Maps Platform API key, in the login keychain.
+/// The Google Maps Platform API key older builds saved in the login keychain; only removed now.
 enum GoogleKeyStore {
     static let service = "app.groundwork.native.google-maps-api-key"
-    static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "default"] }
 
-    static func read() -> String? {
-        var q = query
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
-    }
-
-    static func save(_ key: String) {
-        guard key != read() else { return }
-        let data = Data(key.utf8)
-        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
-            var q = query
-            q[kSecValueData as String] = data
-            SecItemAdd(q as CFDictionary, nil)
-        }
+    static func forget() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "default"] as CFDictionary)
     }
 }
 
