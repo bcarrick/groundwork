@@ -104,7 +104,7 @@ import Testing
         #expect(md.contains("x = east, y = north, z = up"))
         #expect(md.contains("Footprint: 80 m², 10.0 m × 8.0 m"))
         #expect(md.contains("roof gabled"))
-        #expect(md.contains("With 2 levels, expect about 6.0 m"))
+        #expect(md.contains("With 2 stories on record, the design puts the eaves at 5.8 m"))
         #expect(md.contains("| E0 | (-5.0, -4.0) | (5.0, -4.0) |"))
         #expect(md.contains("most likely faces south"))
         #expect(md.contains("## Images to attach"))
@@ -232,7 +232,7 @@ import Testing
         #expect(md.contains("- Lot: 0.50 acres"))
         #expect(md.contains("Colonial, built 2001"))
         #expect(md.contains("(-10.0, -20.0), (10.0, -20.0)"))
-        #expect(md.contains("With 2 levels"))
+        #expect(md.contains("With 2 stories on record"))
     }
 }
 
