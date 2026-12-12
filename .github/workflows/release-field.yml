@@ -547,3 +547,79 @@ jobs:
               --generate-notes \
               --title "Groundwork Field $GITHUB_REF_NAME"
           fi
+
+  # Optional: sends the APK to Firebase App Distribution so testers' phones get it through Firebase App Tester.
+  # Skips with a notice until the FIREBASE_APP_DISTRIBUTION_CREDENTIALS secret is set, and runs beside the GitHub
+  # release so a Firebase problem never holds that release back.
+  distribute-android:
+    name: Send APK to Firebase App Distribution
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    needs:
+      - validate
+      - android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check for Firebase credentials
+        id: firebase
+        env:
+          FIREBASE_APP_DISTRIBUTION_CREDENTIALS: ${{ secrets.FIREBASE_APP_DISTRIBUTION_CREDENTIALS }}
+        run: |
+          if [[ -n "$FIREBASE_APP_DISTRIBUTION_CREDENTIALS" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FIREBASE_APP_DISTRIBUTION_CREDENTIALS is not set, so this APK was not sent to Firebase App Distribution."
+          fi
+
+      - name: Set up Node.js
+        if: steps.firebase.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download Android release artifact
+        if: steps.firebase.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: release-android
+
+      - name: Upload APK and notify testers
+        if: steps.firebase.outputs.enabled == 'true'
+        env:
+          FIREBASE_APP_DISTRIBUTION_CREDENTIALS: ${{ secrets.FIREBASE_APP_DISTRIBUTION_CREDENTIALS }}
+          # Comma-separated tester group aliases from the App Distribution Testers & Groups page.
+          FIREBASE_TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS || 'field-testers' }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find release-android -maxdepth 1 -type f -name '*.apk' -print)
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "Expected one APK in the Android artifact; found ${#apks[@]}." >&2
+            exit 1
+          fi
+
+          # The Firebase app id for app.groundwork.field, read from the app's own Firebase config.
+          app_id="$(jq -er '.client[] | select(.client_info.android_client_info.package_name == "app.groundwork.field")
+            | .client_info.mobilesdk_app_id' apps/field/android/app/google-services.json)"
+
+          umask 077
+          credentials_path="$RUNNER_TEMP/firebase-app-distribution.json"
+          printf '%s' "$FIREBASE_APP_DISTRIBUTION_CREDENTIALS" > "$credentials_path"
+          trap 'rm -f "$credentials_path"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$credentials_path"
+
+          notes="$RUNNER_TEMP/release-notes.txt"
+          {
+            echo "Groundwork Field $VERSION ($(basename "${apks[0]}"))"
+            echo "${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $(git log -1 --format=%s)"
+            echo "Run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "$notes"
+
+          npx --yes firebase-tools@15 appdistribution:distribute "${apks[0]}" \
+            --app "$app_id" \
+            --groups "$FIREBASE_TESTER_GROUPS" \
+            --release-notes-file "$notes"
