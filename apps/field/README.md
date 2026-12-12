@@ -1,6 +1,6 @@
 # Landscape Logics Field
 
-This app lives in the landscapelogics monorepo as `apps/field`. It serves two things:
+This app lives in the groundwork monorepo as `apps/field`. It serves two things:
 
 - **Landscape Logics Field**, the site-visit app for phones: `src/field`, `field.html`, the native `ios/` (SwiftUI) and `android/` (Android Views) projects, which sit in Capacitor's project layout, and the Node `server/`. It also runs in the browser as an installable web app.
 - **Field's copy of Studio**, with the `field` edition (`edition.tsx`): projects stay in the browser, Field visits start switched on, and nothing needs sign-in. Studio itself is the shared `packages/studio`, with the web app's platform layer (`apps/web/platform.ts`).
@@ -66,7 +66,7 @@ The Studio inbox accepts the synced visit or a saved ZIP. Choose an existing geo
 
 ## Releases
 
-Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs each platform whose secrets are set, and publishes one [GitHub Release](https://github.com/bcarrick/landscapelogics/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
+Pushing a `field-vMAJOR.MINOR.PATCH` tag runs [the Field release workflow](../../.github/workflows/release-field.yml). The workflow stops unless the tag version exactly matches Android's `versionName` and every iOS `MARKETING_VERSION`. It runs the web/native checks, syncs Capacitor for Android and iOS, signs each platform whose secrets are set, and publishes one [GitHub Release](https://github.com/bcarrick/groundwork/releases) (releases before the move, tagged `v*`, are in the archived groundwork-mobile-app repo) containing:
 
 - `LandscapeLogics-Field-<version>.aab` for Google Play upload
 - `LandscapeLogics-Field-<version>.apk`, signed and directly installable
@@ -82,6 +82,7 @@ For store-ready builds, configure these encrypted repository or environment secr
 | `GW_ANDROID_STORE_PASSWORD` | Keystore store password |
 | `GW_ANDROID_KEY_ALIAS` | Upload key alias |
 | `GW_ANDROID_KEY_PASSWORD` | Upload key password |
+| `GW_ANDROID_DEBUG_KEYSTORE_BASE64` | Optional. Base64-encoded debug keystore (`~/.android/debug.keystore`) whose SHA-1 is registered in Firebase, so the debug-signed APK can use Google sign-in. Without it each run signs with a new key. |
 | `GW_IOS_DISTRIBUTION_P12_BASE64` | Base64-encoded Apple Distribution `.p12` |
 | `GW_IOS_DISTRIBUTION_P12_PASSWORD` | Password for that `.p12` |
 | `GW_IOS_PROVISIONING_PROFILE_BASE64` | Base64-encoded App Store or ad-hoc profile for `app.groundwork.field` |
@@ -101,6 +102,8 @@ git tag field-v0.2.0
 git push origin field-v0.2.0
 ```
 
+To get an installable APK without tagging, run the workflow manually on `main` (**Actions → Release · Field → Run workflow**). That run replaces the `field-latest` prerelease, whose assets are the newest APK and IPA. A manual run on another branch only leaves the files as run artifacts for 7 days.
+
 The signed AAB is for Google Play and is not directly installable. The signed APK can be downloaded from GitHub Releases and sideloaded after allowing installs from the relevant Android source. An IPA can only be installed by devices authorized by an ad-hoc profile; an App Store profile's IPA must go through TestFlight or the App Store instead. This workflow creates release files but does not upload them to Google Play or App Store Connect.
 
 ### Enable AI note summaries on iOS and Android
@@ -117,7 +120,7 @@ In the native app, save a note or transcript, then choose **Notes → Summarize 
 Use the **same Firebase project as the signed-in Landscape Logics web app** for the native registration files. In the native app choose **Notes → Summarize notes with AI → Add CRM context**, sign in with the same Google account, and select the project. The picker shows the synced project name, address, and option label when available. Review the linked client’s **Client Notes & Wish List** and the project’s **open change requests** before sending them to Gemini with any saved notes in the current scope.
 
 - **iOS** — Create the ignored file `ios/App/Firebase.local.xcconfig` with `GW_IOS_GOOGLE_URL_SCHEME = <REVERSED_CLIENT_ID from GoogleService-Info.plist>`, using the actual value without brackets or quotes. Rebuild. [Google sign-in for iOS](https://firebase.google.com/docs/auth/ios/google-signin)
-- **Android** — Add the SHA-1 fingerprints of the signing certificates used for testing and distribution to the Android Firebase registration, then download a fresh `google-services.json` containing the OAuth client configuration. Rebuild. [Google sign-in for Android](https://firebase.google.com/docs/auth/android/google-signin)
+- **Android** — Add the SHA-1 fingerprints of the signing certificates used for testing and distribution to the Android Firebase registration (the release workflow prints each APK's SHA-1 in its log; for a Play-installed build, also add the Play app-signing SHA-1 from Play Console), then download a fresh `google-services.json` containing the OAuth client configuration. Rebuild. [Google sign-in for Android](https://firebase.google.com/docs/auth/android/google-signin)
 - **Access and verification** — Use an existing account with Landscape Logics web access and a project already synced to Firestore. With a fictional project and two different Google accounts, confirm only the owning account can open the project, only the wish list and open requests appear in the preview, and **Send to Gemini** remains an explicit choice. The native apps use the web app’s existing account-level Firestore access rules.
 
 To sync a reviewed draft back, keep the CRM project selected, generate a draft, edit the text and choose **Save reviewed summary**. Saving requires a connection. Refresh the matching web project once its **Reviewed field summaries** section has been deployed. Firestore stores each reviewed summary under `users/{uid}/projects/{projectId}/fieldSummaries/{summaryId}`. The document ID is a UUID and the fields are `schemaVersion: 1`, `text: string`, `visitId: string`, and `reviewedAt: Timestamp` (server assigned). The mobile app reuses the same ID when retrying and checks that the project still exists.

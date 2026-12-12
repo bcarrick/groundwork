@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -20,7 +21,9 @@ import androidx.credentials.CustomCredential;
 import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.ClearCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
 
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
@@ -29,6 +32,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
 import com.google.firebase.auth.FirebaseAuthInvalidUserException;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
@@ -60,6 +64,8 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 final class FieldCrm {
+    private static final String TAG = "GroundworkSignIn";
+
     record Project(String id, String name, String address, String option) {}
     record ProjectContext(String projectId, String ownerId, String projectName, String text) {}
 
@@ -411,7 +417,7 @@ final class FieldCrm {
                     if (!dialog.isShowing()) return;
                     if (!(result.getCredential() instanceof CustomCredential credential)
                             || !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
-                        signInFailed();
+                        signInFailed(new IllegalStateException("Unexpected credential type"));
                         return;
                     }
                     try {
@@ -426,20 +432,21 @@ final class FieldCrm {
                                             afterSignIn.run();
                                         }
                                     }
-                                    else signInFailed();
+                                    else signInFailed(task.getException());
                                 });
                     } catch (RuntimeException error) {
-                        signInFailed();
+                        signInFailed(error);
                     }
                 }
-                @Override public void onError(@NonNull GetCredentialException error) { signInFailed(); }
+                @Override public void onError(@NonNull GetCredentialException error) { signInFailed(error); }
             });
         }
 
-        private void signInFailed() {
+        private void signInFailed(Exception error) {
+            Log.w(TAG, "Google sign-in failed", error);
             if (!dialog.isShowing()) return;
             loading = false;
-            status = "Couldn’t sign in. Try again with the Google account you use for Landscape Logics.";
+            status = signInFailureMessage(error);
             render();
         }
 
@@ -454,5 +461,28 @@ final class FieldCrm {
                     });
             render();
         }
+    }
+
+    /** The account itself is rarely the problem, so say what actually failed. */
+    static String signInFailureMessage(Exception error) {
+        if (error instanceof GetCredentialCancellationException) return "";
+        String message = error == null || error.getMessage() == null ? "" : error.getMessage();
+        // Google rejects the app before checking the account when this build's signing certificate
+        // (SHA-1) or the web client ID isn't registered for app.groundwork.field in Firebase.
+        if (message.contains("28444") || message.contains("Developer console is not set up correctly")
+                || message.contains("DEVELOPER_ERROR") || message.contains("audience")) {
+            return "Google sign-in isn’t set up for this build of the app. Install the signed Landscape Logics build, "
+                    + "or add this build’s SHA-1 certificate fingerprint to the Android app in Firebase.";
+        }
+        if (error instanceof NoCredentialException) {
+            return "No Google account is available. Add your Landscape Logics Google account to this phone and try again.";
+        }
+        if (error instanceof FirebaseNetworkException) {
+            return "Couldn’t reach Landscape Logics. Check your connection and try again.";
+        }
+        if (error instanceof FirebaseAuthInvalidCredentialsException) {
+            return "Landscape Logics didn’t accept this Google sign-in. Try again, or check the Firebase setup for this build.";
+        }
+        return "Couldn’t sign in with Google. Try again.";
     }
 }
