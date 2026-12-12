@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import GroundworkCore
 
-/// Answers generateContent calls from a script: (status, body) per call, recording each request.
+/// Answers designGenerate calls from a script: (status, body) per call, recording each request.
 final class FakeGemini: CloudHTTP, @unchecked Sendable {
     var replies: [(Int, String)]
     private(set) var requests: [URLRequest] = []
@@ -13,12 +13,13 @@ final class FakeGemini: CloudHTTP, @unchecked Sendable {
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
     func body(_ i: Int) -> [String: Any] { (try? JSONSerialization.jsonObject(with: requests[i].httpBody!)) as? [String: Any] ?? [:] }
-    var models: [String] { requests.map { $0.url!.lastPathComponent.replacingOccurrences(of: ":generateContent", with: "") } }
+    func data(_ i: Int) -> [String: Any] { body(i)["data"] as? [String: Any] ?? [:] }
+    var models: [String] { requests.indices.map { data($0)["model"] as? String ?? "" } }
 }
 
 private func answer(_ json: String) -> (Int, String) {
     let escaped = String(data: try! JSONSerialization.data(withJSONObject: [json], options: []), encoding: .utf8)!.dropFirst().dropLast()
-    return (200, #"{"candidates":[{"content":{"parts":[{"text":\#(escaped)}]}}]}"#)
+    return (200, #"{"result":{"text":\#(escaped),"model":"m"}}"#)
 }
 
 private func freshModels() -> GeminiModels {
@@ -27,27 +28,27 @@ private func freshModels() -> GeminiModels {
 }
 
 @Suite struct GeminiTests {
-    @Test func requestsMatchTheWebSDK() async throws {
+    @Test func requestsGoToTheDesignGenerateFunction() async throws {
         let fake = FakeGemini([answer(#"{"ok":true}"#)])
         let text = try await Gemini.generate(GeminiRequest(model: AIRules.buildModel, system: "rules", schema: ["type": "object"],
-                                                           contents: [GeminiContent(role: "user", parts: [.text("hi"), .image(Data([1, 2]), mime: "image/png")])]), http: fake)
+                                                           contents: [GeminiContent(role: "user", parts: [.text("hi"), .image(Data([1, 2]), mime: "image/png")])]),
+                                             idToken: "tok", http: fake)
         #expect(text == #"{"ok":true}"#)
         let r = fake.requests[0]
-        #expect(r.url!.absoluteString == "https://firebasevertexai.googleapis.com/v1beta/projects/\(CloudConfig.aiProjectID)/models/\(AIRules.buildModel):generateContent")
-        #expect(r.value(forHTTPHeaderField: "x-goog-api-key") == CloudConfig.aiAPIKey)
-        let b = fake.body(0)
-        #expect((b["systemInstruction"] as? [String: Any])?["role"] as? String == "system")
-        let config = try #require(b["generationConfig"] as? [String: Any])
-        #expect(config["responseMimeType"] as? String == "application/json")
-        #expect((config["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String == "LOW", "the build model thinks LOW")
-        let parts = ((b["contents"] as? [[String: Any]])?.first?["parts"] as? [[String: Any]]) ?? []
+        #expect(r.url!.absoluteString == "https://us-central1-\(CloudConfig.projectID).cloudfunctions.net/designGenerate")
+        #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+        let d = fake.data(0)
+        #expect(d["model"] as? String == AIRules.buildModel && d["systemInstruction"] as? String == "rules")
+        #expect((d["responseSchema"] as? [String: Any])?["type"] as? String == "object")
+        #expect(d["thinking"] as? Bool == true, "the build model thinks LOW")
+        let parts = ((d["contents"] as? [[String: Any]])?.first?["parts"] as? [[String: Any]]) ?? []
         #expect(parts.count == 2 && (parts[1]["inlineData"] as? [String: Any])?["data"] as? String == "AQI=")
     }
 
-    @Test func flashLiteGetsNoThinkingLevel() async throws {
+    @Test func flashLiteAsksForNoThinking() async throws {
         let fake = FakeGemini([answer("{}")])
-        _ = try await Gemini.generate(GeminiRequest(model: AIRules.defaultModel, system: "", schema: [:], contents: []), http: fake)
-        #expect((fake.body(0)["generationConfig"] as? [String: Any])?["thinkingConfig"] == nil)
+        _ = try await Gemini.generate(GeminiRequest(model: AIRules.defaultModel, system: "", schema: [:], contents: []), idToken: "t", http: fake)
+        #expect(fake.data(0)["thinking"] as? Bool == false)
     }
 
     @Test func aDailyLimitMovesToTheNextModelAndIsRemembered() async throws {
@@ -58,7 +59,7 @@ private func freshModels() -> GeminiModels {
         ])
         var switched: [String] = []
         let (_, used) = try await models.withFallback(onSwitch: { from, to, why in switched.append("\(from)>\(to):\(why)") }) { model in
-            try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), http: fake)
+            try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), idToken: "t", http: fake)
         }
         let first = AIRules.defaultModel
         #expect(fake.models.first == first && used != first)
@@ -73,7 +74,7 @@ private func freshModels() -> GeminiModels {
         let fake = FakeGemini([(429, #"{"error":{"code":429,"message":"Resource exhausted. Please retry in 7s.","status":"RESOURCE_EXHAUSTED"}}"#), answer("{}")])
         var slept: [Double] = []
         let (_, used) = try await models.withFallback(sleep: { slept.append($0) }) { model in
-            try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), http: fake)
+            try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), idToken: "t", http: fake)
         }
         #expect(slept == [7] && used == AIRules.defaultModel && fake.models.count == 2)
     }
@@ -82,7 +83,7 @@ private func freshModels() -> GeminiModels {
         let models = freshModels()
         let fake = FakeGemini([(400, #"{"error":{"message":"Your prepayment credits are depleted.","status":"FAILED_PRECONDITION"}}"#)])
         await #expect(throws: GeminiError.self) {
-            _ = try await models.withFallback { model in try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), http: fake) }
+            _ = try await models.withFallback { model in try await Gemini.generate(GeminiRequest(model: model, system: "", schema: [:], contents: []), idToken: "t", http: fake) }
         }
         #expect(fake.models.count == 1)
     }

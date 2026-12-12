@@ -8,22 +8,22 @@
 import Foundation
 
 public enum CloudConfig {
-    public static let apiKey = "AIzaSyBtI-vFrwXOfotVapSvv8840-Ny9Ed_0q8"
-    public static let projectID = "armstrong-property-care-55f43"
-    public static let storageBucket = "armstrong-property-care-55f43.firebasestorage.app"
+    public static let apiKey = "AIzaSyBEScI1v5FL1dj4bnzBAa6Z1iMUIt2DUGg"
+    public static let projectID = "landscape-logics"
+    public static let storageBucket = "landscape-logics.firebasestorage.app"
     /// Always allowed and always an admin (also hard-coded in firestore.rules, so the list can't lock it out).
     public static let ownerEmail = "armstrongpropertycareco@gmail.com"
 
     /// Google sign-in uses the same OAuth client of type "Desktop app" as Landscape Logics for Windows (DESKTOP_OAUTH_CLIENT_ID
-    /// and _SECRET in src/cloud/firebase.ts there), created in this Firebase project's Google Cloud console. Google
-    /// treats a desktop client's secret as public, since it ships inside every installed copy. Empty = not set up yet.
+    /// and _SECRET in packages/studio/src/cloud/firebase.ts). This one was created in the old Armstrong Firebase
+    /// project; replace it in both places with a Desktop app client made in landscape-logics' Google Cloud console
+    /// (APIs & Services > Credentials). Google treats a desktop client's secret as public, since it ships inside every
+    /// installed copy. Empty = not set up yet.
     public static let desktopClientID = "286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com"
     public static let desktopClientSecret = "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"
 
     public static var isSignInConfigured: Bool { !desktopClientID.isEmpty && !desktopClientSecret.isEmpty }
 
-    // The separate free-tier Firebase project the in-app AI designer runs on (Gemini through Firebase AI Logic),
-    // the same as aiFirebaseConfig in the web app's src/cloud/firebase.ts. Public by design, like the config above.
-    public static let aiProjectID = "armstrong-property-care-ai"
-    public static let aiAPIKey = "AIzaSyDND2Lo-lBSqW9v-pL8FvYbz3Vmx6gRs5E"
+    // The AI designer goes through this project's designGenerate Cloud Function (see AI/Gemini.swift), so there is no
+    // separate AI project or Gemini key.
 }

@@ -23,6 +23,14 @@ enum AIDesigner {
 
     static var http: CloudHTTP = URLSessionHTTP()
     static var models: GeminiModels { .shared }
+    /// The signed-in session's ID token: the designGenerate function only answers people on the access list.
+    private static func idToken() async throws -> String {
+        guard AccountStore.shared.isSignedIn else {
+            throw Failure(message: "Sign in with Google to use the AI designer.")
+        }
+        return try await AccountStore.shared.validSession().idToken
+    }
+
     /// The model that answered the most recent request.
     private(set) static var lastModel: String?
 
@@ -56,7 +64,7 @@ enum AIDesigner {
         if !image.isEmpty { parts += [.text("Site plan with the aerial photo:")] + image }
         let contents = [GeminiContent(role: "user", parts: parts)]
         let (text, model) = try await models.withFallback { model in
-            try await Gemini.generate(GeminiRequest(model: model, system: AIRules.designRules, schema: AIRules.planSchema, contents: contents), http: http)
+            try await Gemini.generate(GeminiRequest(model: model, system: AIRules.designRules, schema: AIRules.planSchema, contents: contents), idToken: try await idToken(), http: http)
         }
         lastModel = model
         guard let plan = try? JSONDecoder().decode(ProposalPlan.self, from: Data(text.utf8)), !plan.options.isEmpty else {
@@ -90,7 +98,7 @@ enum AIDesigner {
                 },
                 onWait: { model, secs in onEvent(.text("\(model) is busy or rate-limited; retrying in \(secs) s…")) }
             ) { model in
-                try await Gemini.generate(GeminiRequest(model: model, system: AIRules.designRules, schema: AIRules.batchSchema, contents: history + [user]), http: http)
+                try await Gemini.generate(GeminiRequest(model: model, system: AIRules.designRules, schema: AIRules.batchSchema, contents: history + [user]), idToken: try await idToken(), http: http)
             }
             history += [user, GeminiContent(role: "model", parts: [.text(text)])]
             lastModel = model

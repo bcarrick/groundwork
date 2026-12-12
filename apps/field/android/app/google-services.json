@@ -1,45 +1,37 @@
 {
   "project_info": {
-    "project_number": "286435275079",
-    "project_id": "armstrong-property-care-55f43",
-    "storage_bucket": "armstrong-property-care-55f43.firebasestorage.app"
+    "project_number": "604835957340",
+    "project_id": "landscape-logics",
+    "storage_bucket": "landscape-logics.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:286435275079:android:d3680dc55067a2c61d9c62",
+        "mobilesdk_app_id": "1:604835957340:android:0119db80d9cd52e9153499",
         "android_client_info": {
           "package_name": "app.groundwork.field"
         }
       },
       "oauth_client": [
         {
-          "client_id": "286435275079-5846mndpffnh4rlee974rlm32i6hk570.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "app.groundwork.field",
-            "certificate_hash": "18f3705ac406b8ef773ed24f29391f6e05a28131"
-          }
-        },
-        {
-          "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
+          "client_id": "604835957340-8pch9173t6bq9j0qaeqorrbndii9guih.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyD88e6cHg0F5wCThWSsZY91-TpO-_WYQyo"
+          "current_key": "AIzaSyD8TJb6_g_wmUqi_yFS2cfjzDu0mJneSdw"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "286435275079-a58u1ouju8vf0pbtthdjqacm3imkevd3.apps.googleusercontent.com",
+              "client_id": "604835957340-8pch9173t6bq9j0qaeqorrbndii9guih.apps.googleusercontent.com",
               "client_type": 3
             },
             {
-              "client_id": "286435275079-33jl6e7nmhqiugaauponm0qdjib41nul.apps.googleusercontent.com",
+              "client_id": "604835957340-bheuqmu5fe2vam2glkt3rs4420n3kpv4.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
                 "bundle_id": "app.groundwork.field"
