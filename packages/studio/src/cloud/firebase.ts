@@ -11,7 +11,11 @@ import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBEScI1v5FL1dj4bnzBAa6Z1iMUIt2DUGg',
-  authDomain: 'landscape-logics.firebaseapp.com',
+  // Sign in through the app's own domain when served there, so the redirect fallback isn't cross-site
+  // (browsers partition storage for landscape-logics.firebaseapp.com and the sign-in loops back).
+  authDomain: typeof location !== 'undefined' && location.hostname === 'app.landscapelogics.com'
+    ? 'app.landscapelogics.com'
+    : 'landscape-logics.firebaseapp.com',
   projectId: 'landscape-logics',
   storageBucket: 'landscape-logics.firebasestorage.app',
   messagingSenderId: '604835957340',
