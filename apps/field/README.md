@@ -1,6 +1,6 @@
 # Landscape Logics Field
 
-This app lives in the groundwork monorepo as `apps/field`. It serves two things:
+This app lives in the landscapelogics monorepo as `apps/field`. It serves two things:
 
 - **Landscape Logics Field**, the site-visit app for phones: `src/field`, `field.html`, the native `ios/` (SwiftUI) and `android/` (Android Views) projects, which sit in Capacitor's project layout, and the Node `server/`. It also runs in the browser as an installable web app.
 - **Field's copy of Studio**, with the `field` edition (`edition.tsx`): projects stay in the browser, Field visits start switched on, and nothing needs sign-in. Studio itself is the shared `packages/studio`, with the web app's platform layer (`apps/web/platform.ts`).
