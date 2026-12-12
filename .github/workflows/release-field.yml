@@ -237,8 +237,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${GW_ANDROID_DEBUG_KEYSTORE_BASE64:-}" ]]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$GW_ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            # The Android Gradle plugin signs debug builds with this file and the standard debug passwords.
+            android_home_dir="${ANDROID_USER_HOME:-$HOME/.android}"
+            mkdir -p "$android_home_dir"
+            printf '%s' "$GW_ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$android_home_dir/debug.keystore"
+            keytool -list -v -keystore "$android_home_dir/debug.keystore" -alias androiddebugkey \
+              -storepass android | grep -E 'SHA1|SHA256'
           else
             echo "::warning::GW_ANDROID_DEBUG_KEYSTORE_BASE64 is not set; this debug APK has a one-off signing key, so Google sign-in will fail unless its SHA-1 (below) is added in Firebase."
           fi
