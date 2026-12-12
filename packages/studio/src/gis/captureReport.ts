@@ -134,6 +134,10 @@ export interface PropertyReport {
   designFile?: string;
   /** The app and build that made this capture. */
   generator?: CaptureGenerator;
+  /** Capture health, 0–100, from capture-log.json (captureLog.ts). */
+  captureHealth?: number;
+  /** What this capture is missing that changes how the images should be read, for context.md. */
+  captureGaps?: string[];
 }
 
 export function bearingDeg(a: Vec2, b: Vec2): number {
@@ -712,6 +716,13 @@ export function renderContextMarkdown(report: PropertyReport): string {
         `| E${w.index} | (${f(w.start.x)}, ${f(w.start.y)}) | (${f(w.end.x)}, ${f(w.end.y)}) | ${f(w.length)} m | ${f(w.facesDeg, 0)}° ${compass(w.facesDeg)} |${seen ? ` ${w.side ?? ''} |` : ''}${ruler ? ` ${photos.join(', ') || 'none'} |` : ''}`,
       );
     }
+    md.push('');
+  }
+
+  if (report.captureGaps?.length) {
+    md.push('## What this capture is missing');
+    md.push('');
+    for (const g of report.captureGaps) md.push(`- ${inlineText(g)}`);
     md.push('');
   }
 

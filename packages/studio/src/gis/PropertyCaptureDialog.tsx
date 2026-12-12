@@ -29,6 +29,7 @@ import {
   type PropertyReport,
 } from './propertyCapture';
 import { generatorLabel } from './captureReport';
+import { CAPTURE_LOG_MD, healthHeadline } from './captureLog';
 import { appBuild } from '../app/buildInfo';
 import type { Project } from '../model/types';
 import { loadGis } from './gis';
@@ -103,7 +104,7 @@ export function PropertyCaptureDialog({
     usgsAerial: true,
     osmMap: true,
     streetView: !!googleKey,
-    googleSatellite: !!BUILD_GOOGLE_KEY,
+    googleSatellite: !!googleKey,
     google3d: !!googleKey,
     coverage: 'standard',
   }));
@@ -117,6 +118,7 @@ export function PropertyCaptureDialog({
   const [thumbs, setThumbs] = useState<Thumb[]>([]);
   const [outputFolder, setOutputFolder] = useState<string | null>(null);
   const [lastReport, setLastReport] = useState<PropertyReport | null>(null);
+  const [health, setHealth] = useState<ReturnType<typeof healthHeadline> | null>(null);
   const [loadingLot, setLoadingLot] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState<'survey' | 'build' | null>(null);
@@ -276,6 +278,7 @@ export function PropertyCaptureDialog({
     folderRef.current = null;
     setOutputFolder(null);
     setLastReport(null);
+    setHealth(null);
     setDesign(null);
     setErrorMsg('');
     setLidarStatus(undefined);
@@ -305,6 +308,7 @@ export function PropertyCaptureDialog({
       });
       setOutputFolder(res.folder);
       setLastReport(res.report);
+      setHealth(healthHeadline(res.log));
       setDesign(res.design ?? null);
       setPhase('finished');
       if (store.get().capture?.minimized) {
@@ -685,6 +689,36 @@ export function PropertyCaptureDialog({
                 </div>
               )}
 
+              {phase === 'finished' && health && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '8px 10px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    background: health.severity === 'success' ? 'rgba(47, 158, 68, 0.14)' : health.severity === 'warning' ? 'rgba(230, 119, 0, 0.16)' : 'rgba(224, 49, 49, 0.14)',
+                    border: `1px solid ${health.severity === 'success' ? 'rgba(47, 158, 68, 0.35)' : health.severity === 'warning' ? 'rgba(230, 119, 0, 0.45)' : 'rgba(224, 49, 49, 0.4)'}`,
+                  }}
+                >
+                  {health.severity === 'success' ? (
+                    <CheckCircle2 size={15} color="#2f9e44" style={{ marginTop: 1, flexShrink: 0 }} />
+                  ) : (
+                    <AlertTriangle size={15} color={health.severity === 'warning' ? '#f08c00' : '#e03131'} style={{ marginTop: 1, flexShrink: 0 }} />
+                  )}
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{health.title}</div>
+                    {health.lines.map((l) => (
+                      <div key={l} style={{ opacity: 0.85 }}>• {l}</div>
+                    ))}
+                    <div style={{ opacity: 0.7, marginTop: 2 }}>
+                      Every source, the full errors and the fixes are in <code>{CAPTURE_LOG_MD}</code> in the capture folder.
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {outputFolder && isTauri() && (
                 <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>
                   Folder: <code>{outputFolder}</code>
@@ -755,6 +789,9 @@ export function PropertyCaptureDialog({
                   </Button>
                   <Button icon={<FileText size={14} />} onClick={() => void openPathDefaultNative(`${outputFolder}\\context.md`)}>
                     Open context.md
+                  </Button>
+                  <Button icon={<FileText size={14} />} onClick={() => void openPathDefaultNative(`${outputFolder}\\${CAPTURE_LOG_MD}`)}>
+                    Open capture log
                   </Button>
                 </>
               )}

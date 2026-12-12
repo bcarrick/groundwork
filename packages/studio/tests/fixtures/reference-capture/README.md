@@ -13,6 +13,8 @@ against the same property every time, instead of judged by eye on whatever was c
 | `snapshots/` | `context.md` and the prompt(s) as the current code writes them for this capture. |
 | `ground-truth.json` | What the property really has: trees and shrubs (with species once confirmed), the house outline, eave and ridge heights, roof style, and windows/doors per numbered wall (E0, E1…). `provenance` says where each part came from and whether a person has checked it. |
 | `scores.md` | One row per design scored with `--log`. |
+| `capture-log.json`, `capture-log.md` | The capture's own log: every source tried, its result or full error, image checks and missed opportunities, with a health score. |
+| `health.md` | One row per capture logged with `npm run capture:health -- <folder> --log`. |
 
 ## The loop for a prompt or context.md change
 
@@ -57,3 +59,19 @@ visit or the photos, and flips `verified` in `provenance`. Fill them in: species
 
 `npm run capture:fixture -w @groundwork/studio -- "<path to the .groundwork capture folder>"`, then shrink the
 images, then `npm run capture:snapshot -w @groundwork/studio`. It never overwrites `ground-truth.json`.
+
+## Capture health over time
+
+Every capture writes `capture-log.json` and `capture-log.md` next to `context.md`: each source tried (Esri,
+USGS, Google Satellite, Street View, 3D views, lidar, parcel…), whether it worked, partly worked, failed,
+couldn't run or was off, the full error (Google's own reason included, keys hidden), image checks
+(sharpness, missing tiles, tree canopy), and missed opportunities with their fixes. The health score is 100
+less 12 for each high, 6 for each medium and 2 for each low miss (`src/gis/captureLog.ts`).
+
+Compare captures of the same property over time:
+
+`npm run capture:health -w @groundwork/studio -- "<folder holding your captures>" --log`
+
+It prints a row per capture and, for an address captured more than once, what changed between its last two
+captures (sources that started or stopped working, problems fixed or new). `--log` keeps the rows in
+`health.md`. A capture change is better when health goes up without the design score going down.
