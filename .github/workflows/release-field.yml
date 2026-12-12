@@ -4,7 +4,8 @@ on:
   push:
     tags:
       - 'field-v*'
-  # Builds the APK and IPA from a branch without publishing a release (download them from the run's artifacts).
+  # Builds the APK and IPA from a branch. On main it also refreshes the field-latest prerelease, so the newest
+  # APK is always a release asset; on other branches download them from the run's artifacts.
   workflow_dispatch:
 
 permissions:
@@ -497,7 +498,7 @@ jobs:
 
   release:
     name: Publish release
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     needs:
       - android
       - ios
@@ -530,7 +531,15 @@ jobs:
             fi
           done
 
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # A manual run on main replaces the rolling prerelease and moves its tag to this commit.
+            gh release delete field-latest --cleanup-tag --yes >/dev/null 2>&1 || true
+            gh release create field-latest "${assets[@]}" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "Groundwork Field (latest main build)" \
+              --notes "Built from ${GITHUB_SHA::7} on main by run $GITHUB_RUN_ID."
+          elif gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" \

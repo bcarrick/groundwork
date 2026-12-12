@@ -102,6 +102,8 @@ git tag field-v0.2.0
 git push origin field-v0.2.0
 ```
 
+To get an installable APK without tagging, run the workflow manually on `main` (**Actions → Release · Field → Run workflow**). That run replaces the `field-latest` prerelease, whose assets are the newest APK and IPA. A manual run on another branch only leaves the files as run artifacts for 7 days.
+
 The signed AAB is for Google Play and is not directly installable. The signed APK can be downloaded from GitHub Releases and sideloaded after allowing installs from the relevant Android source. An IPA can only be installed by devices authorized by an ad-hoc profile; an App Store profile's IPA must go through TestFlight or the App Store instead. This workflow creates release files but does not upload them to Google Play or App Store Connect.
 
 ### Enable AI note summaries on iOS and Android
