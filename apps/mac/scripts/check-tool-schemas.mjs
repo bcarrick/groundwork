@@ -21,9 +21,16 @@ const MAC = {
       "open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window."],
     ['save_project when the user is happy.',
       'save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).'],
+    ['render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.',
+      'render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects. For a captured property, compare_view checks each "Photo: …" view against its real photo, and ground_point measures positions from the photo\'s pixels.'],
     ['adjust everything you do.',
       'adjust everything you do.\n\nNative app notes: fog shows in the live 3D view only, not in render_3d images. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.'],
   ],
+  // Tools only the Mac offers, and why.
+  macOnlyTools: {
+    compare_view: 'needs the capture folder next to the .gwnative document, which only the desktop app can read',
+    ground_point: 'measures on the photo behind a saved photo view, with compare_view',
+  },
   // Tools whose description says something different on the Mac, and why.
   descriptions: {
     new_project: 'opens the design in a new window instead of replacing the open one',
@@ -72,6 +79,11 @@ for (const [from, to] of MAC.instructions) {
 if (expected !== mac.instructions) problem('The Mac instructions differ from the web ones beyond the listed changes.');
 
 const names = (list) => list.map((t) => t.name);
+for (const name of Object.keys(MAC.macOnlyTools)) {
+  if (!mac.tools.some((t) => t.name === name)) problem(`${name}: listed as Mac-only, but the Mac doesn't offer it; remove it from the list.`);
+  if (web.tools.some((t) => t.name === name)) problem(`${name}: listed as Mac-only, but the web connector offers it too; remove it from the list.`);
+}
+mac.tools = mac.tools.filter((t) => !(t.name in MAC.macOnlyTools));
 if (!isDeepStrictEqual(names(web.tools), names(mac.tools))) {
   problem(`The tools differ. Web: ${names(web.tools).join(', ')}. Mac: ${names(mac.tools).join(', ')}.`);
 }

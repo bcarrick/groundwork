@@ -484,6 +484,8 @@ extension AssistantBridge {
         case "set_environment": "changing lighting"
         case "render_3d": "rendering 3D"
         case "render_plan": "checking the plan"
+        case "compare_view": "comparing with a photo"
+        case "ground_point": "measuring a photo"
         case "get_quantities": "reading quantities"
         case "save_project": "saving"
         case "export_ar": "exporting"

@@ -37,6 +37,8 @@ enum AgentHost {
         switch tool {
         case "render_plan": return try renderPlan(editor.project(), a)
         case "render_3d": return try await render3D(editor.project(), a)
+        case "compare_view": return try await PhotoCheck.compareView(editor, a)
+        case "ground_point": return try PhotoCheck.groundPoint(editor, a)
         case "save_project": return try save(editor)
         case "export_ar": return try await exportAR(editor, a)
         case "load_lot_from_address": throw ToolError("load_lot_from_address isn't available here.")

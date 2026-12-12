@@ -10,7 +10,7 @@ private let statelessVersion = "2026-07-28"
 private let protocolVersionKey = "io.modelcontextprotocol/protocolVersion"
 private let clientCapabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
 private let serverInfoKey = "io.modelcontextprotocol/serverInfo"
-private let legacySlowTools: Set<String> = ["render_3d", "render_plan", "new_project"]
+private let legacySlowTools: Set<String> = ["render_3d", "render_plan", "compare_view", "new_project"]
 private let chatGPTSlowTools = legacySlowTools.union(["export_ar", "load_lot_from_address"])
 
 private let tools: [[String: Any]] = {
