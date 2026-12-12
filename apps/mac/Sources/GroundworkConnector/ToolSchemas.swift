@@ -5,7 +5,7 @@
 
 let toolSchemasJSON = #"""
 {
- "instructions": "Groundwork is a 3D landscape design app open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 \u2248 quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.\n\nNative app notes: fog shows in the live 3D view only, not in render_3d images. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.",
+ "instructions": "Groundwork is a 3D landscape design app open on the user's Mac (Groundwork Native). These tools edit the open design in the frontmost project window.\n\nCoordinates and units\n- Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.\n- Any length or coordinate may be a number (project units) or a string with units, e.g. \"12'6\\\"\", \"18in\", \"3.5m\".\n- Points are [x, y]. In a path, an optional third number is an arc bulge for the segment that starts there (tan(sweep/4); 0.41 \u2248 quarter circle, positive bows to the right of travel).\n- Shapes: {\"rect\": {\"x\", \"y\", \"width\", \"depth\"}} centered on x,y (width along x, depth along y), {\"circle\": {\"x\", \"y\", \"radius\"}}, or {\"points\": [[x,y], ...]}.\n- Heights: hardscape height is the top surface above the ground at its center (0 = at grade; patios usually 0 to 2 in). House height = wall height. Decks: surface height above grade.\n- Object rotation 0 faces south (toward -y); rotation_deg turns counter-clockwise.\n\nRecommended workflow\n1. get_design to see the site and existing objects (or new_project).\n2. For a real property, optionally load_lot_from_address (sends the address to OpenStreetMap; loads aerial imagery, terrain, and building footprints), then render_plan to see the aerial and trace from it.\n3. Add the house first, then hardscapes (patio, walks, driveway), decks, walls/fences, structures, then plants and objects. Use search_catalog to find plant, item, and material ids before using them.\n4. After a few changes, render_plan (top view with dimensions) and render_3d (perspective) to check your work, then fix problems with update_object or delete_objects. For a captured property, compare_view checks each \"Photo: …\" view against its real photo, and ground_point measures positions from the photo's pixels.\n5. get_quantities for areas, materials, plant counts, and a cost estimate. save_project when the user is happy (it saves the document; for a new design macOS asks the user where to save).\n\nEvery change is one undo step in the app; the user can see and adjust everything you do.\n\nNative app notes: fog shows in the live 3D view only, not in render_3d images. export_ar makes a USDZ for AR Quick Look on iPhone, iPad or Vision Pro.",
  "tools": [
   {
    "name": "get_design",
@@ -1052,6 +1052,75 @@ let toolSchemasJSON = #"""
       "type": "number"
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "compare_view",
+   "description": "Check the design against the real photo behind a saved photo view (\"Photo: pano1_front\", which Property Capture makes for each Street View photo). Returns one image: the photo with a grid in its own pixels, a render from the same camera, size and field of view, the render over the photo, and the design's outlines drawn onto the photo (houses red, plants green, hardscape orange, lawn light blue, walls cyan, lot lines yellow), with a numbered list of what's in view and each object's photo pixel. Where an outline misses what it stands for in the photo, move the object; use ground_point to measure where things really are. The photo is found in the design's capture folder, or pass photo.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "view": {
+      "type": "string",
+      "description": "name of a saved photo view, e.g. \"Photo: pano1_front\""
+     },
+     "photo": {
+      "type": "string",
+      "description": "path to the photo, if it isn't in the design's folder (absolute, or relative to the design's folder)"
+     },
+     "outlines": {
+      "type": "boolean",
+      "description": "draw the design's outlines on the photo (default true)"
+     },
+     "opacity": {
+      "type": "number",
+      "description": "how strongly the render shows over the photo in the overlay, 0.1 to 0.9 (default 0.5)"
+     }
+    },
+    "required": [
+     "view"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "ground_point",
+   "description": "Measure from a photo: for pixels in the photo behind a saved photo view (origin top left, as on compare_view's grid), returns where each one meets the design's terrain as plan x, y (project units, and in meters as \"4.21m\" strings ready for other tools), with the ground elevation, the distance from the camera and the objects already at that spot. Pick the bottom of what you want: where a trunk meets the ground, a bed's edge on the lawn, a driveway edge. Street View cameras can be a few meters off, so measure the same thing in two photos when it matters.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "view": {
+      "type": "string",
+      "description": "name of a saved photo view, e.g. \"Photo: pano1_front\""
+     },
+     "points": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "number"
+       }
+      },
+      "description": "[[px, py], ...] in the photo's pixels, origin top left"
+     },
+     "photo": {
+      "type": "string",
+      "description": "path to the photo, if it isn't in the design's folder"
+     }
+    },
+    "required": [
+     "view",
+     "points"
+    ]
    },
    "annotations": {
     "readOnlyHint": true

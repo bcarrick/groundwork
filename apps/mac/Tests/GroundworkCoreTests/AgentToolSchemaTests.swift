@@ -20,6 +20,8 @@ import Testing
         "export_ar": ["exportAR"],
         "render_plan": ["renderPlan", "size"],
         "render_3d": ["render3D", "size"],
+        "compare_view": ["compareView", "view"],
+        "ground_point": ["groundPoint", "view"],
         "undo": ["perform"],
     ]
 
@@ -60,7 +62,7 @@ import Testing
     }
 
     @Test func everyOfferedOptionIsRead() throws {
-        let host = try source("GroundworkApp/AgentHost.swift")
+        let host = try source("GroundworkApp/AgentHost.swift") + "\n" + source("GroundworkApp/PhotoCheck.swift")
         let core = try source("GroundworkCore/Agent/AgentTools.swift")
         for tool in try tools() {
             let name = tool["name"] as! String
