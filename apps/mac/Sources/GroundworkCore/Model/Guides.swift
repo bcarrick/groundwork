@@ -1,6 +1,6 @@
 // Construction guides, as in the web app (newGuide in src/model/defaults.ts, drawn and snapped to in its plan):
 // a line through two points, shown dashed across the whole plan, that drawing snaps to. Stored as the web app
-// stores it, { id, type: "guide", a, b }, so guides drawn in either app (and in Groundwork Field) are the same.
+// stores it, { id, type: "guide", a, b }, so guides drawn in either app (and in Landscape Logics Field) are the same.
 
 import Foundation
 import simd

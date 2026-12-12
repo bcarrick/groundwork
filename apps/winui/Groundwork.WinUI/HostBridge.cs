@@ -73,7 +73,7 @@ internal sealed class HostBridge
         if (finished != tcs.Task)
         {
             _pageCalls.Remove(id);
-            throw new UserFacingException("Groundwork's design view didn't answer. Try again.");
+            throw new UserFacingException("Landscape Logics' design view didn't answer. Try again.");
         }
         return await tcs.Task;
     }
@@ -233,7 +233,7 @@ internal sealed class HostBridge
 
             // Assistants
             case "get_mcp_helper_path":
-                return Path.Combine(AppPaths.ExeDir, "groundwork-mcp.exe");
+                return Path.Combine(AppPaths.ExeDir, "landscapelogics-mcp.exe");
             case "add_claude_desktop_connector":
             {
                 var outcome = _window.AddToClaudeDesktop();
@@ -244,7 +244,7 @@ internal sealed class HostBridge
             case "take_startup_project_path":
                 return StartupArgs.Take();
             case "set_window_title":
-                _window.SetProjectTitle(a.OptStr("title") ?? "Groundwork");
+                _window.SetProjectTitle(a.OptStr("title") ?? "Landscape Logics");
                 return null;
             case "destroy_window":
                 _window.CloseNow();

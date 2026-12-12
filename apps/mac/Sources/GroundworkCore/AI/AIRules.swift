@@ -1,5 +1,5 @@
 // The AI designer's rules, schemas and prompt text: the web app's src/ai/designPrompts.ts, run from
-// Resources/web-interop.js, so the Mac sends Gemini word for word what the web app and Groundwork Windows send.
+// Resources/web-interop.js, so the Mac sends Gemini word for word what the web app and Landscape Logics for Windows send.
 
 import Foundation
 

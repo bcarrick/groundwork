@@ -1,4 +1,4 @@
-// Groundwork for Windows' platform layer: the same functions as the Tauri build's apps/windows/platform.ts, done by
+// Landscape Logics for Windows' platform layer: the same functions as the Tauri build's apps/windows/platform.ts, done by
 // the native WinUI 3 app (Groundwork.WinUI/HostBridge.cs) through WebView2 messages. Under `npm run dev` in a plain
 // browser they fall back to what the browser can do, like the Tauri build's.
 import { blobToBase64, inWindowsApp, invokeHost, onHostEvent } from './host';
@@ -18,12 +18,12 @@ function filtersForFilename(filename: string): FileFilter[] {
   const lower = filename.toLowerCase();
   if (lower.endsWith('.gwnative')) {
     return [
-      { name: 'Groundwork Design (Mac and Windows)', extensions: ['gwnative'] },
-      { name: 'Groundwork Web Project (.groundwork.json)', extensions: ['json'] },
+      { name: 'Landscape Logics Design (Mac and Windows)', extensions: ['gwnative'] },
+      { name: 'Landscape Logics Web Project (.groundwork.json)', extensions: ['json'] },
     ];
   }
   if (lower.endsWith('.groundwork.json') || lower.endsWith('.json')) {
-    return [{ name: 'Groundwork Project', extensions: ['json'] }];
+    return [{ name: 'Landscape Logics Project', extensions: ['json'] }];
   }
   const dot = lower.lastIndexOf('.');
   if (dot > 0 && dot < lower.length - 1) {
@@ -55,7 +55,7 @@ export async function saveBlobNative(blob: Blob, filename: string): Promise<stri
 
 export async function openProjectTextNative(): Promise<{ path: string; text: string } | null> {
   const path = await invokeHost<string | null>('open_file_dialog', {
-    filters: [{ name: 'Groundwork Design', extensions: ['gwnative', 'json'] }],
+    filters: [{ name: 'Landscape Logics Design', extensions: ['gwnative', 'json'] }],
   });
   if (!path) return null;
   const text = await invokeHost<string>('read_project_file', { path });
@@ -119,7 +119,7 @@ export async function nativeFetchDataUrl(url: string): Promise<{ status: number;
 }
 
 export async function defaultCaptureFolder(): Promise<string> {
-  if (!inWindowsApp()) return 'Groundwork Property Captures';
+  if (!inWindowsApp()) return 'Landscape Logics Property Captures';
   return invokeHost<string>('default_capture_folder');
 }
 
@@ -155,11 +155,11 @@ export async function openPathDefaultNative(path: string): Promise<void> {
 }
 
 export async function getMcpHelperPathNative(): Promise<string> {
-  if (!inWindowsApp()) return '%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe';
+  if (!inWindowsApp()) return '%LOCALAPPDATA%\\Programs\\Landscape Logics\\landscapelogics-mcp.exe';
   return invokeHost<string>('get_mcp_helper_path');
 }
 
-/** Writes Groundwork's connector into Claude Desktop's config (keeping every other setting) and says what happened. */
+/** Writes Landscape Logics' connector into Claude Desktop's config (keeping every other setting) and says what happened. */
 export function canAddClaudeDesktopConnector(): boolean {
   return inWindowsApp();
 }
@@ -207,7 +207,7 @@ export async function readProjectFileNative(path: string): Promise<string> {
   return invokeHost<string>('read_project_file', { path });
 }
 
-/** The file Groundwork was opened with (double-click in Explorer, or File → Open Recent before the page was ready). */
+/** The file Landscape Logics was opened with (double-click in Explorer, or File → Open Recent before the page was ready). */
 export async function takeStartupProjectPathNative(): Promise<string | null> {
   if (!inWindowsApp()) return null;
   try {
@@ -271,7 +271,7 @@ export async function cancelLidarAnalysisNative(jobId: string): Promise<void> {
 }
 
 export async function runLidarAnalysisNative<T>(req: NativeLidarRequest): Promise<T> {
-  if (!inWindowsApp()) throw new Error('USGS LiDAR point-cloud analysis requires the Groundwork desktop app.');
+  if (!inWindowsApp()) throw new Error('USGS LiDAR point-cloud analysis requires the Landscape Logics desktop app.');
   if (req.signal?.aborted) throw new DOMException('Capture cancelled', 'AbortError');
   const onAbort = () => void cancelLidarAnalysisNative(req.jobId);
   req.signal?.addEventListener('abort', onAbort, { once: true });

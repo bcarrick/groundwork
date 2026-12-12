@@ -1,4 +1,4 @@
-// groundwork-snapshot: renders Apple Maps snapshots for Property Capture in its own process, so a
+// landscapelogics-snapshot: renders Apple Maps snapshots for Property Capture in its own process, so a
 // crash inside MapKit's renderer can't take the app down. Reads one JSON SnapshotRequest per line on
 // stdin and answers each with one JSON SnapshotResult line on stdout. Exits when stdin closes.
 

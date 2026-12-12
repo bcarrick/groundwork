@@ -411,7 +411,7 @@ final class SceneBuilder {
         let variedUV = p.env.groundVariation == true && ["grass", "mulch", "gravel", "soil", "sand"].contains(groundType)
         if let mesh = Mesh.terrain(site.terrain, cutouts: cutouts, variedUV: variedUV) {
             let e = ModelEntity(mesh: mesh, materials: [mat])
-            e.name = "Groundwork terrain"
+            e.name = "Landscape Logics terrain"
             e.components.set(GroundingShadowComponent(castsShadow: false, receivesShadow: true))
             root.addChild(e)
         }

@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct ZipWriterTests {
     @Test func archivesReadBackAndKeepTheExecutableBit() throws {
-        let text = Data(String(repeating: "Groundwork ", count: 500).utf8)     // compresses
+        let text = Data(String(repeating: "Landscape Logics ", count: 500).utf8)     // compresses
         let tiny = Data("hi".utf8)                                               // doesn't
         let zip = ZipWriter.archive([.init(path: "pkg/notes.txt", data: text), .init(path: "pkg/run.command", data: tiny, executable: true)])
         let r = try ZipReader(zip)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Groundwork Native.app" (universal) into build/.
+# Builds "Landscape Logics.app" (universal) into build/.
 #
 # Signing: ad hoc by default (runs on this Mac only). Set SIGN_IDENTITY to a
 # "Developer ID Application: ..." certificate to sign for distribution with the hardened
@@ -10,25 +10,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-APP="$ROOT/build/Groundwork Native.app"
+APP="$ROOT/build/Landscape Logics.app"
 CONFIG="${CONFIG:-release}"
 ARCH_FLAGS=()
 for arch in ${ARCHS:-arm64 x86_64}; do ARCH_FLAGS+=(--arch "$arch"); done
 
 echo "Compiling ($CONFIG)..."
-xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product Groundwork >/dev/null
-xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product groundwork-mcp >/dev/null
-xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product groundwork-snapshot >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product LandscapeLogics >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product landscapelogics-mcp >/dev/null
+xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product landscapelogics-snapshot >/dev/null
 BINDIR="$(xcrun --sdk macosx swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path)"
-BIN="$BINDIR/Groundwork"
+BIN="$BINDIR/LandscapeLogics"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources/Catalog"
-cp "$BIN" "$APP/Contents/MacOS/Groundwork"
+cp "$BIN" "$APP/Contents/MacOS/LandscapeLogics"
 # The Claude connector that Claude Desktop / Claude Code launch.
-cp "$BINDIR/groundwork-mcp" "$APP/Contents/Helpers/groundwork-mcp"
+cp "$BINDIR/landscapelogics-mcp" "$APP/Contents/Helpers/landscapelogics-mcp"
 # Renders Apple Maps snapshots for Property Capture out of process (a MapKit crash can't take the app down).
-cp "$BINDIR/groundwork-snapshot" "$APP/Contents/Helpers/groundwork-snapshot"
+cp "$BINDIR/landscapelogics-snapshot" "$APP/Contents/Helpers/landscapelogics-snapshot"
 cp "$ROOT/Tests/GroundworkCoreTests/Fixtures/Sample-Backyard.groundwork.json" "$APP/Contents/Resources/Sample Backyard.json"
 cp "$ROOT/App/Info.plist" "$APP/Contents/Info.plist"
 # Stamp which code this is, so the app (and every capture it writes) can say exactly what build made it:
@@ -62,8 +62,8 @@ else
     FLAGS=(--timestamp --options runtime)
 fi
 # Inside out: the helper first, then the app.
-codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/groundwork-mcp"
-codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/groundwork-snapshot"
+codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/landscapelogics-mcp"
+codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP/Contents/Helpers/landscapelogics-snapshot"
 codesign --force --sign "$IDENTITY" "${FLAGS[@]}" "$APP"
 codesign --verify --strict --verbose=1 "$APP"
 echo "Built $APP (signed: $IDENTITY)"

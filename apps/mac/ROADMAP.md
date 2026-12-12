@@ -1,22 +1,22 @@
-# Groundwork Native roadmap
+# Landscape Logics for Mac roadmap
 
-Groundwork Native is a full rewrite of Groundwork as a Mac app in Swift, SwiftUI and RealityKit. It replaces the web app (bcarrick/groundwork), which is frozen: no new work goes into it.
+Landscape Logics for Mac is a full rewrite of Landscape Logics as a Mac app in Swift, SwiftUI and RealityKit. It replaces the web app (bcarrick/groundwork), which is frozen: no new work goes into it.
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
-| Repository | `apps/mac` in the groundwork monorepo (Dec 2026), its own Swift package next to the shared TypeScript code; it started as the separate groundwork-native repo |
+| Repository | `apps/mac` in the landscapelogics monorepo (Dec 2026), its own Swift package next to the shared TypeScript code; it started as the separate groundwork-native repo |
 | Platforms | macOS 15 and later, Apple silicon and Intel |
 | UI | SwiftUI, with AppKit views where SwiftUI falls short (the 2D plan canvas) |
 | 3D | RealityKit (`RealityView`), custom meshes built from the project model |
 | File format | The web app's `.groundwork.json` format, version 1, so existing projects open unchanged |
 | Documents | Standard Mac documents (`DocumentGroup`): open, save, autosave, versions, undo |
 | Claude | Required from the first version. Same tool contract as the web app's connector |
-| Claude connector | A Swift helper (`groundwork-mcp`) inside the app bundle, on port 7521. No Node.js needed. The web connector keeps port 7520, so both can be installed |
+| Claude connector | A Swift helper (`landscapelogics-mcp`) inside the app bundle, on port 7521. No Node.js needed. The web connector keeps port 7520, so both can be installed |
 | Connecting | Manual: a **Connect to Claude** button in the app |
-| App closed | The connector launches Groundwork and waits for the user to connect |
-| Web app | Frozen and kept as is (bcarrick/groundwork, hosted on Firebase). The WebKit Mac wrapper was removed on 2026-11-30 |
+| App closed | The connector launches Landscape Logics and waits for the user to connect |
+| Web app | Frozen and kept as is (bcarrick/landscapelogics, hosted on Firebase). The WebKit Mac wrapper was removed on 2026-11-30 |
 
 ## Architecture
 
@@ -29,16 +29,16 @@ Sources/
     Terrain/            Heightfield, slope, constraints, sculpt, contours (phase 2)
     Agent/              Claude tool implementations (phase 1b)
   GroundworkApp/        The SwiftUI app: documents, editor, plan canvas, 3D view, inspector
-  GroundworkConnector/  groundwork-mcp: the MCP server Claude starts (stdio), bridged to the app
+  GroundworkConnector/  landscapelogics-mcp: the MCP server Claude starts (stdio), bridged to the app
 ```
 
 ### Claude integration
 
 The connector and app talk the same way the web app does today, so the tool contract stays identical:
 
-1. Claude Desktop (or Claude Code) starts `Groundwork Native.app/Contents/Helpers/groundwork-mcp` over stdio.
-2. The helper listens on `127.0.0.1:7521`, refuses connections from web pages, and launches Groundwork if it isn't running.
-3. The user clicks **Connect to Claude** in Groundwork. The app connects over a local WebSocket.
+1. Claude Desktop (or Claude Code) starts `Landscape Logics.app/Contents/Helpers/landscapelogics-mcp` over stdio.
+2. The helper listens on `127.0.0.1:7521`, refuses connections from web pages, and launches Landscape Logics if it isn't running.
+3. The user clicks **Connect to Claude** in Landscape Logics. The app connects over a local WebSocket.
 4. The helper forwards each tool call to the app. The app runs it as one undoable edit on the open document and returns text and, for renders, an image.
 
 The 18 tools match the web connector: `get_design`, `search_catalog`, `new_project`, `set_site`, `load_lot_from_address`, `add_object`, `add_opening`, `place_plants`, `place_items`, `update_object`, `delete_objects`, `set_terrain`, `set_environment`, `render_3d`, `render_plan`, `get_quantities`, `save_project`, `undo`. Each tool is enabled once the feature behind it exists natively.
@@ -63,13 +63,13 @@ Rough sizes are relative, not dates.
 - [x] Point editing: drag corners, drag edge handles to curve (near the chord snaps straight), double-click an edge to add a point, Option-click or right-click to delete; house doors, windows and roof edge settings follow their edges
 
 ### Phase 1b: Claude
-- [x] `groundwork-mcp` helper (stdio MCP server + local WebSocket bridge on port 7521), bundled in the app
+- [x] `landscapelogics-mcp` helper (stdio MCP server + local WebSocket bridge on port 7521), bundled in the app
 - [x] Connect to Claude button and status in the toolbar (the choice is remembered, so the app reconnects after a restart)
 - [x] All 18 tools answer. Fully working: get_design, search_catalog, new_project, set_site, add_object, add_opening, place_plants, place_items, update_object, delete_objects, render_3d, render_plan, save_project, undo
 - [x] Partly working: set_terrain and set_environment store their settings, but the 3D view doesn't show them yet; get_quantities has no cost estimate yet
 - [x] load_lot_from_address (done with GIS in phase 3)
-- [x] Launch Groundwork from the helper when it isn't running
-- [x] Claude Desktop setup: Groundwork Native > Add Connector to Claude Desktop
+- [x] Launch Landscape Logics from the helper when it isn't running
+- [x] Claude Desktop setup: Landscape Logics for Mac > Add Connector to Claude Desktop
 
 ### Phase 2: fidelity (done, except fog)
 - [x] Procedural materials: all 270 generators ported to Core Graphics, byte-identical to the web output (albedo, normal, roughness), about 21 ms each; applied at real-world scale in 3D
@@ -108,7 +108,7 @@ Rough sizes are relative, not dates.
   - The neighborhood is cached, so full renders for photos, video and export are about 40% faster
   - Plan drawing (44 ms), loading and saving (11 to 12 ms), Smart Data (4 ms) were already fast
   - `GROUNDWORK_DEBUG_PERF=1` reruns the measurements and checks the live scene against a fresh build
-- [x] Retire the WebKit Mac app: removed from bcarrick/groundwork (the web app itself is unchanged) and uninstalled
+- [x] Retire the WebKit Mac app: removed from bcarrick/landscapelogics (the web app itself is unchanged) and uninstalled
 
 ## Porting notes
 

@@ -18,7 +18,7 @@ struct ModelImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import 3D Model").font(.title2.bold())
-            Text("Import a model into the Objects library. Groundwork opens USDZ and COLLADA directly. OBJ, FBX, glTF, 3DS and SketchUp use the importers available in your Blender installation.").fixedSize(horizontal: false, vertical: true)
+            Text("Import a model into the Objects library. Landscape Logics opens USDZ and COLLADA directly. OBJ, FBX, glTF, 3DS and SketchUp use the importers available in your Blender installation.").fixedSize(horizontal: false, vertical: true)
             if loading { ProgressView("Reading model…") }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
             HStack {
@@ -125,7 +125,7 @@ struct MaterialImportSheet: View {
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 2048
               ] as CFDictionary) else {
-            error = "Groundwork couldn’t read that map."
+            error = "Landscape Logics couldn’t read that map."
             return
         }
         error = ""
@@ -181,7 +181,7 @@ struct DecalImportSheet: View {
                       let pixels = CGImageSourceCreateThumbnailAtIndex(src, 0, [
                         kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 2048,
                         kCGImageSourceCreateThumbnailWithTransform: true
-                      ] as CFDictionary) else { error = "Groundwork couldn’t read that image."; return }
+                      ] as CFDictionary) else { error = "Landscape Logics couldn’t read that image."; return }
                 decal = (url.deletingPathExtension().lastPathComponent, pixels)
                 error = nil
             }

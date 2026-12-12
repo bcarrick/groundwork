@@ -51,7 +51,7 @@ function fictionalZip(files: Record<string, string> = { 'Juniper Lane.gwnative':
 }
 
 /**
- * A fictional design in the shape Groundwork Field writes into a visit package (seen on a real package, 2026-12-06):
+ * A fictional design in the shape Landscape Logics Field writes into a visit package (seen on a real package, 2026-12-06):
  * no `format`, the name in info.name, the units in site.units, a GIS grid, one property line.
  */
 function fictionalFieldDesign() {
@@ -93,7 +93,7 @@ function memoryDeps(zip: Uint8Array, seed: Project[] = []) {
   return { deps, projects, calls };
 }
 
-/** An existing CRM project with edits made in Groundwork that an import must not touch. */
+/** An existing CRM project with edits made in Landscape Logics that an import must not touch. */
 function existingCrmProject(): Project {
   const p = newProject();
   p.id = 'prj_maple';
@@ -151,7 +151,7 @@ describe('account isolation (client side)', () => {
 describe('download errors', () => {
   test('a blocked download while online points at the CORS setting, not the connection', () => {
     const msg = downloadErrorMessage('storage/retry-limit-exceeded', true, 'raw');
-    assert.match(msg, /blocked before it reached Groundwork/);
+    assert.match(msg, /blocked before it reached Landscape Logics/);
     assert.match(msg, /CORS/);
     assert.doesNotMatch(msg, /connection/i);
   });
@@ -209,7 +209,7 @@ describe('package ZIP', () => {
   });
 });
 
-describe('Groundwork Field design files', () => {
+describe('Landscape Logics Field design files', () => {
   test('recognised by shape; shared-format and other JSON are not', () => {
     assert.equal(isFieldDesign(fictionalFieldDesign()), true);
     assert.equal(isFieldDesign(JSON.parse(projectFileText(fictionalDesign()))), false);

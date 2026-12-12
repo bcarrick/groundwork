@@ -1,5 +1,5 @@
-// The Groundwork account on this Mac: Google sign-in through the default browser (the same desktop flow and OAuth
-// client as Groundwork Windows), the access-list check, and a session kept in the keychain across launches. The
+// The Landscape Logics account on this Mac: Google sign-in through the default browser (the same desktop flow and OAuth
+// client as Landscape Logics for Windows), the access-list check, and a session kept in the keychain across launches. The
 // same states as the web app's sign-in gate (src/cloud/auth.ts there).
 
 import AppKit
@@ -33,7 +33,7 @@ final class AccountStore {
     var projectsFolder: URL? {
         guard let uid, FieldVisits.isSafeSegment(uid) else { return nil }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Groundwork Native/Account/\(uid)/Projects", isDirectory: true)
+            .appendingPathComponent("Landscape Logics for Mac/Account/\(uid)/Projects", isDirectory: true)
     }
 
     /// Picks up the session saved at the last launch (once per launch).

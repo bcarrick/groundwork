@@ -343,7 +343,7 @@ import Testing
         if case .array(let pos)? = c["position"], case .array(let tgt)? = c["target"] {
             #expect(pos[2].doubleValue! == 25 && tgt[2].doubleValue! < pos[2].doubleValue!)
         }
-        // Round-trips as a Groundwork document.
+        // Round-trips as a Landscape Logics document.
         _ = try Project.decode(try p.encoded())
     }
 

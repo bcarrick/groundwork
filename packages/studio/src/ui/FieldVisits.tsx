@@ -1,4 +1,4 @@
-// "Field visits" inbox on Home: visits saved in Groundwork Field on a phone, newest first, each with the CRM
+// "Field visits" inbox on Home: visits saved in Landscape Logics Field on a phone, newest first, each with the CRM
 // project it's linked to and an Import / Open button for its design. Data: cloud/fieldVisits.ts. Import rules
 // (idempotent per revision, never overwrites a project): app/fieldVisitImport.ts.
 import { useState } from 'react';

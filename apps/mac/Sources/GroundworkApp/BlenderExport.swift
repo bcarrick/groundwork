@@ -35,7 +35,7 @@ enum BlenderExport {
                 }
                 // The instanced lawn grass stays out, as in the web app (Blender users usually add their own).
                 if child.name == "lawn-grass-tufts" { return nil }
-                if child.name == "Groundwork terrain" {
+                if child.name == "Landscape Logics terrain" {
                     child.name = unique("Terrain")
                     child.extras = ["gw_category": "Terrain"]
                     counts["Terrain", default: 0] += 1

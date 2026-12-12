@@ -86,12 +86,12 @@ public struct LidarSummary: Codable, Sendable, Equatable {
 
 public enum LidarHelper {
     static var support: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Groundwork Native", isDirectory: true)
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Landscape Logics for Mac", isDirectory: true)
     }
     static var venv: URL { support.appendingPathComponent("lidar-venv", isDirectory: true) }
     static var python: URL { venv.appendingPathComponent("bin/python") }
     static var cache: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Groundwork Native/lidar", isDirectory: true)
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Landscape Logics for Mac/lidar", isDirectory: true)
     }
     /// In the app's Resources folder, or in the package bundle when testing.
     static var script: URL? {

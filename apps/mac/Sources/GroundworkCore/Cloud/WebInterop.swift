@@ -16,7 +16,7 @@ public final class WebInterop: @unchecked Sendable {
         case script(String)
         public var errorDescription: String? {
             switch self {
-            case .missingScript: "The web app’s conversion code (web-interop.js) is missing from Groundwork."
+            case .missingScript: "The web app’s conversion code (web-interop.js) is missing from Landscape Logics."
             case .script(let message): "Couldn’t convert the project: \(message)"
             }
         }

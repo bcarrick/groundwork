@@ -11,7 +11,7 @@ using Windows.UI;
 namespace Groundwork;
 
 /// <summary>
-/// Groundwork's Home, in WinUI: the saved projects as cards (search, sort, open, rename, duplicate, save a copy,
+/// Landscape Logics' Home, in WinUI: the saved projects as cards (search, sort, open, rename, duplicate, save a copy,
 /// delete) and a browser for the folders that hold designs and Property Captures. Projects are stored by Studio in
 /// the page, so the list and changes to it go through HostBridge.CallPageAsync (apps/winui/homeBridge.ts); folders
 /// are read here directly.
@@ -439,13 +439,13 @@ internal sealed class HomePage : Grid
         card.Children.Add(box);
         var text = new StackPanel { Padding = new Thickness(10, 8, 10, 10), Spacing = 2 };
         text.Children.Add(new TextBlock { Text = e.Name, Style = Res("BodyStrongTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis });
-        var kind = e.IsProject ? "Groundwork design" : e.IsCapture ? "Property capture" : e.IsDir ? "Folder" : "Picture";
+        var kind = e.IsProject ? "Landscape Logics design" : e.IsCapture ? "Property capture" : e.IsDir ? "Folder" : "Picture";
         text.Children.Add(new TextBlock { Text = $"{kind} · {FormatDate(e.ModifiedMs)}", Style = Res("CaptionTextBlockStyle"), Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetRow(text, 1);
         card.Children.Add(text);
 
         var menu = new MenuFlyout();
-        menu.Items.Add(MenuItem(e.IsProject ? "Open in Groundwork" : "Open", "", () => OpenEntry(e)));
+        menu.Items.Add(MenuItem(e.IsProject ? "Open in Landscape Logics" : "Open", "", () => OpenEntry(e)));
         if (e.IsCapture)
         {
             var design = FindCaptureDesign(e.Path);

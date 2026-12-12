@@ -1,4 +1,4 @@
-// Excel survey import (src/gis/xlsx.ts), matching Groundwork Native's SurveyWorkbook.swift.
+// Excel survey import (src/gis/xlsx.ts), matching Landscape Logics for Mac's SurveyWorkbook.swift.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';

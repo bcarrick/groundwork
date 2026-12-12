@@ -4,8 +4,8 @@ using Microsoft.Win32;
 
 namespace Groundwork.Services;
 
-/// <summary>Makes .gwnative files open in Groundwork, with Groundwork's document icon (for the signed-in user only,
-/// no admin prompt). The installer sets the same keys; this keeps them pointing at this copy of Groundwork.exe.</summary>
+/// <summary>Makes .gwnative files open in Landscape Logics, with Landscape Logics' document icon (for the signed-in user only,
+/// no admin prompt). The installer sets the same keys; this keeps them pointing at this copy of LandscapeLogics.exe.</summary>
 public static class FileAssociations
 {
     private const string ProgId = "Groundwork.gwnative";
@@ -34,11 +34,11 @@ public static class FileAssociations
             }
             using (var prog = classes.CreateSubKey(ProgId))
             {
-                prog.SetValue("", "Groundwork Landscape Design");
+                prog.SetValue("", "Landscape Logics Design");
                 using (var icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", iconValue);
                 using (var cmd = prog.CreateSubKey(@"shell\open\command")) cmd.SetValue("", openCommand);
             }
-            // Open With → Groundwork for .groundwork.json, without taking over every .json file.
+            // Open With → Landscape Logics for .groundwork.json, without taking over every .json file.
             using (var openWith = classes.CreateSubKey(@".json\OpenWithProgids")) openWith.SetValue(ProgId, "");
 
             if (previousCommand != openCommand || previousIcon != iconValue)
@@ -95,7 +95,7 @@ public static class RecentFiles
     }
 }
 
-/// <summary>The window's own settings (%LOCALAPPDATA%\Groundwork\settings.json). Studio keeps its settings in the page.</summary>
+/// <summary>The window's own settings (%LOCALAPPDATA%\Landscape Logics\settings.json). Studio keeps its settings in the page.</summary>
 public sealed class Settings
 {
     public int? WindowWidth { get; set; }
@@ -135,8 +135,8 @@ public sealed class Settings
 }
 
 /// <summary>
-/// The Tauri build of Groundwork Windows kept everything Studio stores on the computer (projects not yet synced,
-/// settings, API keys, media) in its WebView2 profile. On first start, Groundwork copies that profile so it all
+/// The Tauri build of Landscape Logics for Windows kept everything Studio stores on the computer (projects not yet synced,
+/// settings, API keys, media) in its WebView2 profile. On first start, Landscape Logics copies that profile so it all
 /// opens here; the page is served from the same address (http://tauri.localhost), so the browser storage matches.
 /// The old profile is left as it was.
 /// </summary>
@@ -164,7 +164,7 @@ public static class ProfileMigration
         catch (Exception e)
         {
             // Projects synced to the account still come back after sign-in, so start fresh rather than fail.
-            Log.Error("Copying the previous Groundwork profile failed", e);
+            Log.Error("Copying the previous Landscape Logics profile failed", e);
             try { File.WriteAllText(Marker, "failed " + DateTime.UtcNow.ToString("o")); } catch { }
         }
     }

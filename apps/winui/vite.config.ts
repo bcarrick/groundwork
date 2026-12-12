@@ -23,17 +23,17 @@ function inspectorKitPlugin(): Plugin {
 }
 
 // The page that the WinUI 3 app (Groundwork.WinUI) shows in its WebView2. `npm run build` writes dist/, which the
-// C# project copies next to Groundwork.exe as Web\ and serves as http://tauri.localhost (see MainWindow.cs).
+// C# project copies next to LandscapeLogics.exe as Web\ and serves as http://tauri.localhost (see MainWindow.cs).
 export default defineConfig({
   plugins: [inspectorKitPlugin(), react()],
   base: './',
   // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
-  define: buildStamp('Groundwork Windows', here('./package.json')),
+  define: buildStamp('Landscape Logics for Windows', here('./package.json')),
   resolve: {
     alias: {
-      '@groundwork/edition': here('./edition.tsx'),
-      '@groundwork/platform': here('./platform.ts'),
-      '@groundwork/studio': here('../../packages/studio/src'),
+      '@landscapelogics/edition': here('./edition.tsx'),
+      '@landscapelogics/platform': here('./platform.ts'),
+      '@landscapelogics/studio': here('../../packages/studio/src'),
     },
   },
   clearScreen: false,

@@ -1,5 +1,5 @@
 // Opening a project file's text (.gwnative / .groundwork.json): the shared-format parser plus the migration
-// that fills in fields added in later versions. Also reads the slimmer design Groundwork Field (iOS/Android)
+// that fills in fields added in later versions. Also reads the slimmer design Landscape Logics Field (iOS/Android)
 // saves in a visit package. Kept free of storage and UI imports so it can run anywhere (the editor, Field visit
 // imports, and the unit tests in tests/unit).
 import type { Project } from '../model/types';
@@ -32,7 +32,7 @@ type Json = Record<string, any>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * A design saved by Groundwork Field (iOS/Android). It's the same project model with three differences:
+ * A design saved by Landscape Logics Field (iOS/Android). It's the same project model with three differences:
  * no `format` field, the project name in `info.name`, and the units in `site.units`.
  *   { id, version: 1, info: { name, notes }, site: { x, y, width, depth, lat, lon, units }, terrain, objects, cameras, crm }
  */
@@ -40,7 +40,7 @@ export function isFieldDesign(raw: unknown): raw is Json {
   return isObj(raw) && raw.format === undefined && raw.version === 1 && Array.isArray(raw.objects) && isObj(raw.info) && isObj(raw.site);
 }
 
-/** Rewrite a Groundwork Field design into the shared file shape, so the normal parser and migration take it. */
+/** Rewrite a Landscape Logics Field design into the shared file shape, so the normal parser and migration take it. */
 export function fromFieldDesign(raw: Json): Json {
   const { name, ...info } = raw.info;
   const { units, ...site } = raw.site;
@@ -56,7 +56,7 @@ const HARDSCAPE_KINDS = ['patio', 'walkway', 'driveway', 'step', 'lawn', 'bed', 
 
 /**
  * Field writes only what it knows of an object (a hardscape's kind and outline, say, with no surface or coping).
- * Fill the rest from the defaults for a new object of its type, keeping Field's values, as Groundwork Native does
+ * Fill the rest from the defaults for a new object of its type, keeping Field's values, as Landscape Logics for Mac does
  * (FieldDesign.swift there). Without this the estimate can't price the design. Other types pass through.
  */
 function completedFieldObject(o: Json): Json {
@@ -93,11 +93,11 @@ function mergedOver(base: Json, over: Json): Json {
   return out;
 }
 
-/** Parse a .gwnative / .groundwork.json file's text (or a Groundwork Field design) into a project with a fresh id. */
+/** Parse a .gwnative / .groundwork.json file's text (or a Landscape Logics Field design) into a project with a fresh id. */
 export function parseProjectText(text: string): Project {
   const parsed = JSON.parse(text);
   const raw = isFieldDesign(parsed) ? fromFieldDesign(parsed) : parsed;
-  if (raw?.format !== 'groundwork') throw new Error('Not a Groundwork project file');
+  if (raw?.format !== 'groundwork') throw new Error('Not a Landscape Logics project file');
   const m = migrate(fromSharedFile(raw));
   m.id = uid('prj');
   return m;

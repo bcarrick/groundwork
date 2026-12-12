@@ -10,16 +10,16 @@ import { connectFirestoreEmulator, initializeFirestore, persistentLocalCache, pe
 import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyBtI-vFrwXOfotVapSvv8840-Ny9Ed_0q8',
-  authDomain: 'armstrong-property-care-55f43.firebaseapp.com',
-  projectId: 'armstrong-property-care-55f43',
-  storageBucket: 'armstrong-property-care-55f43.firebasestorage.app',
-  messagingSenderId: '286435275079',
-  appId: '1:286435275079:web:17cce52450fca46c1d9c62',
+  apiKey: 'AIzaSyBEScI1v5FL1dj4bnzBAa6Z1iMUIt2DUGg',
+  authDomain: 'landscape-logics.firebaseapp.com',
+  projectId: 'landscape-logics',
+  storageBucket: 'landscape-logics.firebasestorage.app',
+  messagingSenderId: '604835957340',
+  appId: '1:604835957340:web:258718b2a7128d5b153499',
 };
 
 /**
- * Google sign-in in Groundwork Windows (src/cloud/desktopSignIn.ts) uses an OAuth client of type "Desktop app" in
+ * Google sign-in in Landscape Logics for Windows (src/cloud/desktopSignIn.ts) uses an OAuth client of type "Desktop app" in
  * this Firebase project's Google Cloud console (APIs & Services > Credentials). Google treats a desktop client's
  * secret as public, since it ships inside every installed copy, so both values go here. Empty = not set up yet.
  */
@@ -57,5 +57,5 @@ if (emulator) {
   const [host, port] = emulator.split(':');
   connectFirestoreEmulator(db, host, Number(port));
 }
-// Files too big for Firestore (Groundwork Field visit packages). Rules: storage.rules.
+// Files too big for Firestore (Landscape Logics Field visit packages). Rules: storage.rules.
 export const storage = getStorage(app);

@@ -3,7 +3,7 @@
 // rulers and tree markers), and how the yard splits into zones for the zone boards. Pure math, no DOM,
 // so it runs and tests anywhere; captureDrawing.ts draws with it, and propertyCapture.ts runs the steps.
 //
-// Ported from Groundwork for Mac (CaptureWalls.swift, PlantShots.swift, StreetViewShots.swift,
+// Ported from Landscape Logics for Mac (CaptureWalls.swift, PlantShots.swift, StreetViewShots.swift,
 // ZoneBoards.swift), so every app captures the same way.
 
 import type { Vec2 } from '../model/types';

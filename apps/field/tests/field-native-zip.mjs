@@ -39,7 +39,7 @@ try {
     assert.ok(imported.terrain && imported.terrain.size === 41, `${path}: 41x41 terrain patch`);
 
     // 2. Verify context.md
-    assert.match(imported.context, /### (?:Groundwork|Blender) field visit instructions/, `${path}: field visit instructions section`);
+    assert.match(imported.context, /### (?:Landscape Logics|Blender) field visit instructions/, `${path}: field visit instructions section`);
     assert.match(imported.context, /Client wants flagstone patio/, `${path}: note in context`);
     assert.match(imported.context, /Client wants patio/, `${path}: checklist item in context`);
     assert.match(imported.context, /tape 98\.5 ft/, `${path}: tape ft in context`);
@@ -48,7 +48,7 @@ try {
     assert.match(imported.context, /142\.5° true/, `${path}: heading in context`);
     assert.match(imported.context, /12\.0° look-down/, `${path}: tilt in context`);
 
-    // 3. Verify 3D Groundwork project generation & zone placement
+    // 3. Verify 3D Landscape Logics project generation & zone placement
     const project = newProjectFromVisit(imported);
     const hardscapes = project.objects.filter((o) => o.type === 'hardscape');
     const plants = project.objects.filter((o) => o.type === 'plant');
@@ -60,7 +60,7 @@ try {
     assert.ok(project.terrain.gis && project.terrain.gis.nx === 41, `${path}: 3D GIS terrain grid populated`);
     assert.equal(project.cameras.filter((c) => c.id.startsWith('field-')).length, 1, `${path}: 3D saved camera from tagged field photo`);
     assert.equal(project.crm?.fieldChecklist?.length, 1, `${path}: proposal checklist populated`);
-    assert.match(project.info.notes, /### (?:Groundwork|Blender) field visit instructions/, `${path}: notes include field visit instructions`);
+    assert.match(project.info.notes, /### (?:Landscape Logics|Blender) field visit instructions/, `${path}: notes include field visit instructions`);
 
     // 4. Verify idempotent mergeVisit into existing georeferenced project
     const merged1 = mergeVisit(project, imported);

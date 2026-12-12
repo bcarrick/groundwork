@@ -1,4 +1,4 @@
-// Files shared with Groundwork Native (Mac) must carry the CRM block in the Mac's shape: its ProjectCRM
+// Files shared with Landscape Logics for Mac must carry the CRM block in the Mac's shape: its ProjectCRM
 // requires `stage`, `activities` and `revisions`, so a file with only the web's `status` won't open there.
 // Opening a Mac file must map its fields back so the pipeline stage, client and follow-up aren't lost.
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { toSharedFile, fromSharedFile } from '../../src/app/interop';
 import { newProject } from '../../src/model/defaults';
 
-test('a new project writes the Mac CRM fields Groundwork Native requires', () => {
+test('a new project writes the Mac CRM fields Landscape Logics for Mac requires', () => {
   const crm = toSharedFile(newProject('Fresh')).crm;
   assert.equal(crm.stage, 'designing');
   assert.ok(Array.isArray(crm.activities));

@@ -77,7 +77,7 @@ export interface CaptureLog {
   address: string;
   createdAt: string;
   updatedAt: string;
-  /** "Groundwork Windows 0.3.0, build 412, commit abc1234" (generatorLabel). */
+  /** "Landscape Logics for Windows 0.3.0, build 412, commit abc1234" (generatorLabel). */
   app: string;
   options: Record<string, unknown>;
   /** Whether a Google key was there; the key itself is never logged. */
@@ -321,7 +321,7 @@ export function findOpportunities(log: Pick<CaptureLog, 'sources' | 'imageChecks
     add({
       impact: 'high',
       what: 'Google access was off (signed out, or no Google key on the server), so there are no Street View photos, Google satellite view or Google 3D views: the assistant has to name plants and read the yard from aerials alone.',
-      fix: 'Sign in with Google (Groundwork access list), then capture again. Google sources come with the sign-in.',
+      fix: 'Sign in with Google (Landscape Logics access list), then capture again. Google sources come with the sign-in.',
     });
   } else if (log.googleKey === 'none') {
     add({
@@ -587,7 +587,7 @@ export function renderCaptureLogMarkdown(log: CaptureLog): string {
   );
   if (log.hostSources.length) md.push(`\nThe app's own sources: ${log.hostSources.join(', ')}.`);
   md.push('');
-  md.push('Compare captures over time with `npm run capture:health -w @groundwork/studio -- <folder of captures>`.');
+  md.push('Compare captures over time with `npm run capture:health -w @landscapelogics/studio -- <folder of captures>`.');
   md.push('');
   return md.join('\n');
 }

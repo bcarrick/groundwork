@@ -13,9 +13,9 @@ public static class OAuthLoopback
 {
     public sealed record Redirect(string RedirectUri, string? Code, string? State, string? Error);
 
-    private const string PageDone = "<!doctype html><meta charset=\"utf-8\"><title>Groundwork</title>"
+    private const string PageDone = "<!doctype html><meta charset=\"utf-8\"><title>Landscape Logics</title>"
         + "<body style=\"font-family:system-ui,sans-serif;text-align:center;padding:4em;color:#1f2a1f\">"
-        + "<h2>Back to Groundwork</h2><p>You can close this tab and return to the app.</p></body>";
+        + "<h2>Back to Landscape Logics</h2><p>You can close this tab and return to the app.</p></body>";
 
     private sealed class Session
     {

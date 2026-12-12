@@ -540,7 +540,7 @@ public enum CRMDate {
     }
 }
 
-/// Reads and writes the fields of a JSON object that a model doesn't declare, so the fields other Groundwork apps
+/// Reads and writes the fields of a JSON object that a model doesn't declare, so the fields other Landscape Logics apps
 /// store survive a round trip through this one.
 enum OtherAppFields {
     private struct Key: CodingKey {

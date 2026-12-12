@@ -5,7 +5,7 @@ import { VisitWorkspace } from './VisitWorkspace';
 import { currentLocation, recentFix, watchLocation } from './device';
 import { downloadPack, parcelsAt } from './gis';
 import { addressCoordinates, addressKey, canSuggestAddresses, findNysAddresses, matchesAddress, suggestNysAddresses,
-  type AddressLocation, type AddressSuggestion } from '@groundwork/studio/gis/addressLookup';
+  type AddressLocation, type AddressSuggestion } from '@landscapelogics/studio/gis/addressLookup';
 import { archiveLimit, decodeVisit, exportVisit, mergeVisit, newProjectFromVisit, type ImportedVisit } from './files';
 import { inParcel, newVisit, type Fix, type JobPack, type Parcel, type Position, type Visit } from './model';
 import { practiceVisit } from './practice';
@@ -13,7 +13,7 @@ import { prepareSpeech, speechReady } from './speech';
 import { changeVisit, getPack, loadVisits, savePack, saveVisit } from './storage';
 import { getTeamKey, getTeamServer, readInbox, receive, setTeamConfiguration, syncVisits, validateServer, type InboxEntry } from './sync';
 import { isNativeField, openExternal, shareZip } from './native';
-import { captureFolderName } from '@groundwork/studio/gis/captureDesign';
+import { captureFolderName } from '@landscapelogics/studio/gis/captureDesign';
 
 type Page = 'visits' | 'setup' | 'workspace' | 'inbox' | 'settings' | 'privacy';
 interface Candidate { label: string; point: Position; parcel?: Parcel; gps?: number }
@@ -135,7 +135,7 @@ export function FieldApp() {
 
   useEffect(() => {
     if (isNativeField || (page !== 'setup' && page !== 'inbox')) return;
-    void import('@groundwork/studio/app/persistence').then((m) => m.listProjects()).then(setProjects).catch(() => {});
+    void import('@landscapelogics/studio/app/persistence').then((m) => m.listProjects()).then(setProjects).catch(() => {});
   }, [page]);
   useEffect(() => {
     const generation = ++packGeneration.current;
@@ -407,7 +407,7 @@ export function FieldApp() {
 
   async function saveZip() {
     if (!visit) return;
-    setBusy('Building the Groundwork ZIP…');
+    setBusy('Building the Landscape Logics ZIP…');
     try {
       await downloadFile(await exportVisit(visit, pack), `${captureFolderName(visit.title)}.groundwork.zip`);
       setStatus('Visit export created.');
@@ -415,8 +415,8 @@ export function FieldApp() {
   }
   async function teamSettings() {
     const token = typedKey.trim();
-    if (token.length && token.length < 24) { setStatus('Enter the team key from the Groundwork server.'); return; }
-    setBusy('Connecting to Groundwork…');
+    if (token.length && token.length < 24) { setStatus('Enter the team key from the Landscape Logics server.'); return; }
+    setBusy('Connecting to Landscape Logics…');
     try {
       const server = token ? validateServer(typedServer) : '';
       if (token) {
@@ -425,7 +425,7 @@ export function FieldApp() {
       }
       setTeamConfiguration(token, server);
       setKey(token);
-      setStatus(token ? 'Groundwork is connected. Saved visits will sync automatically.' : 'Sync disconnected.');
+      setStatus(token ? 'Landscape Logics is connected. Saved visits will sync automatically.' : 'Sync disconnected.');
     } catch (e) { setStatus(errorText(e)); } finally { setBusy(''); }
   }
 
@@ -445,9 +445,9 @@ export function FieldApp() {
 
   async function importToStudio() {
     if (!review) return;
-    setBusy('Creating the Groundwork design…');
+    setBusy('Creating the Landscape Logics design…');
     try {
-      const p = await import('@groundwork/studio/app/persistence');
+      const p = await import('@landscapelogics/studio/app/persistence');
       const existing = linkedProject ? await p.loadProject(linkedProject) : null;
       if (linkedProject && !existing) throw new Error('Choose a project available in this browser.');
       const design = existing ? mergeVisit(existing, review) : newProjectFromVisit(review);
@@ -462,7 +462,7 @@ export function FieldApp() {
 
   function openStudio() {
     const server = getTeamServer();
-    if (!server) { go('settings'); setStatus('Enter your Groundwork Studio URL and team key first.'); return; }
+    if (!server) { go('settings'); setStatus('Enter your Landscape Logics Studio URL and team key first.'); return; }
     void openExternal(server + (isNativeField ? '/field/inbox' : '/')).catch((e) => setStatus(errorText(e)));
   }
   const gpsStatus = visit?.practice ? 'Practice GPS off' : fix ? `GPS ±${Math.round(fix.accuracy)} m` : gpsError || 'Locating…';
@@ -478,8 +478,8 @@ export function FieldApp() {
 
   return <div className="field-app">
     <header className="field-header"><div className="field-header-inner">
-      <button onClick={() => go('visits')} className="field-brand" aria-label="Groundwork Field home">
-        <span className="field-logo"><Layers3 size={21} strokeWidth={2.1} /></span><span>Groundwork <b>Field</b></span>
+      <button onClick={() => go('visits')} className="field-brand" aria-label="Landscape Logics Field home">
+        <span className="field-logo"><Layers3 size={21} strokeWidth={2.1} /></span><span>Landscape Logics <b>Field</b></span>
       </button>
       <div className="field-head-right">
         <button className="field-header-sync" onClick={() => go('inbox')} aria-label="Sync inbox">
@@ -500,7 +500,7 @@ export function FieldApp() {
         exportZip={() => void saveZip()} close={() => { syncNow(); go('visits'); setStatus('Visit saved to My visits.'); }} />}
       {page === 'visits' && <>
         <section className="field-hero">
-          <div className="field-hero-copy"><p className="field-eyebrow"><span /> Groundwork Studio</p>
+          <div className="field-hero-copy"><p className="field-eyebrow"><span /> Landscape Logics Studio</p>
             <h1>Field visits</h1><p>Walk the property, map the work, and bring your site notes into the design.</p>
             <button className="field-btn hero-action" onClick={() => { go('setup'); changeAddress(''); }}><Plus size={19} /> New visit</button>
           </div>
@@ -522,8 +522,8 @@ export function FieldApp() {
           </div>
         </section>
         <div className="field-footer">{isNativeField
-          ? <button className="field-btn tertiary" onClick={openStudio}>Open Groundwork Studio <ArrowRight size={15} /></button>
-          : <a href="/">Open Groundwork Studio <ArrowRight size={15} /></a>}
+          ? <button className="field-btn tertiary" onClick={openStudio}>Open Landscape Logics Studio <ArrowRight size={15} /></button>
+          : <a href="/">Open Landscape Logics Studio <ArrowRight size={15} /></a>}
           {!installed && <button className="field-btn tertiary" onClick={() => go('settings')}><Smartphone size={16} /> Install on phone</button>}</div>
       </>}
 
@@ -553,7 +553,7 @@ export function FieldApp() {
                   <MapPin size={19} /> <span>{label}</span><ChevronRight size={17} />
                 </button>)}
             </div>}
-          {projects.length > 0 && <label>Link to a Groundwork project<select value={linkedProject} onChange={(e) => setLinkedProject(e.target.value)}>
+          {projects.length > 0 && <label>Link to a Landscape Logics project<select value={linkedProject} onChange={(e) => setLinkedProject(e.target.value)}>
             <option value="">Choose later</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select></label>}
           {busy && <p className="field-help" role="status">{busy}</p>}
@@ -578,9 +578,9 @@ export function FieldApp() {
           </div>
         </section>
         <div className="field-card field-detail">
-          <div><h2>Connect to Groundwork Studio</h2><p>Use the same Groundwork server and team key on the phone and the computer.</p></div>
+          <div><h2>Connect to Landscape Logics Studio</h2><p>Use the same Landscape Logics server and team key on the phone and the computer.</p></div>
           <form className="field-settings-form" onSubmit={(e) => { e.preventDefault(); void teamSettings(); }}>
-            {isNativeField && <label>Groundwork server URL<input type="url" autoComplete="url" inputMode="url"
+            {isNativeField && <label>Landscape Logics server URL<input type="url" autoComplete="url" inputMode="url"
               placeholder="https://groundwork.example.com" value={typedServer} onChange={(e) => setTypedServer(e.target.value)} /></label>}
             <label>Team key<input type="password" autoComplete="off" value={typedKey} onChange={(e) => setTypedKey(e.target.value)} /></label>
             <div className="field-actions"><button type="button" className="field-btn secondary" onClick={syncNow} disabled={!key || !online || Boolean(syncProgress)}>Sync now</button>
@@ -588,7 +588,7 @@ export function FieldApp() {
           <p className="field-help" role="status">{busy || syncProgress || (key ? `${pending} pending ${pending === 1 ? 'visit' : 'visits'}` : 'Visits are saved on this device.')}</p>
         </div>
         <div className="field-card field-detail">
-          <div><h2>{isNativeField ? 'Groundwork Field app' : 'Install Groundwork Field'}</h2><p>{installed ? 'Groundwork Field is running as an installed app.' : 'On iPhone, open this page in Safari, tap Share, then Add to Home Screen. On Android, use Chrome’s Install app menu.'}</p></div>
+          <div><h2>{isNativeField ? 'Landscape Logics Field app' : 'Install Landscape Logics Field'}</h2><p>{installed ? 'Landscape Logics Field is running as an installed app.' : 'On iPhone, open this page in Safari, tap Share, then Add to Home Screen. On Android, use Chrome’s Install app menu.'}</p></div>
           <button className="field-btn tertiary" onClick={() => go('privacy')}>Privacy and data</button>
           {install && <button className="field-btn primary" onClick={() => void install.prompt().then(({ outcome }) => { if (outcome === 'accepted') setInstalled(true); setInstall(undefined); })}><Download size={18} /> Install app</button>}
         </div>
@@ -598,27 +598,27 @@ export function FieldApp() {
         <button className="field-back" onClick={() => go('settings')}><ArrowLeft size={17} /> Field settings</button>
         <h1>Privacy and data</h1>
         <div className="field-card field-detail">
-          <div><h2>Field records</h2><p>Groundwork uses foreground location to find parcels, map zones and tag photos. A voice memo stays on the device during transcription. Visits and downloaded maps are saved to this device.</p></div>
+          <div><h2>Field records</h2><p>Landscape Logics uses foreground location to find parcels, map zones and tag photos. A voice memo stays on the device during transcription. Visits and downloaded maps are saved to this device.</p></div>
           <div><h2>Map and sync services</h2><p>Map providers receive the coordinates or address needed to find a parcel and its imagery, buildings, and terrain. When you pair a team server, the visit ZIP, including location, photos, voice memos and notes, is sent to that server. People with the same team key can open it.</p></div>
-          <div><h2>Access and removal</h2><p>Manage device permissions in system settings. Clearing local app data removes the device copy. Ask your Groundwork server operator to remove synced copies and backups.</p></div>
+          <div><h2>Access and removal</h2><p>Manage device permissions in system settings. Clearing local app data removes the device copy. Ask your Landscape Logics server operator to remove synced copies and backups.</p></div>
         </div>
       </section>}
       {page === 'inbox' && <section className="field-page-small inbox">
         <button className="field-back" onClick={() => go(active ? 'workspace' : 'visits')}><ArrowLeft size={17} /> Back</button>
-        <h1>Groundwork inbox</h1><p>Bring field visits into an existing design or start a new one.</p>
+        <h1>Landscape Logics inbox</h1><p>Bring field visits into an existing design or start a new one.</p>
         <div className="field-card field-detail">
           <div className="field-line"><div><h2>{review ? review.visit.title : 'Field visit packages'}</h2>
             <p>{review ? `${review.visit.zones.length} zones · ${review.visit.photos.length} photos · ${review.visit.notes.length} notes` :
               key ? 'Packages synced from paired devices' : 'Connect a team key to see automatic uploads.'}</p></div></div>
           {review ? <>
             {isNativeField ? <p>Share this ZIP, or open the synced inbox in Studio on your computer.</p>
-              : <label>Groundwork project<select value={linkedProject} onChange={(e) => setLinkedProject(e.target.value)}>
+              : <label>Landscape Logics project<select value={linkedProject} onChange={(e) => setLinkedProject(e.target.value)}>
                 <option value="">Create a new design</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.address ? ` · ${p.address}` : ''}</option>)}
               </select></label>}
             <div className="field-actions"><button className="field-btn tertiary" onClick={() => { setReview(undefined); setReviewBlob(undefined); }}>Back to inbox</button>
               {reviewBlob && <button className="field-btn secondary" onClick={() => void downloadFile(reviewBlob, `${captureFolderName(review.visit.title)}.groundwork.zip`).catch((e) => setStatus(errorText(e)))}><ArrowDownToLine size={16} /> Save ZIP</button>}
               {isNativeField ? <button className="field-btn primary" onClick={openStudio}>Open Studio inbox</button>
-                : <button className="field-btn primary" disabled={Boolean(busy)} onClick={() => void importToStudio()}><Check size={17} /> Open in Groundwork</button>}</div>
+                : <button className="field-btn primary" disabled={Boolean(busy)} onClick={() => void importToStudio()}><Check size={17} /> Open in Landscape Logics</button>}</div>
           </> : <>
             <div className="field-actions">
               <button className="field-btn secondary" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}><FolderOpen size={18} /> Open visit ZIP</button>

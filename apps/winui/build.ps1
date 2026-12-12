@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-  Builds Groundwork for Windows (WinUI 3): the Studio page, the MCP connector, the app, and optionally the installer.
+  Builds Landscape Logics for Windows (WinUI 3): the Studio page, the MCP connector, the app, and optionally the installer.
 
 .DESCRIPTION
   Run from a Windows 10/11 machine or VM (PowerShell 7 or Windows PowerShell), in the repo:
 
       cd apps\winui
       .\build.ps1             # build and publish to apps\winui\publish\win-x64
-      .\build.ps1 -Run        # ...then start Groundwork
-      .\build.ps1 -Installer  # ...and make installer\Output\Groundwork-Setup-<version>-x64.exe
+      .\build.ps1 -Run        # ...then start Landscape Logics
+      .\build.ps1 -Installer  # ...and make installer\Output\LandscapeLogics-Setup-<version>-x64.exe
 
   Needs: Node.js 22, the .NET 8 SDK (winget install Microsoft.DotNet.SDK.8), and for the ChatGPT/Claude connector
   Rust (winget install Rustlang.Rustup; skipped with a warning if missing). -Installer needs Inno Setup 6
@@ -41,26 +41,26 @@ if (-not $SkipWeb) {
   Push-Location $repo
   try {
     if (-not (Test-Path 'node_modules')) { npm ci; if ($LASTEXITCODE) { throw 'npm ci failed' } }
-    npm run build -w '@groundwork/winui'; if ($LASTEXITCODE) { throw 'The Studio page did not build' }
+    npm run build -w '@landscapelogics/winui'; if ($LASTEXITCODE) { throw 'The Studio page did not build' }
   } finally { Pop-Location }
 }
 
 if (-not $SkipConnector) {
   if (Get-Command cargo -ErrorAction SilentlyContinue) {
-    Write-Host '== groundwork-mcp.exe (ChatGPT, Claude and Codex connector)' -ForegroundColor Cyan
+    Write-Host '== landscapelogics-mcp.exe (ChatGPT, Claude and Codex connector)' -ForegroundColor Cyan
     cargo build --release --manifest-path (Join-Path $repo 'apps\windows\src-tauri\mcp\Cargo.toml')
-    if ($LASTEXITCODE) { throw 'groundwork-mcp did not build' }
+    if ($LASTEXITCODE) { throw 'landscapelogics-mcp did not build' }
   } else {
-    Write-Warning 'Rust is not installed, so groundwork-mcp.exe is left out (Assistants → Connect will not work). Install it with: winget install Rustlang.Rustup'
+    Write-Warning 'Rust is not installed, so landscapelogics-mcp.exe is left out (Assistants → Connect will not work). Install it with: winget install Rustlang.Rustup'
   }
 }
 
-Write-Host "== Groundwork.exe ($rid)" -ForegroundColor Cyan
+Write-Host "== LandscapeLogics.exe ($rid)" -ForegroundColor Cyan
 if (Test-Path $publish) { Remove-Item -Recurse -Force $publish }
 dotnet publish (Join-Path $here 'Groundwork.WinUI\Groundwork.WinUI.csproj') -c Release -r $rid -p:Platform=$platform -o $publish
 if ($LASTEXITCODE) { throw 'Groundwork.WinUI did not build' }
 if (-not (Test-Path (Join-Path $publish 'Web\index.html'))) { throw 'The build has no Web\index.html: run without -SkipWeb' }
-Write-Host "Built: $publish\Groundwork.exe" -ForegroundColor Green
+Write-Host "Built: $publish\LandscapeLogics.exe" -ForegroundColor Green
 
 if ($Installer) {
   $iscc = @(
@@ -77,4 +77,4 @@ if ($Installer) {
   Get-ChildItem (Join-Path $here 'installer\Output') | ForEach-Object { Write-Host "Installer: $($_.FullName)" -ForegroundColor Green }
 }
 
-if ($Run) { Start-Process (Join-Path $publish 'Groundwork.exe') }
+if ($Run) { Start-Process (Join-Path $publish 'LandscapeLogics.exe') }

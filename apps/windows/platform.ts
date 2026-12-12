@@ -12,12 +12,12 @@ function filtersForFilename(filename: string): Array<{ name: string; extensions:
   const lower = filename.toLowerCase();
   if (lower.endsWith('.gwnative')) {
     return [
-      { name: 'Groundwork Design (Mac and Windows)', extensions: ['gwnative'] },
-      { name: 'Groundwork Web Project (.groundwork.json)', extensions: ['json'] },
+      { name: 'Landscape Logics Design (Mac and Windows)', extensions: ['gwnative'] },
+      { name: 'Landscape Logics Web Project (.groundwork.json)', extensions: ['json'] },
     ];
   }
   if (lower.endsWith('.groundwork.json') || lower.endsWith('.json')) {
-    return [{ name: 'Groundwork Project', extensions: ['json'] }];
+    return [{ name: 'Landscape Logics Project', extensions: ['json'] }];
   }
   const dot = lower.lastIndexOf('.');
   if (dot > 0 && dot < lower.length - 1) {
@@ -59,7 +59,7 @@ export async function saveBlobNative(blob: Blob, filename: string): Promise<stri
 export async function openProjectTextNative(): Promise<{ path: string; text: string } | null> {
   const selected = await open({
     multiple: false,
-    filters: [{ name: 'Groundwork Design', extensions: ['gwnative', 'json'] }],
+    filters: [{ name: 'Landscape Logics Design', extensions: ['gwnative', 'json'] }],
   });
   if (typeof selected !== 'string') return null;
   const text = await invoke<string>('read_project_file', { path: selected });
@@ -137,7 +137,7 @@ export async function nativeFetchDataUrl(url: string): Promise<{ status: number;
 }
 
 export async function defaultCaptureFolder(): Promise<string> {
-  if (!isTauri()) return 'Groundwork Property Captures';
+  if (!isTauri()) return 'Landscape Logics Property Captures';
   return invoke<string>('default_capture_folder');
 }
 
@@ -178,17 +178,17 @@ export async function openPathDefaultNative(path: string): Promise<void> {
 }
 
 export async function getMcpHelperPathNative(): Promise<string> {
-  if (!isTauri()) return '%LOCALAPPDATA%\\Programs\\Groundwork\\groundwork-mcp.exe';
+  if (!isTauri()) return '%LOCALAPPDATA%\\Programs\\Landscape Logics\\landscapelogics-mcp.exe';
   return invoke<string>('get_mcp_helper_path');
 }
 
-/** Groundwork for Windows (WinUI) can write its connector into Claude Desktop's config itself; this build can't. */
+/** Landscape Logics for Windows (WinUI) can write its connector into Claude Desktop's config itself; this build can't. */
 export function canAddClaudeDesktopConnector(): boolean {
   return false;
 }
 
 export async function addClaudeDesktopConnectorNative(): Promise<{ ok: boolean; message: string }> {
-  throw new Error('Adding the connector to Claude Desktop is only built into Groundwork for Windows.');
+  throw new Error('Adding the connector to Claude Desktop is only built into Landscape Logics for Windows.');
 }
 
 export interface QuickFolder {
@@ -304,7 +304,7 @@ export async function cancelLidarAnalysisNative(jobId: string): Promise<void> {
 
 export async function runLidarAnalysisNative<T>(req: NativeLidarRequest): Promise<T> {
   if (!isTauri()) {
-    throw new Error('USGS LiDAR point-cloud analysis requires the Groundwork desktop app.');
+    throw new Error('USGS LiDAR point-cloud analysis requires the Landscape Logics desktop app.');
   }
   if (req.signal?.aborted) {
     throw new DOMException('Capture cancelled', 'AbortError');

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Writes the catalogs Groundwork Native (Mac) loads from Sources/GroundworkCore/Resources, straight from this app's
+// Writes the catalogs Landscape Logics for Mac loads from Sources/GroundworkCore/Resources, straight from this app's
 // TypeScript catalogs, so the plants, objects, materials and wall presets stay the same in both apps. The files are
 // compact JSON.stringify output, exactly what Native's Catalog.swift and Codable models read.
 //
 //   node scripts/export-native-catalogs.mjs [path/to/mac-app]          write the four files
 //   node scripts/export-native-catalogs.mjs [path/to/mac-app] --check  exit 1 if any differs
 //
-// Groundwork Native (Mac) is apps/mac in this monorepo.
+// Landscape Logics for Mac is apps/mac in this monorepo.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,7 +23,7 @@ const check = args.includes('--check');
 const nativeRepo = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, 'apps', 'mac'));
 const resources = join(nativeRepo, 'Sources', 'GroundworkCore', 'Resources');
 if (!existsSync(resources)) {
-  console.error(`Can't find ${resources}. Pass the Groundwork Native (Mac) folder.`);
+  console.error(`Can't find ${resources}. Pass the Landscape Logics for Mac folder.`);
   process.exit(1);
 }
 

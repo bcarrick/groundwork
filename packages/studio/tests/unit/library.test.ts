@@ -1,11 +1,11 @@
-// Design libraries (src/model/library.ts), matching Groundwork Native's DesignLibrary.swift.
+// Design libraries (src/model/library.ts), matching Landscape Logics for Mac's DesignLibrary.swift.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/model/defaults';
 import { selectionBounds } from '../../src/model/transform';
 import { designPresets, importLibraryPack, placePreset, planSymbols, plantPhoto, symbolMarkup, type DesignLibraryPack } from '../../src/model/library';
 
-// A pack as Groundwork Native encodes one (models carry usdz, materials albedo, plant photos base64).
+// A pack as Landscape Logics for Mac encodes one (models carry usdz, materials albedo, plant photos base64).
 const pack: DesignLibraryPack = {
   title: 'Garden Kit',
   attribution: 'CC BY 4.0, Example Studio',
@@ -16,7 +16,7 @@ const pack: DesignLibraryPack = {
   presets: [{ id: 'kit-firepit', name: 'Fire pit circle', objects: [{ id: 'x', type: 'plant', species: 'red-maple', x: 5, y: 5, rotation: 0, scale: 1, container: '5gal', seed: 1, elevation: 0 } as any] }],
 };
 
-test('a pack joins the project as Groundwork Native imports it', () => {
+test('a pack joins the project as Landscape Logics for Mac imports it', () => {
   const p = importLibraryPack(newProject(), pack);
   assert.deepEqual(Object.keys(p.designLibraries ?? {}), ['Garden Kit']);
   assert.equal(p.designLibraries!['Garden Kit'].attribution, 'CC BY 4.0, Example Studio');
@@ -31,7 +31,7 @@ test('a pack joins the project as Groundwork Native imports it', () => {
   assert.throws(() => importLibraryPack(p, { ...pack, title: 'Other', models: [{ id: 'urn-1', usdz: 'ZZZZ', size: [1, 1, 1] }] }), /different model already uses ID urn-1/);
 });
 
-test('packs are checked as Groundwork Native checks them', () => {
+test('packs are checked as Landscape Logics for Mac checks them', () => {
   assert.throws(() => importLibraryPack(newProject(), { ...pack, attribution: ' ' }), /title and a source or license attribution/);
   assert.throws(() => importLibraryPack(newProject(), { ...pack, plantPhotos: { 'not-a-plant': 'x' } }), /incomplete assets or unknown plant IDs/);
   assert.throws(() => importLibraryPack(newProject(), { ...pack, symbols: [{ id: 's', name: 'S', paths: [[{ x: 0, y: 0 }]] }] }), /incomplete assets/);
@@ -54,7 +54,7 @@ test('presets land centered where they are placed, with fresh ids', () => {
   assert.deepEqual(presets.map((p) => p.id), ['pool-courtyard', 'planted-courtyard']);
   const placed = placePreset(presets[0], { x: 10, y: -5 });
   assert.equal(placed.length, 4);
-  // Centered as a group, as Groundwork Native centers presets (the bounds of all their objects).
+  // Centered as a group, as Landscape Logics for Mac centers presets (the bounds of all their objects).
   const b = selectionBounds(placed)!;
   assert.ok(Math.abs((b.minX + b.maxX) / 2 - 10) < 1e-9 && Math.abs((b.minY + b.maxY) / 2 + 5) < 1e-9);
   assert.notEqual(placed[0].id, presets[0].objects[0].id);

@@ -1,6 +1,6 @@
 // Compares Property Captures over time from their capture-log.json files:
 //
-//   npm run capture:health -w @groundwork/studio -- "<folder of captures>" [more folders] [--log]
+//   npm run capture:health -w @landscapelogics/studio -- "<folder of captures>" [more folders] [--log]
 //
 // Finds every capture-log.json under the folders (a capture folder, or a folder holding captures), prints
 // one row per capture (health score, sources that worked/failed, the biggest miss), then, for each address
@@ -15,7 +15,7 @@ const args = process.argv.slice(2);
 const log = args.includes('--log');
 const roots = args.filter((a) => !a.startsWith('--')).map((a) => resolve(process.env.INIT_CWD ?? '.', a));
 if (!roots.length) {
-  console.error('Usage: npm run capture:health -w @groundwork/studio -- <folder of captures> [--log]');
+  console.error('Usage: npm run capture:health -w @landscapelogics/studio -- <folder of captures> [--log]');
   process.exit(2);
 }
 

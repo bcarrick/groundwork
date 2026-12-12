@@ -147,7 +147,7 @@ export async function setShareRevoked(id: string, revoked: boolean): Promise<voi
 /** The public address of a link. The hosted web app serves it; desktop copies link to the hosted site. */
 export function shareUrl(id: string): string {
   const hosted = /^https:$/.test(location.protocol) && !/tauri|localhost/.test(location.hostname);
-  const origin = hosted ? location.origin : 'https://groundwork-apc.web.app';
+  const origin = hosted ? location.origin : 'https://landscape-logics.web.app';
   return `${origin}/p/${id}`;
 }
 

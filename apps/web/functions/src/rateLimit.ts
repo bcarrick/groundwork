@@ -48,7 +48,7 @@ export async function takeQuota(key: string, bucket: string, limits: Limit[]): P
       const { blocked, retryAfterSeconds } = result;
       throw new HttpsError(
         'resource-exhausted',
-        `Groundwork's ${blocked.name} limit for this is reached (429 RESOURCE_EXHAUSTED). Please retry in ${retryAfterSeconds}s.`,
+        `Landscape Logics' ${blocked.name} limit for this is reached (429 RESOURCE_EXHAUSTED). Please retry in ${retryAfterSeconds}s.`,
         { retryAfterSeconds, limit: blocked.name },
       );
     }

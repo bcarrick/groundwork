@@ -21,7 +21,7 @@ enum FieldNoteSummary {
     // the model and instructions, checks the Google sign-in and the access list, and applies per-person limits.
     // Nothing that grants Google API access on its own is built into the app.
     static let maxInputSize = 24_000
-    static let signInMessage = "Sign in with Google under Settings > Groundwork cloud sync to use AI summaries. Your notes stay saved."
+    static let signInMessage = "Sign in with Google under Settings > Landscape Logics cloud sync to use AI summaries. Your notes stay saved."
     static var isAvailable: Bool { FirebaseApp.app() != nil }
     static var isSignedIn: Bool { isAvailable && Auth.auth().currentUser != nil }
 
@@ -73,7 +73,7 @@ enum FieldFunctions {
         case .unauthenticated:
             return Auth.auth().currentUser == nil
                 ? "Your Google session ended. Sign in again to use \(feature)."
-                : "This copy of Groundwork Field couldn’t be verified. Install it from TestFlight or update it."
+                : "This copy of Landscape Logics Field couldn’t be verified. Install it from TestFlight or update it."
         case .permissionDenied, .invalidArgument, .failedPrecondition, .resourceExhausted:
             return error.localizedDescription
         case .notFound:
@@ -130,7 +130,7 @@ struct FieldNoteSummarySheet: View {
                                     .accessibilityLabel("Reviewed summary")
                             }
                             if isSaving {
-                                ProgressView("Saving to Groundwork…")
+                                ProgressView("Saving to Landscape Logics…")
                             } else if !saved {
                                 Button(pendingSave == nil ? "Save reviewed summary" : "Retry save") {
                                     save(to: crm)
@@ -219,9 +219,9 @@ struct FieldNoteSummarySheet: View {
             do {
                 try await FieldCrm.saveSummary(text, id: input.id, visitID: visitID, context: crm)
                 saved = true
-                saveStatus = "Saved to the Groundwork project."
+                saveStatus = "Saved to the Landscape Logics project."
             } catch {
-                saveStatus = "Couldn’t save to Groundwork. Check your connection and project access, then retry."
+                saveStatus = "Couldn’t save to Landscape Logics. Check your connection and project access, then retry."
             }
         }
     }

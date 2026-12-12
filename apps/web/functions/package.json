@@ -1,5 +1,5 @@
 {
-  "name": "@groundwork/functions",
+  "name": "@landscapelogics/functions",
   "private": true,
   "type": "module",
   "main": "lib/index.js",

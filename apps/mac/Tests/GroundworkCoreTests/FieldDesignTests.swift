@@ -3,7 +3,7 @@ import Testing
 @testable import GroundworkCore
 
 // Fixtures/Field-Visit.gwnative is the design inside the iOS sample package of the Field visit package spec
-// (docs/field-visit-package.md and tests/fixtures/field-visit/ios-practice.zip in the Groundwork Field repo). Field for
+// (docs/field-visit-package.md and tests/fixtures/field-visit/ios-practice.zip in the Landscape Logics Field repo). Field for
 // iOS wrote it (FieldExport.exportVisitZip) for the
 // fictional practice property: a lawn, a bed, an old patio, a measured edge, a tree, a spigot and a slope marker,
 // two checklist items and a terrain grid. Field for Android writes the same shape.

@@ -18,9 +18,9 @@ pub struct OAuthRedirect {
     error: Option<String>,
 }
 
-const PAGE_DONE: &str = "<!doctype html><meta charset=\"utf-8\"><title>Groundwork</title>\
+const PAGE_DONE: &str = "<!doctype html><meta charset=\"utf-8\"><title>Landscape Logics</title>\
 <body style=\"font-family:system-ui,sans-serif;text-align:center;padding:4em;color:#1f2a1f\">\
-<h2>Back to Groundwork</h2><p>You can close this tab and return to the app.</p></body>";
+<h2>Back to Landscape Logics</h2><p>You can close this tab and return to the app.</p></body>";
 
 /// Opens Google's sign-in page in the default browser and waits for its redirect. `auth_url` contains
 /// `{redirect_uri}`, which is replaced with this listener's address.

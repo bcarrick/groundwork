@@ -1,14 +1,14 @@
-# Groundwork Windows Roadmap
+# Landscape Logics for Windows Roadmap
 
-Groundwork Windows wraps the full React + TypeScript + Three.js Groundwork engine in a native **Tauri v2** Windows desktop shell with automated one-click NSIS/MSI installer builds.
+Landscape Logics for Windows wraps the full React + TypeScript + Three.js Landscape Logics engine in a native **Tauri v2** Windows desktop shell with automated one-click NSIS/MSI installer builds.
 
 ## Status
 
 ### Phase 1: Full App + One-Click Windows Installer (Done)
 - [x] Tauri v2 Rust shell with Windows NSIS (`currentUser`, silent WebView2 bootstrapper) & MSI bundles
-- [x] Groundwork app icons (`32x32.png`, `128x128.png`, `128x128@2x.png`, multi-size `icon.ico`)
+- [x] Landscape Logics app icons (`32x32.png`, `128x128.png`, `128x128@2x.png`, multi-size `icon.ico`)
 - [x] GitHub Actions cloud build workflow (`.github/workflows/release-windows.yml`)
-- [x] Full React + TypeScript + Three.js Groundwork engine integrated (`src/`)
+- [x] Full React + TypeScript + Three.js Landscape Logics engine integrated (`src/`)
 - [x] Native Windows Open/Save dialogs wired for `.groundwork.json`, `.gwnative`, PDF, PNG/JPG, DXF, CSV, GLB, USDZ, and MP4 exports
 
 ### Phase 2: Realtime Landscaping Architect & Mac Native Parity (Done)
@@ -24,11 +24,11 @@ Groundwork Windows wraps the full React + TypeScript + Three.js Groundwork engin
 
 See [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md) for the full comparison. Remaining open items include:
 
-- [ ] **Blender Cycles Windows runner**: covers stills and panoramas (reuse `path_trace.py` once synced from Mac Native and launch `blender.exe`); Video Storyboard remains on Groundwork's realtime renderer
+- [ ] **Blender Cycles Windows runner**: covers stills and panoramas (reuse `path_trace.py` once synced from Mac Native and launch `blender.exe`); Video Storyboard remains on Landscape Logics' realtime renderer
 - [ ] **Additional import formats**: DWG, FBX, 3DS, DAE, OBJ, SKP, and direct spreadsheet survey imports remain open *(native imports cover USDZ, images, PDF, DXF, and CSV/TSV survey text; exports cover GLB, OBJ, and USDZ)*
 - [ ] **Runtime loaders for embedded assets**: load embedded `importedModels` (USDZ/GLB) and custom PBR `importedMaterials` at runtime (preserved losslessly in project files today)
 - [ ] **Advanced pools & irrigation**: custom seats and treads, multi-level profiles, glass walls, and animated steam, spillways, flow, and jets *(irrigation coverage is geometric)*
 - [ ] **Roads, general 3D modeling & effects**: advanced road suite, general 3D modeling tools, projection decals, displacement maps, animated wildlife and snowfall, and animated holiday effects
 - [ ] **Licensed/original asset libraries**: manufacturer catalogs, plant photo library, CAD symbol collection, and preset library require their own licensed or original collections
 - [ ] **Property Capture geometry**: captured geometry combines source measurements with editable estimates; exact façade geometry, planting species, and property photogrammetry require additional source data
-- [ ] **Windows polish**: merge expanded 403-species plant catalog (`public/catalogs/plants.json`), exact 3-point & tangent arc tools, optional Windows MCP helper (`groundwork-mcp.exe`), and Authenticode code signing
+- [ ] **Windows polish**: merge expanded 403-species plant catalog (`public/catalogs/plants.json`), exact 3-point & tangent arc tools, optional Windows MCP helper (`landscapelogics-mcp.exe`), and Authenticode code signing

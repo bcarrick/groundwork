@@ -10,7 +10,7 @@ import { geocode, loadGis, IMAGERY_SOURCES, type GeoResult } from '../gis/gis';
 import { MediaViewer } from '../presentation/MediaViewer';
 import { ChatGPTDialog } from '../agent/AssistantsMenu';
 import { ProposalDialog } from '../crm/ProposalDialog';
-import { edition } from '@groundwork/edition';
+import { edition } from '@landscapelogics/edition';
 import { AutoPopulateDialog } from '../plants/AutoPopulateDialog';
 import { SpaceAlongPathDialog } from '../plants/SpaceAlongPathDialog';
 import { listClients } from '../crm/clients';
@@ -474,7 +474,7 @@ function UnsavedChangesDialog({
   const action = data?.action ?? 'close-app';
   const verb =
     action === 'close-app'
-      ? 'closing Groundwork'
+      ? 'closing Landscape Logics'
       : action === 'go-home'
         ? 'returning to Home'
         : action === 'new-project'

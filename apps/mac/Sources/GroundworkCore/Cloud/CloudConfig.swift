@@ -1,4 +1,4 @@
-// The Groundwork account in the cloud: the same Firebase project as the web app and Groundwork Windows, so the same
+// The Landscape Logics account in the cloud: the same Firebase project as the web app and Landscape Logics for Windows, so the same
 // people, projects, clients and Field visits show up everywhere. This app talks to it over Firebase's REST APIs.
 //
 // The web config is public by design: Firebase protects the data with security rules (firestore.rules and
@@ -14,7 +14,7 @@ public enum CloudConfig {
     /// Always allowed and always an admin (also hard-coded in firestore.rules, so the list can't lock it out).
     public static let ownerEmail = "armstrongpropertycareco@gmail.com"
 
-    /// Google sign-in uses the same OAuth client of type "Desktop app" as Groundwork Windows (DESKTOP_OAUTH_CLIENT_ID
+    /// Google sign-in uses the same OAuth client of type "Desktop app" as Landscape Logics for Windows (DESKTOP_OAUTH_CLIENT_ID
     /// and _SECRET in src/cloud/firebase.ts there), created in this Firebase project's Google Cloud console. Google
     /// treats a desktop client's secret as public, since it ships inside every installed copy. Empty = not set up yet.
     public static let desktopClientID = "286435275079-otdmtdvnaoud4u6v61nuo2k54kde5iq2.apps.googleusercontent.com"

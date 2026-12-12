@@ -6,7 +6,7 @@ import { tools } from './tools';
 import { uid } from '../lib/random';
 import { translateObject, rotateObject, mirrorObject, objectCenter, selectionBounds, objectBounds } from '../model/transform';
 import { saveProject, exportProjectFile, importProjectFile, flushSave, openAndKeep } from './persistence';
-import { destroyWindowNative } from '@groundwork/platform';
+import { destroyWindowNative } from '@landscapelogics/platform';
 import { newProject } from '../model/defaults';
 import { isTyping } from '../plan/PlanCanvas';
 import { invalidateSnapCache } from './hittest';

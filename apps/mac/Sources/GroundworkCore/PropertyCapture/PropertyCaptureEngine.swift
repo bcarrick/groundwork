@@ -1,5 +1,5 @@
 // Property capture on the Mac: address search, and the sources only the Mac has. The capture itself is the
-// shared engine every Groundwork app runs (packages/studio src/gis/propertyCapture.ts), hosted in a hidden
+// shared engine every Landscape Logics app runs (packages/studio src/gis/propertyCapture.ts), hosted in a hidden
 // web view by SharedCapture.swift: building and parcel lookup, terrain, lidar, aerials, Street View with
 // close-ups, wall rulers and tree photos, Google 3D views, the plant aerial, zone boards, context.md, the
 // two messages and the starting design. This file plugs in Apple's sources, rendered by MapKit:

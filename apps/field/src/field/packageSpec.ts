@@ -1,4 +1,4 @@
-// The Groundwork Field visit package (version 1), as a checker. docs/field-visit-package.md is the written spec;
+// The Landscape Logics Field visit package (version 1), as a checker. docs/field-visit-package.md is the written spec;
 // this checks a ZIP against it and lists every problem, so a package from any writer (this web app, Field for iOS,
 // Field for Android) can be tested the same way. It's stricter than the readers: they skip what they don't need,
 // but every writer has to produce exactly this.

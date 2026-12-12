@@ -73,7 +73,7 @@ export const FEATURES: FeatureDef[] = [
   {
     id: 'fieldVisits',
     label: 'Field visits',
-    description: 'The field visit inbox and links to the Groundwork Field app, where this edition has them.',
+    description: 'The field visit inbox and links to the Landscape Logics Field app, where this edition has them.',
     default: false,
   },
 ];

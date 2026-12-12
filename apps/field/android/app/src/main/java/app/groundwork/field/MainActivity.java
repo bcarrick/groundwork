@@ -434,7 +434,7 @@ public class MainActivity extends AppCompatActivity {
         bar.setBackgroundColor(color(R.color.gw_paper));
         bar.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-        TextView brand = label("Groundwork Field", 17, color(R.color.gw_ink), true);
+        TextView brand = label("Landscape Logics Field", 17, color(R.color.gw_ink), true);
         brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         brand.setOnClickListener(v -> go(Page.VISITS));
         bar.addView(brand);
@@ -1257,7 +1257,7 @@ public class MainActivity extends AppCompatActivity {
                 }));
                 handoff.addView(link);
             }
-            Button sync = styledButton(owner == null ? "Sign in to Groundwork" : "Sync visit to Studio",
+            Button sync = styledButton(owner == null ? "Sign in to Landscape Logics" : "Sync visit to Studio",
                     color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
             sync.setOnClickListener(v -> queueCloudVisit(visit));
             handoff.addView(sync);
@@ -1268,7 +1268,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        handoff.addView(label("Export the Groundwork visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.",
+        handoff.addView(label("Export the Landscape Logics visit ZIP (metadata.json, context.md, zones.geojson, photos, terrain, and .gwnative design) or finish to sync.",
                 13, color(R.color.gw_muted), false));
         LinearLayout hRow = row();
         addTopMargin(hRow, 10);
@@ -1324,8 +1324,8 @@ public class MainActivity extends AppCompatActivity {
 
         if (FieldCrm.isAvailable(this)) {
             LinearLayout cloud = cardView();
-            cloud.addView(label("Groundwork cloud sync", 16, color(R.color.gw_ink), true));
-            cloud.addView(label("Open a visit’s Job pack to sync it to Studio with your Groundwork account.",
+            cloud.addView(label("Landscape Logics cloud sync", 16, color(R.color.gw_ink), true));
+            cloud.addView(label("Open a visit’s Job pack to sync it to Studio with your Landscape Logics account.",
                     12, color(R.color.gw_muted), false));
             boolean signedIn = FieldCrm.cloudUserId(this) != null;
             Button action = styledButton(signedIn ? "Retry queued cloud visits" : "Sign in with Google",
@@ -1383,17 +1383,17 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout card = cardView();
         addTopMargin(card, 10);
         card.addView(label("Field records", 15, color(R.color.gw_ink), true));
-        card.addView(label("Groundwork uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.", 13, color(R.color.gw_muted), false));
+        card.addView(label("Landscape Logics uses foreground location to find parcels, map zones and tag photos. Voice memos stay on the device during offline transcription. Visits and downloaded job packs are saved locally.", 13, color(R.color.gw_muted), false));
         addTopMargin(card.getChildAt(card.getChildCount() - 1), 4);
         TextView h2 = label("Map and sync services", 15, color(R.color.gw_ink), true);
         addTopMargin(h2, 10);
         card.addView(h2);
-        card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Groundwork account you signed in with.", 13, color(R.color.gw_muted), false));
+        card.addView(label("Public GIS providers receive only the coordinates or address needed for parcels, imagery, buildings, and terrain. When you choose Sync visit to Studio, the visit ZIP is uploaded to the Landscape Logics account you signed in with.", 13, color(R.color.gw_muted), false));
         if (FieldNoteSummary.isAvailable(this)) {
             TextView summaryPrivacy = label("AI note summaries", 15, color(R.color.gw_ink), true);
             addTopMargin(summaryPrivacy, 10);
             card.addView(summaryPrivacy);
-            card.addView(label("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Groundwork project.",
+            card.addView(label("If you confirm a summary, Google Gemini receives the saved notes in scope and any CRM wish list and open change requests you chose to include. If you save the reviewed summary, it is stored in the selected Landscape Logics project.",
                     13, color(R.color.gw_muted), false));
         }
         root.addView(card);
@@ -1409,7 +1409,7 @@ public class MainActivity extends AppCompatActivity {
         addTopMargin(card, 10);
         String owner = FieldCrm.cloudUserId(this);
         if (owner == null && (data.teamKey.isEmpty() || data.serverUrl.isEmpty())) {
-            card.addView(label("Sign in to Groundwork in Field settings to see your synced visits.", 13, color(R.color.gw_muted), false));
+            card.addView(label("Sign in to Landscape Logics in Field settings to see your synced visits.", 13, color(R.color.gw_muted), false));
             Button cfg = styledButton("Open Field settings", color(R.color.gw_primary_bg), color(R.color.gw_primary_ink));
             addTopMargin(cfg, 8);
             cfg.setOnClickListener(v -> go(Page.SETTINGS));
@@ -2155,7 +2155,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void exportAndShareZip(JSONObject visit) {
-        busyText = "Building Groundwork visit ZIP…";
+        busyText = "Building Landscape Logics visit ZIP…";
         render();
         bg.execute(() -> {
             try {
@@ -2170,7 +2170,7 @@ public class MainActivity extends AppCompatActivity {
                     share.setType("application/zip");
                     share.putExtra(Intent.EXTRA_STREAM, uri);
                     share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(share, "Share Groundwork visit ZIP"));
+                    startActivity(Intent.createChooser(share, "Share Landscape Logics visit ZIP"));
                 });
             } catch (Exception e) {
                 ui.post(() -> { busyText = ""; setBanner("Export failed: " + e.getMessage(), true); });
@@ -2184,7 +2184,7 @@ public class MainActivity extends AppCompatActivity {
             setBanner("Enter the team key (at least 24 characters).", true);
             return;
         }
-        busyText = "Connecting to Groundwork…";
+        busyText = "Connecting to Landscape Logics…";
         render();
         bg.execute(() -> {
             try {
@@ -2198,7 +2198,7 @@ public class MainActivity extends AppCompatActivity {
                 data.save();
                 ui.post(() -> {
                     busyText = "";
-                    setBanner(key.isEmpty() ? "Sync disconnected." : "Groundwork connected. Visits will sync automatically.", false);
+                    setBanner(key.isEmpty() ? "Sync disconnected." : "Landscape Logics connected. Visits will sync automatically.", false);
                     if (!key.isEmpty()) triggerAutoSync();
                 });
             } catch (Exception e) {

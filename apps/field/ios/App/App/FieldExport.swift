@@ -57,7 +57,7 @@ enum FieldExport {
               url.user == nil, url.password == nil,
               (url.path.isEmpty || url.path == "/"),
               url.query == nil, url.fragment == nil else {
-            throw NSError(domain: "FieldSync", code: 1, userInfo: [NSLocalizedDescriptionKey: "Enter the HTTPS address of the Groundwork server, with no path."])
+            throw NSError(domain: "FieldSync", code: 1, userInfo: [NSLocalizedDescriptionKey: "Enter the HTTPS address of the Landscape Logics server, with no path."])
         }
         return "https://\(host)\(url.port.map { ":\($0)" } ?? "")"
     }
@@ -68,7 +68,7 @@ enum FieldExport {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Groundwork responded with HTTP \(code)."])
+            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Landscape Logics responded with HTTP \(code)."])
         }
         return try JSONDecoder().decode([InboxEntry].self, from: data)
     }
@@ -82,7 +82,7 @@ enum FieldExport {
         let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Groundwork responded with HTTP \(code)."])
+            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Landscape Logics responded with HTTP \(code)."])
         }
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         return obj?["revision"] as? Int ?? 0
@@ -94,7 +94,7 @@ enum FieldExport {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Groundwork responded with HTTP \(code)."])
+            throw NSError(domain: "FieldSync", code: code, userInfo: [NSLocalizedDescriptionKey: "Landscape Logics responded with HTTP \(code)."])
         }
         try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: dest, options: .atomic)

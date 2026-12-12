@@ -7,7 +7,7 @@ import type { ProjectMeta } from '../app/persistence';
 import { downloadBlob, safeName } from '../app/persistence';
 import { computeEstimate } from '../data/smartData';
 import { fmtMoney } from '../lib/units';
-import { isTauri, openPathDefaultNative } from '@groundwork/platform';
+import { isTauri, openPathDefaultNative } from '@landscapelogics/platform';
 import { store } from '../app/store';
 import { uid } from '../lib/random';
 
@@ -280,7 +280,7 @@ export function launchEmailProposal(project: Project, site: SiteModel) {
   const crm = { ...defaultProjectCrm(project.id), ...(project.crm ?? {}) };
   const to = (project.info.clientEmail || '').trim();
   const clientFirst = splitName(project.info.client || '')[0] || 'there';
-  const company = project.info.company || store.get().config.company || 'Groundwork Landscape Studio';
+  const company = project.info.company || store.get().config.company || 'Landscape Logics Landscape Studio';
   const designer = project.info.designer || store.get().config.designer || '';
   const topLines = est
     .filter((l) => l.total > 0)

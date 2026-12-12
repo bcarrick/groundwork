@@ -674,7 +674,7 @@ final class FieldStore: ObservableObject {
 
     func exportActiveVisitZIP() {
         guard let visit = activeVisit else { return }
-        busyText = "Building Groundwork visit ZIP…"
+        busyText = "Building Landscape Logics visit ZIP…"
         Task {
             defer { busyText = "" }
             do {
@@ -710,7 +710,7 @@ final class FieldStore: ObservableObject {
     func takeGoogle3DViews() {
         guard let visit = activeVisit, canTakeViews3D else { return }
         guard FieldNoteSummary.isSignedIn else {
-            setBanner("Sign in with Google under Settings > Groundwork cloud sync to take Google 3D views.", warning: true)
+            setBanner("Sign in with Google under Settings > Landscape Logics cloud sync to take Google 3D views.", warning: true)
             return
         }
         // Groundwork hands out the Google Maps key for this one capture after checking the sign-in; it is kept in
@@ -835,7 +835,7 @@ final class FieldStore: ObservableObject {
             setBanner("Enter the team key (at least 24 characters).", warning: true)
             return
         }
-        busyText = "Connecting to Groundwork…"
+        busyText = "Connecting to Landscape Logics…"
         Task {
             defer { busyText = "" }
             do {
@@ -849,7 +849,7 @@ final class FieldStore: ObservableObject {
                 serverUrl = validServer
                 teamKey = trimmedKey
                 saveIndex()
-                setBanner(trimmedKey.isEmpty ? "Sync disconnected." : "Groundwork connected. Visits will sync automatically.")
+                setBanner(trimmedKey.isEmpty ? "Sync disconnected." : "Landscape Logics connected. Visits will sync automatically.")
                 if !trimmedKey.isEmpty { triggerAutoSync() }
             } catch {
                 setBanner(error.localizedDescription, warning: true)
@@ -917,7 +917,7 @@ final class FieldStore: ObservableObject {
         guard let idx = visits.firstIndex(where: { $0.id == visitID }), visits[idx].practice != true else { return }
         guard (visits[idx].cloudSyncOwner == nil || visits[idx].cloudSyncOwner == owner),
               (visits[idx].cloudProjectOwner == nil || visits[idx].cloudProjectOwner == owner) else {
-            setBanner("This visit belongs to a different Groundwork account.", warning: true)
+            setBanner("This visit belongs to a different Landscape Logics account.", warning: true)
             return
         }
         visits[idx].cloudSyncOwner = owner

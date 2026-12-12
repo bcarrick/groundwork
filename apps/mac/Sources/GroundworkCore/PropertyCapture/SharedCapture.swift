@@ -1,4 +1,4 @@
-// Runs Property Capture's shared engine, the same TypeScript every Groundwork app uses (packages/studio
+// Runs Property Capture's shared engine, the same TypeScript every Landscape Logics app uses (packages/studio
 // src/gis/propertyCapture.ts, bundled into Resources/capture by the monorepo's scripts/export-native-interop.mjs;
 // edit it there), in a hidden web view, the way Google 3D views ran before it.
 //
@@ -59,7 +59,7 @@ public final class SharedCapture: NSObject, WKURLSchemeHandler, WKScriptMessageH
     }
 
     private func capture(match: AddressMatch, address: String, options: CaptureOptions, googleKey: String?, baseFolder: URL) async throws -> URL {
-        guard Self.resourceDir != nil else { throw ToolError("Property Capture is missing from this build of Groundwork.") }
+        guard Self.resourceDir != nil else { throw ToolError("Property Capture is missing from this build of Landscape Logics.") }
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(self, forURLScheme: "gwcap")
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "gwcap")

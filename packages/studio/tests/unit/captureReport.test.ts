@@ -74,7 +74,7 @@ test('a Mac capture: tree photos, ruled walls and the numbered aerial lead, land
     img('aerial/esri_top_down_annotated.jpg', 'Esri', 'aerial', { key: true }),
     img('street-level/trees/T2_whole.jpg', 'Google Street View', 'street', { plantID: 'T2' }),
     img('street-level/closeups/pano1_front_ruler.jpg', 'Google Street View', 'street', { key: true, walls: [0] }),
-    img('aerial/plants_numbered.jpg', 'Groundwork', 'aerial', { key: true }),
+    img('aerial/plants_numbered.jpg', 'Landscape Logics', 'aerial', { key: true }),
   ]);
   const md = renderContextMarkdown(r);
   const at = (s: string) => (md.includes(s) ? md.indexOf(s) : Infinity);
@@ -105,7 +105,7 @@ test('a Mac capture: tree photos, ruled walls and the numbered aerial lead, land
 
 test('zone boards lead and the survey reads positions off their grid', () => {
   const r = report([
-    img('boards/zone_front.jpg', 'Groundwork', 'board', { description: 'front', key: true }),
+    img('boards/zone_front.jpg', 'Landscape Logics', 'board', { description: 'front', key: true }),
     img('3d-orbit/a.jpg', 'Apple', 'orbit', { key: true }),
   ]);
   assert.equal(startImages(r)[0].file, 'boards/zone_front.jpg');
@@ -128,17 +128,17 @@ test('the capture date is the local day', () => {
   const r = report([]);
   const d = new Date(r.createdAt);
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  assert.ok(renderContextMarkdown(r).includes(`Captured by Groundwork on ${day} `));
+  assert.ok(renderContextMarkdown(r).includes(`Captured by Landscape Logics on ${day} `));
 });
 
 test('context.md opens with the build that made it, then the prompt', () => {
-  const r = { ...report([]), generator: { app: 'Groundwork Native (Mac)', version: '0.1', build: '272', commit: 'c02b278', builtAt: '2026-12-11T14:00:00Z' } };
+  const r = { ...report([]), generator: { app: 'Landscape Logics for Mac', version: '0.1', build: '272', commit: 'c02b278', builtAt: '2026-12-11T14:00:00Z' } };
   const md = renderContextMarkdown(r);
   const lines = md.split('\n');
-  assert.equal(lines[2], 'Made with Groundwork Native (Mac) 0.1, build 272, commit c02b278, built 2026-12-11.');
-  assert.equal(lines.find((l) => l.startsWith('## ')), '## Prompt: build this property in Groundwork');
+  assert.equal(lines[2], 'Made with Landscape Logics for Mac 0.1, build 272, commit c02b278, built 2026-12-11.');
+  assert.equal(lines.find((l) => l.startsWith('## ')), '## Prompt: build this property in Landscape Logics');
   assert.ok(md.indexOf('### Message 2: build') < md.indexOf('## About this capture'));
-  assert.ok(renderContextMarkdown(report([])).includes('Made with an unstamped development build of Groundwork.'));
+  assert.ok(renderContextMarkdown(report([])).includes('Made with an unstamped development build of Landscape Logics.'));
   assert.ok(!/blender/i.test(md));
 });
 
@@ -249,7 +249,7 @@ test('the survey says which photos to use, to stop after it, and to stick to thi
   assert.ok(survey.includes("Read offsets and sizes only from the `_ruler` photos' meter ticks"));
   assert.ok(survey.includes('every other image in the capture folder'));
   assert.ok(survey.includes('list each image file you looked at'));
-  assert.ok(survey.includes("don't call any Groundwork tool that changes the design"));
+  assert.ok(survey.includes("don't call any Landscape Logics tool that changes the design"));
   assert.ok(survey.includes('First its massing'));
   assert.ok(survey.includes('Walls with no `_ruler` photo keep their estimated windows'));
   assert.ok(survey.includes('Stop when the survey is written'));

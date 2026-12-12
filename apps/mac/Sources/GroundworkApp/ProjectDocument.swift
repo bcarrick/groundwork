@@ -1,4 +1,4 @@
-// The document type: a Groundwork Native design, saved as "<name>.gwnative" (plain JSON inside, the same
+// The document type: a Landscape Logics for Mac design, saved as "<name>.gwnative" (plain JSON inside, the same
 // format as the web version's .groundwork.json files, which still open and can still be saved).
 
 import GroundworkCore

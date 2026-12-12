@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Groundwork Native</string>
+	<string>Landscape Logics</string>
 	<key>CFBundleDisplayName</key>
-	<string>Groundwork Native</string>
+	<string>Landscape Logics</string>
 	<key>CFBundleIdentifier</key>
 	<string>app.groundwork.native</string>
 	<key>CFBundleExecutable</key>
-	<string>Groundwork</string>
+	<string>LandscapeLogics</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -32,7 +32,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Groundwork Native Design</string>
+			<string>Landscape Logics Design</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleTypeIconFile</key>
@@ -46,7 +46,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Groundwork Project (JSON)</string>
+			<string>Landscape Logics Project (JSON)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -63,7 +63,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>app.groundwork.native.design</string>
 			<key>UTTypeDescription</key>
-			<string>Groundwork Native Design</string>
+			<string>Landscape Logics Design</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.json</string>

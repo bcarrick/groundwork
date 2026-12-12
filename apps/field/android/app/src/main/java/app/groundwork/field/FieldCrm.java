@@ -95,7 +95,7 @@ final class FieldCrm {
     private static DocumentReference userDocument() throws CrmException {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user == null || !user.isEmailVerified()) {
-            throw new CrmException("Sign in with the Google account you use for Groundwork.");
+            throw new CrmException("Sign in with the Google account you use for Landscape Logics.");
         }
         return Database.INSTANCE.collection("users").document(user.getUid());
     }
@@ -159,7 +159,7 @@ final class FieldCrm {
             if (!requests.isEmpty()) blocks.add("Open change requests\n" + String.join("\n", requests));
         }
         if (!user.getId().equals(userDocument().getId())) {
-            throw new CrmException("Your Groundwork account changed. Reopen the CRM to try again.");
+            throw new CrmException("Your Landscape Logics account changed. Reopen the CRM to try again.");
         }
         return new ProjectContext(project.id(), user.getId(), project.name(), String.join("\n\n", blocks));
     }
@@ -213,26 +213,26 @@ final class FieldCrm {
                     "bytes", row.getLong("bytes"), "revision", row.getLong("revision"),
                     "ownerId", user.getId(), "packageId", row.getString("packageId")));
         }
-        if (!user.getId().equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        if (!user.getId().equals(cloudUserId(context))) throw new CrmException("Your Landscape Logics account changed.");
         return entries;
     }
 
     static void downloadCloudVisit(Context context, JSONObject entry, File destination) throws Exception {
         String owner = entry.getString("ownerId");
-        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Landscape Logics account changed.");
         String path = "users/" + owner + "/fieldVisits/" + entry.getString("id") + "/" + entry.getString("packageId");
         File folder = destination.getParentFile();
         if (folder != null && !folder.isDirectory() && !folder.mkdirs()) throw new CrmException("Could not open the export folder.");
         Tasks.await(FirebaseStorage.getInstance().getReference().child(path).getFile(destination));
         if (!owner.equals(cloudUserId(context))) {
             destination.delete();
-            throw new CrmException("Your Groundwork account changed.");
+            throw new CrmException("Your Landscape Logics account changed.");
         }
     }
 
     static int uploadVisit(Context context, JSONObject visit, File zip, String owner) throws Exception {
         DocumentReference user = userDocument();
-        if (!owner.equals(user.getId())) throw new CrmException("Your Groundwork account changed.");
+        if (!owner.equals(user.getId())) throw new CrmException("Your Landscape Logics account changed.");
         String id = visit.getString("id");
         int revision = visit.getInt("revision");
         DocumentReference index = user.collection("fieldVisits").document(id);
@@ -245,7 +245,7 @@ final class FieldCrm {
         String path = "users/" + owner + "/fieldVisits/" + id + "/" + packageId;
         var metadata = new StorageMetadata.Builder().setContentType("application/zip").build();
         Tasks.await(FirebaseStorage.getInstance().getReference().child(path).putFile(Uri.fromFile(zip), metadata));
-        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Groundwork account changed.");
+        if (!owner.equals(cloudUserId(context))) throw new CrmException("Your Landscape Logics account changed.");
         String title = visit.optString("title", "Field visit");
         if (title.trim().isEmpty()) title = "Field visit";
         Map<String, Object> fields = new HashMap<>();
@@ -295,7 +295,7 @@ final class FieldCrm {
             int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
             content.setPadding(padding, 0, padding, 0);
             scroll.addView(content);
-            dialog = new AlertDialog.Builder(activity).setTitle("Groundwork CRM")
+            dialog = new AlertDialog.Builder(activity).setTitle("Landscape Logics CRM")
                     .setView(scroll).setNegativeButton("Close", null).show();
             dialog.setOnDismissListener(ignored -> signInCancellation.cancel());
             if (FirebaseAuth.getInstance().getCurrentUser() != null) loadProjects();
@@ -391,13 +391,13 @@ final class FieldCrm {
                 return;
             }
             if (error instanceof FirebaseNetworkException) {
-                status = "Couldn’t reach Groundwork. Check your connection and tap Load projects to try again.";
+                status = "Couldn’t reach Landscape Logics. Check your connection and tap Load projects to try again.";
                 return;
             }
             if (error instanceof FirebaseFirestoreException firestore) {
                 status = switch (firestore.getCode()) {
-                    case PERMISSION_DENIED -> "This Google account can’t access the CRM. Use the account you use in Studio or ask your Groundwork admin to check access.";
-                    case UNAVAILABLE, DEADLINE_EXCEEDED -> "Couldn’t reach Groundwork. Check your connection and tap Load projects to try again.";
+                    case PERMISSION_DENIED -> "This Google account can’t access the CRM. Use the account you use in Studio or ask your Landscape Logics admin to check access.";
+                    case UNAVAILABLE, DEADLINE_EXCEEDED -> "Couldn’t reach Landscape Logics. Check your connection and tap Load projects to try again.";
                     default -> "Couldn’t load the CRM. Tap Load projects to try again.";
                 };
                 return;
@@ -471,17 +471,17 @@ final class FieldCrm {
         // (SHA-1) or the web client ID isn't registered for app.groundwork.field in Firebase.
         if (message.contains("28444") || message.contains("Developer console is not set up correctly")
                 || message.contains("DEVELOPER_ERROR") || message.contains("audience")) {
-            return "Google sign-in isn’t set up for this build of the app. Install the signed Groundwork build, "
+            return "Google sign-in isn’t set up for this build of the app. Install the signed Landscape Logics build, "
                     + "or add this build’s SHA-1 certificate fingerprint to the Android app in Firebase.";
         }
         if (error instanceof NoCredentialException) {
-            return "No Google account is available. Add your Groundwork Google account to this phone and try again.";
+            return "No Google account is available. Add your Landscape Logics Google account to this phone and try again.";
         }
         if (error instanceof FirebaseNetworkException) {
-            return "Couldn’t reach Groundwork. Check your connection and try again.";
+            return "Couldn’t reach Landscape Logics. Check your connection and try again.";
         }
         if (error instanceof FirebaseAuthInvalidCredentialsException) {
-            return "Groundwork didn’t accept this Google sign-in. Try again, or check the Firebase setup for this build.";
+            return "Landscape Logics didn’t accept this Google sign-in. Try again, or check the Firebase setup for this build.";
         }
         return "Couldn’t sign in with Google. Try again.";
     }

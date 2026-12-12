@@ -1,5 +1,5 @@
 // A one-time HTTP listener on a free loopback port for Google's sign-in redirect (OAuth for installed apps, RFC 8252).
-// Groundwork Windows does the same in src-tauri/src/oauth.rs.
+// Landscape Logics for Windows does the same in src-tauri/src/oauth.rs.
 
 import Foundation
 import Network
@@ -12,9 +12,9 @@ public final class LoopbackRedirect: @unchecked Sendable {
     private var result: Result<[String: String], Error>?
 
     static let page = """
-    <!doctype html><meta charset="utf-8"><title>Groundwork</title>\
+    <!doctype html><meta charset="utf-8"><title>Landscape Logics</title>\
     <body style="font-family:system-ui,sans-serif;text-align:center;padding:4em;color:#1f2a1f">\
-    <h2>Back to Groundwork</h2><p>You can close this tab and return to the app.</p></body>
+    <h2>Back to Landscape Logics</h2><p>You can close this tab and return to the app.</p></body>
     """
 
     public init() {}

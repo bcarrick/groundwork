@@ -1,10 +1,10 @@
 // What the native Property Capture window (Groundwork.WinUI/CaptureWindow.cs) asks of Studio. The capture itself
 // (runPropertyCapture), address lookups, the map's building outlines and lot lines, and the prompts stay in the
-// shared TypeScript, so Groundwork for Windows captures exactly what the web and the Tauri build do; the window
+// shared TypeScript, so Landscape Logics for Windows captures exactly what the web and the Tauri build do; the window
 // only shows it. Progress goes to the app as 'capture-event' messages, the end as 'capture-done'.
-import { store, addObjects } from '@groundwork/studio/app/store';
-import { listProjects, openAndKeep, type ProjectMeta } from '@groundwork/studio/app/persistence';
-import type { Project } from '@groundwork/studio/model/types';
+import { store, addObjects } from '@landscapelogics/studio/app/store';
+import { listProjects, openAndKeep, type ProjectMeta } from '@landscapelogics/studio/app/persistence';
+import type { Project } from '@landscapelogics/studio/model/types';
 import {
   buildCapturePrompt,
   surveyCapturePrompt,
@@ -13,10 +13,10 @@ import {
   type AddressMatch,
   type CaptureOptions,
   type PropertyReport,
-} from '@groundwork/studio/gis/propertyCapture';
-import { loadGis } from '@groundwork/studio/gis/gis';
-import { likelyBuilding, outlineContains } from '@groundwork/studio/gis/CaptureTargetPicker';
-import { fetchParcelAt, fetchUSAStructuresNear, ParsedAddress, type BuildingRecord } from '@groundwork/studio/gis/publicRecords';
+} from '@landscapelogics/studio/gis/propertyCapture';
+import { loadGis } from '@landscapelogics/studio/gis/gis';
+import { likelyBuilding, outlineContains } from '@landscapelogics/studio/gis/CaptureTargetPicker';
+import { fetchParcelAt, fetchUSAStructuresNear, ParsedAddress, type BuildingRecord } from '@landscapelogics/studio/gis/publicRecords';
 import {
   addressCoordinates,
   addressKey,
@@ -25,12 +25,12 @@ import {
   matchesAddress,
   suggestNysAddresses,
   type AddressLocation,
-} from '@groundwork/studio/gis/addressLookup';
+} from '@landscapelogics/studio/gis/addressLookup';
 import { defaultCaptureFolder } from './platform';
 import { notifyHost } from './host';
-import { healthHeadline } from '@groundwork/studio/gis/captureLog';
-import { auth } from '@groundwork/studio/cloud/firebase';
-import { fetchMapsKey, forgetStoredMapsKey } from '@groundwork/studio/cloud/functions';
+import { healthHeadline } from '@landscapelogics/studio/gis/captureLog';
+import { auth } from '@landscapelogics/studio/cloud/firebase';
+import { fetchMapsKey, forgetStoredMapsKey } from '@landscapelogics/studio/cloud/functions';
 
 // The same folder key Studio's capture dialog uses, so the folder carries over. The Google Maps key is no longer typed
 // or stored: the mapsKey Cloud Function hands it to a signed-in member for one capture (memory only).

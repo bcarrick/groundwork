@@ -1,4 +1,4 @@
-// Keeps the signed-in session in the login keychain, so Groundwork stays signed in across launches. Uses the
+// Keeps the signed-in session in the login keychain, so Landscape Logics stays signed in across launches. Uses the
 // standard login keychain, which needs no entitlements, so ad hoc and Developer ID builds behave the same.
 
 import Foundation

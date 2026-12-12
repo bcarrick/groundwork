@@ -1,6 +1,6 @@
 // Google sign-in for a desktop app (OAuth for installed apps, RFC 8252, with PKCE, RFC 7636): Google's sign-in page
 // opens in the default browser and redirects to a one-time loopback listener (LoopbackRedirect), then the code is
-// exchanged for Google tokens. The same flow and OAuth client as Groundwork Windows.
+// exchanged for Google tokens. The same flow and OAuth client as Landscape Logics for Windows.
 
 import CryptoKit
 import Foundation

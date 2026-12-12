@@ -62,7 +62,7 @@ final class PageRenderer {
         let data = NSMutableData()
         guard let consumer = CGDataConsumer(data: data as CFMutableData) else { return Data() }
         var box = CGRect(x: 0, y: 0, width: 792, height: 612)
-        let info: [CFString: Any] = [kCGPDFContextTitle: project.name, kCGPDFContextCreator: "Groundwork"]
+        let info: [CFString: Any] = [kCGPDFContextTitle: project.name, kCGPDFContextCreator: "Landscape Logics"]
         guard let ctx = CGContext(consumer: consumer, mediaBox: &box, info as CFDictionary) else { return Data() }
         for p in pages {
             let (w, h) = p.inches

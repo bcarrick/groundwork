@@ -1,11 +1,11 @@
 {
-  "name": "groundwork-mcp",
+  "name": "landscapelogics-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "MCP server that lets Claude design landscapes in the Groundwork app",
+  "description": "MCP server that lets Claude design landscapes in the Landscape Logics app",
   "type": "module",
   "bin": {
-    "groundwork-mcp": "server.mjs"
+    "landscapelogics-mcp": "server.mjs"
   },
   "main": "server.mjs",
   "dependencies": {

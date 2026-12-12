@@ -1,4 +1,4 @@
-// Turns a Property Capture into a Groundwork design, the Windows port of Groundwork Native's
+// Turns a Property Capture into a Landscape Logics design, the Windows port of Landscape Logics for Mac's
 // CaptureImport: the house from its outline and LiDAR heights, lot lines from the county parcel,
 // neighboring buildings, trees and shrubs from LiDAR, the aerial photo and 1 m USGS 3DEP terrain
 // (falling back to Terrarium), and a saved view matching each Street View photo. Written into the
@@ -14,12 +14,12 @@ import { fetch3DEP, type LidarTree } from './lidar';
 import type { PropertyReport } from './propertyCapture';
 import { eaveEstimate, FLOOR_ABOVE_GROUND_M } from './captureReport';
 
-/** The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside). */
+/** The design file written into a capture folder: a Landscape Logics for Mac design (.gwnative, JSON inside). */
 export const DESIGN_EXTENSION = 'gwnative';
-/** Capture folders are named "<address>.groundwork", like Groundwork Native's. */
+/** Capture folders are named "<address>.groundwork", like Landscape Logics for Mac's. */
 export const CAPTURE_FOLDER_SUFFIX = '.groundwork';
 
-/** Folder-safe name for an address (Groundwork Native's PropertyCapture.folderName, plus the characters
+/** Folder-safe name for an address (Landscape Logics for Mac's PropertyCapture.folderName, plus the characters
  *  Windows does not allow in file names). Must match sanitize_folder_name in src-tauri/src/lib.rs. */
 export function captureFolderName(address: string): string {
   let s = address.replace(/[<>:"/\\|?*\r\n]/g, '-');
@@ -95,7 +95,7 @@ function hexColor(raw?: string): string | undefined {
 }
 
 /** Materials from the building tags plus windows on every wall and a door on the street side
- *  (Groundwork Native's CaptureFacade.detailFacade). */
+ *  (Landscape Logics for Mac's CaptureFacade.detailFacade). */
 function detailFacade(house: HouseObj, r: PropertyReport) {
   const tags = r.buildingTags;
   const walls: Record<string, string> = {
@@ -321,7 +321,7 @@ export function projectFromReport(r: PropertyReport): Project {
 }
 
 /** Puts the design on its terrain: each house's floor sits a little above the highest ground along its
- *  walls (Groundwork measures a house's floor from the ground at its center), and each saved view
+ *  walls (Landscape Logics measures a house's floor from the ground at its center), and each saved view
  *  stands at camera height above the ground. */
 export function settleCaptureProject(p: Project) {
   const g = p.terrain.gis;

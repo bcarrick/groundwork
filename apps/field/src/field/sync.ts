@@ -9,7 +9,7 @@ export function validateServer(input: string) {
   if (!isNativeField) return location.origin;
   const url = new URL(input.trim());
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('Enter the HTTPS address of the Groundwork server, with no path.');
+    throw new Error('Enter the HTTPS address of the Landscape Logics server, with no path.');
   }
   return url.origin;
 }
@@ -26,14 +26,14 @@ export function setTeamConfiguration(key: string, server: string) {
 }
 
 async function send(path: string, key: string, options: RequestInit = {}, server = getTeamServer()) {
-  if (!server) throw new Error('Enter the Groundwork server address in Field settings.');
+  if (!server) throw new Error('Enter the Landscape Logics server address in Field settings.');
   const response = await fetch(server + endpoint + path, {
     ...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(90_000),
     headers: { Authorization: `Bearer ${key}`, ...options.headers },
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(error.error ?? `Groundwork responded with HTTP ${response.status}.`);
+    throw new Error(error.error ?? `Landscape Logics responded with HTTP ${response.status}.`);
   }
   return response;
 }

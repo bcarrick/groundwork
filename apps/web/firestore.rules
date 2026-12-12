@@ -1,8 +1,8 @@
 rules_version = '2';
 
-// Groundwork access and data rules.
+// Landscape Logics access and data rules.
 //
-// Who may use Groundwork:
+// Who may use Landscape Logics:
 //   - the owner (OWNER_EMAIL in src/cloud/firebase.ts; always an admin, so the list can't lock them out)
 //   - anyone with a document at access/{their lowercase email}: { role: 'admin' | 'member', ... }
 // Admins add and remove people from the app's Manage access screen (or in the Firebase console).
@@ -57,7 +57,7 @@ service cloud.firestore {
         allow read, write: if isMe(userId);
       }
 
-      // Field visits saved by Groundwork Field (iOS/Android); the web app lists them in its Field visits inbox and
+      // Field visits saved by Landscape Logics Field (iOS/Android); the web app lists them in its Field visits inbox and
       // imports their designs. Only the owning account may read or write them. The visit's package (a ZIP with the
       // design) is in Storage at users/{uid}/fieldVisits/{visitId}/{packageId}; see storage.rules.
       // Version 1: { schemaVersion: 1, title, revision, projectId ('' if unlinked), updatedAt, bytes, packageId }.
@@ -90,7 +90,7 @@ service cloud.firestore {
           allow read, write: if isMe(userId);
         }
 
-        // Reviewed AI summaries saved by Groundwork Field (iOS/Android). Kept apart from the design chunks so
+        // Reviewed AI summaries saved by Landscape Logics Field (iOS/Android). Kept apart from the design chunks so
         // saving a design never touches them. Only the owning account may read or add them, only while the
         // project is active (exists and isn't a deleted tombstone). Create-only: the mobile app uses its own UUID
         // as the document ID, so a retried save is an update and is refused instead of making a duplicate.

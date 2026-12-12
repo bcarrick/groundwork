@@ -34,7 +34,7 @@ final class FieldNoteSummary {
     private static final String CONSENT =
             "Send the saved note text and transcripts in this scope to Google Gemini to create a draft summary.";
     private static final String SIGN_IN =
-            "Sign in with Google under Field settings > Groundwork cloud sync to use AI summaries. Your notes stay saved.";
+            "Sign in with Google under Field settings > Landscape Logics cloud sync to use AI summaries. Your notes stay saved.";
 
     static boolean isAvailable(Context context) {
         return !FirebaseApp.getApps(context).isEmpty();
@@ -190,17 +190,17 @@ final class FieldNoteSummary {
                 save.setEnabled(false);
                 close.setEnabled(false);
                 editorDialog.setCancelable(false);
-                status.setText("Saving to Groundwork…");
+                status.setText("Saving to Landscape Logics…");
                 FieldCrm.saveSummary(reviewed, summaryId, visitId, crm)
                         .addOnCompleteListener(ContextCompat.getMainExecutor(activity), result -> {
                             if (!editorDialog.isShowing()) return;
                             if (result.isSuccessful()) {
                                 editorDialog.dismiss();
-                                dialog.setMessage("Saved to the Groundwork project.\n\n" + reviewed);
+                                dialog.setMessage("Saved to the Landscape Logics project.\n\n" + reviewed);
                                 reviewAction.setEnabled(false);
                                 copyAction.setOnClickListener(button -> copy(reviewed));
                             } else {
-                                status.setText("Couldn’t save to Groundwork. Check your connection and project access, then retry.");
+                                status.setText("Couldn’t save to Landscape Logics. Check your connection and project access, then retry.");
                                 save.setText("Retry save");
                                 save.setEnabled(true);
                                 close.setEnabled(true);
@@ -247,12 +247,12 @@ final class FieldNoteSummary {
                 case UNAUTHENTICATED:
                     return FirebaseAuth.getInstance().getCurrentUser() == null
                             ? "Your Google session ended. Sign in again to use " + feature + "."
-                            : "This copy of Groundwork Field couldn’t be verified. Install it from the tester link or update it.";
+                            : "This copy of Landscape Logics Field couldn’t be verified. Install it from the tester link or update it.";
                 case PERMISSION_DENIED:
                 case INVALID_ARGUMENT:
                 case FAILED_PRECONDITION:
                 case RESOURCE_EXHAUSTED:
-                    return e.getMessage() == null ? "Groundwork refused this request." : e.getMessage();
+                    return e.getMessage() == null ? "Landscape Logics refused this request." : e.getMessage();
                 case NOT_FOUND:
                     return feature.substring(0, 1).toUpperCase() + feature.substring(1) + " aren’t set up on the server yet.";
                 case DEADLINE_EXCEEDED:

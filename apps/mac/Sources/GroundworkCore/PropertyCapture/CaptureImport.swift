@@ -1,4 +1,4 @@
-// Turns a Property Capture into a Groundwork design: the house from its outline and lidar heights,
+// Turns a Property Capture into a Landscape Logics design: the house from its outline and lidar heights,
 // the lot lines, neighboring buildings, trees and shrubs from lidar, and a saved view matching each
 // Street View photo. The app adds the aerial photo and terrain (GIS.load) and opens it in a window.
 // Everything goes through AgentTools, the same code the assistants use, so units and validation match.
@@ -6,7 +6,7 @@
 import Foundation
 
 public enum CaptureImport {
-    /// The design file written into a capture folder: a Groundwork Native design (.gwnative, JSON inside).
+    /// The design file written into a capture folder: a Landscape Logics for Mac design (.gwnative, JSON inside).
     public static let fileExtension = "gwnative"
     public static func fileName(_ address: String) -> String { PropertyCapture.folderName(address) + "." + fileExtension }
 
@@ -40,7 +40,7 @@ public enum CaptureImport {
     }
 
     /// Puts the design on its terrain: every house's floor sits a little above the highest ground along
-    /// its walls (Groundwork measures a house's floor from the ground at its center, so on a slope the
+    /// its walls (Landscape Logics measures a house's floor from the ground at its center, so on a slope the
     /// uphill side would otherwise be buried and the downhill side shows a walkout), and each photo's
     /// saved view stands at camera height above the ground instead of above zero.
     static func settle(_ p: inout Project) {

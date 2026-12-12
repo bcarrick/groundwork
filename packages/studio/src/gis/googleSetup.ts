@@ -23,7 +23,7 @@ export function googleReason(body: string): string {
 export function googleSetupSteps(api: GoogleApi): string {
   return (
     `To fix it, open the Google Cloud console for your key's project: under APIs & Services → Library, enable ${api} (billing must be on for the project); ` +
-    `then under APIs & Services → Credentials, open your key and, if it has API restrictions, add ${api}, and if it has website (HTTP referrer) restrictions, set Application restrictions to None or IP addresses, because Groundwork calls Google from the app, not a web page. Capture again after that.`
+    `then under APIs & Services → Credentials, open your key and, if it has API restrictions, add ${api}, and if it has website (HTTP referrer) restrictions, set Application restrictions to None or IP addresses, because Landscape Logics calls Google from the app, not a web page. Capture again after that.`
   );
 }
 

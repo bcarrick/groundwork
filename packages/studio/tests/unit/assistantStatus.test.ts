@@ -45,7 +45,7 @@ test('a failed action stays visible for a while, then clears', () => {
 });
 
 test('a dropped connection says why', () => {
-  const d = describeAssistant({ ...base, status: 'waiting', error: 'Claude closed its Groundwork connector.' }, 'Claude', ctx);
+  const d = describeAssistant({ ...base, status: 'waiting', error: 'Claude closed its Landscape Logics connector.' }, 'Claude', ctx);
   assert.equal(d.title, 'Claude disconnected');
   assert.match(d.detail, /closed/);
 });

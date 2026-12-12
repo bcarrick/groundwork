@@ -1,5 +1,5 @@
 // Keeps the Gemini model name in one place: ai-model.txt is the source of truth for the app default and the
-// README (the native Groundwork Field repo carries the same file). Fails on any stray or retired model string.
+// README (the native Landscape Logics Field repo carries the same file). Fails on any stray or retired model string.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
 // ai-model.txt sits at the top of the monorepo, two folders above this package.
 const MODEL = read('../../ai-model.txt').trim();
 const src = read('src/ai/gemini.ts');
-// The model names live with the other shared AI rules (Groundwork Native reads them from there too).
+// The model names live with the other shared AI rules (Landscape Logics for Mac reads them from there too).
 const models = read('src/ai/designPrompts.ts');
 
 test('web default model matches ai-model.txt', () => {

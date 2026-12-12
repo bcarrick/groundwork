@@ -1,5 +1,5 @@
 // Property capture: what a capture collects about one address (metadata.json). context.md, the two
-// messages to Claude and the images to attach come from the shared capture code every Groundwork app
+// messages to Claude and the images to attach come from the shared capture code every Landscape Logics app
 // uses (packages/studio src/gis/captureReport.ts, run here from Resources/web-interop.js), so a Mac
 // capture reads exactly like one from Studio. The network and MapKit work is in PropertyCaptureEngine.swift.
 
@@ -218,7 +218,7 @@ public struct PropertyReport: Codable, Sendable {
     public var parcelOutline: [[Double]]?
     public var addressCheck: AddressCheck?
     public var lidar: LidarSummary?
-    /// The Groundwork design written into the capture folder.
+    /// The Landscape Logics design written into the capture folder.
     public var designFile: String?
     public var terrainSource: String?
 
@@ -276,7 +276,7 @@ extension PropertyReport {
 // MARK: - Helpers
 
 extension PropertyCapture {
-    /// Every capture folder ends with this, so a capture is recognizable as Groundwork's: `<address>.groundwork`.
+    /// Every capture folder ends with this, so a capture is recognizable as Landscape Logics': `<address>.groundwork`.
     public static let folderSuffix = ".groundwork"
 
     /// A Finder-safe folder name for an address.
@@ -419,7 +419,7 @@ extension PropertyReport {
     /// without touching the design, so the person can check it before anything is built.
     public func surveyPrompt() -> String { (try? shared("captureSurveyPrompt").get()) as? String ?? "" }
 
-    /// Message 2: build the surveyed property in the open Groundwork design through Groundwork's MCP
+    /// Message 2: build the surveyed property in the open Landscape Logics design through Landscape Logics' MCP
     /// tools, the landscape first, then the yard, then the house.
     public func buildPrompt() -> String { (try? shared("captureBuildPrompt").get()) as? String ?? "" }
 

@@ -1,4 +1,4 @@
-// Survey points from an Excel workbook (.xlsx), as Groundwork Native reads them (SurveyWorkbook.swift there): the
+// Survey points from an Excel workbook (.xlsx), as Landscape Logics for Mac reads them (SurveyWorkbook.swift there): the
 // first visible worksheet's cells, with formulas read from their saved results. The rows then go through the same
 // survey parser as CSV and TSV files. Pure: no DOM, so it runs in the browser, Tauri and the unit tests.
 import { unzipSync, strFromU8 } from 'fflate';

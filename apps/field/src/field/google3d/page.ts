@@ -1,4 +1,4 @@
-// Groundwork Field's Google 3D views page. The iPhone and Android apps are native, so they load this one
+// Landscape Logics Field's Google 3D views page. The iPhone and Android apps are native, so they load this one
 // self-contained page (built by `npm run build:google3d` into dist-native/google3d.html) in a WebView and
 // let it render Google Photorealistic 3D Tiles with the same code as Studio's Property Capture
 // (packages/studio src/gis/google3dTiles.ts and orbit3d.ts). The app starts a capture with
@@ -11,7 +11,7 @@
 // JSON, from the same code as this web app's export (src/field/files.ts visitPackageText), so the iPhone and
 // Android packages match the web one. The app adds the photos, memos and 3D views it lists.
 
-import { captureGoogle3DViews } from '@groundwork/studio/gis/google3dStudio';
+import { captureGoogle3DViews } from '@landscapelogics/studio/gis/google3dStudio';
 import { visitPackageText, type PackagePack, type PackageVisit } from '../files';
 import { describeView3D, google3DNotes, planGoogle3D, type View3DRequest, type View3DMessage } from './plan';
 

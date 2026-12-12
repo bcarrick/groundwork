@@ -11,12 +11,12 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === 'single' ? [react(), viteSingleFile()] : [react()],
   // The shared Studio code imports this app's edition and platform layer by these names.
   // Which build this is: written into each Property Capture (packages/studio/src/app/buildInfo.ts).
-  define: buildStamp('Groundwork Web', here('./package.json')),
+  define: buildStamp('Landscape Logics Web', here('./package.json')),
   resolve: {
     alias: {
-      '@groundwork/edition': here('./edition.tsx'),
-      '@groundwork/platform': here('./platform.ts'),
-      '@groundwork/studio': here('../../packages/studio/src'),
+      '@landscapelogics/edition': here('./edition.tsx'),
+      '@landscapelogics/platform': here('./platform.ts'),
+      '@landscapelogics/studio': here('../../packages/studio/src'),
     },
   },
   server: { port: 5178, strictPort: true },

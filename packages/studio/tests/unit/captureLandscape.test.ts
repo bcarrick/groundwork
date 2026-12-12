@@ -1,4 +1,4 @@
-// Landscape-first Property Capture (src/gis/propertyCapture.ts, lidar.ts), matching Groundwork Native:
+// Landscape-first Property Capture (src/gis/propertyCapture.ts, lidar.ts), matching Landscape Logics for Mac:
 // plant IDs on the lot first then nearest, context.md sections in landscape-first order, and the
 // Copy Prompt asking for species before the house.
 import { test } from 'node:test';
@@ -91,7 +91,7 @@ test('field photos lead the images and the trust order', () => {
     images: [
       { file: 'aerial/esri_top_down_annotated.jpg', source: 'Esri', kind: 'aerial', description: 'annotated', key: true },
       { file: 'street-level/streetview_01.jpg', source: 'Google Street View', kind: 'street', description: 'street', key: true },
-      { file: 'photos/a.jpg', source: 'Groundwork Field', kind: 'street', description: 'Front bed', key: true },
+      { file: 'photos/a.jpg', source: 'Landscape Logics Field', kind: 'street', description: 'Front bed', key: true },
     ],
   } as unknown as PropertyReport;
   // The annotated aerial stays the overview; site photos come before Street View.

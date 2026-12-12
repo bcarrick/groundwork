@@ -27,7 +27,7 @@ public static class FileService
 {
     private static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif" };
 
-    /// <summary>The images that best show a Property Capture folder (Windows and Groundwork Native layouts).</summary>
+    /// <summary>The images that best show a Property Capture folder (Windows and Landscape Logics for Mac layouts).</summary>
     private static readonly string[] CapturePreviews =
     {
         "aerial/esri_top_down.jpg",

@@ -687,7 +687,7 @@ function HardscapeProps({ o, up }: { o: ObjOf<'hardscape'>; up: Up<ObjOf<'hardsc
     }
     return d.water;
   };
-  // Roads (the Road Centerline tool, or Groundwork Native): the same settings as there; the outline follows.
+  // Roads (the Road Centerline tool, or Landscape Logics for Mac): the same settings as there; the outline follows.
   const road = o.road;
   const setRoad = (patch: Partial<RoadSpec>) =>
     up((d) => {

@@ -35,7 +35,7 @@ export function ClaudeButton(p: { dark?: boolean }) {
   const color = b.status === 'connected' ? '#51cf66' : b.status === 'off' ? '#868e96' : '#fab005';
   const label = !b.enabled ? 'Connect to Claude' : b.status === 'connected' ? (active ? `Claude: ${LABELS[b.lastTool ?? ''] ?? b.lastTool}` : 'Claude connected') : 'Waiting for Claude…';
   const title = !b.enabled
-    ? 'Let Claude Desktop or Claude Code design in this app (needs the groundwork-mcp connector running on this computer)'
+    ? 'Let Claude Desktop or Claude Code design in this app (needs the landscapelogics-mcp connector running on this computer)'
     : b.status === 'connected'
       ? `Connected to the Claude connector on port ${b.port}. ${b.calls} actions so far. Click to disconnect.`
       : `Looking for the Claude connector on 127.0.0.1:${b.port}. Start Claude with the groundwork connector installed. Click to stop.`;

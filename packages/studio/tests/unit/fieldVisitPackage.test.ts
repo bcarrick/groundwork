@@ -1,6 +1,6 @@
-// A real Groundwork Field package against this app's import. tests/fixtures/field-visit/ios-practice.zip was written
+// A real Landscape Logics Field package against this app's import. tests/fixtures/field-visit/ios-practice.zip was written
 // by Field for iOS (FieldExport.exportVisitZip) for the fictional practice property; it's one of the sample packages
-// of the Field visit package spec (docs/field-visit-package.md in the Groundwork Field repo, where the same file and
+// of the Field visit package spec (docs/field-visit-package.md in the Landscape Logics Field repo, where the same file and
 // a web-written sample are checked against the spec).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

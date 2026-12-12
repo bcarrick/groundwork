@@ -1,6 +1,6 @@
 namespace Groundwork;
 
-/// <summary>A small log at %LOCALAPPDATA%\Groundwork\groundwork.log, for problems people send us.</summary>
+/// <summary>A small log at %LOCALAPPDATA%\Landscape Logics\groundwork.log, for problems people send us.</summary>
 public static class Log
 {
     private static readonly object Gate = new();
@@ -29,14 +29,14 @@ public static class Log
     }
 }
 
-/// <summary>Where Groundwork keeps its own files.</summary>
+/// <summary>Where Landscape Logics keeps its own files.</summary>
 public static class AppPaths
 {
-    /// <summary>%LOCALAPPDATA%\Groundwork: settings, the WebView2 profile, the LiDAR Python environment, the log.</summary>
+    /// <summary>%LOCALAPPDATA%\Landscape Logics: settings, the WebView2 profile, the LiDAR Python environment, the log.</summary>
     public static string DataDir { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Groundwork");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Landscape Logics");
 
-    /// <summary>Where the Tauri build of Groundwork Windows kept its data (its WebView2 profile holds the projects).</summary>
+    /// <summary>Where the Tauri build of Landscape Logics for Windows kept its data (its WebView2 profile holds the projects).</summary>
     public static string TauriDataDir { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "com.groundwork.windows");
 
@@ -48,7 +48,7 @@ public static class AppPaths
 
     public static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
-    public static string CapturesDir => Path.Combine(Documents, "Groundwork Property Captures");
+    public static string CapturesDir => Path.Combine(Documents, "Landscape Logics Property Captures");
 
     public static string Version =>
         typeof(AppPaths).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";

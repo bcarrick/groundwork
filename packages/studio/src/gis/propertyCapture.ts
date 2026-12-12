@@ -3,7 +3,7 @@
 // OpenStreetMap fallback), county tax parcels & assessor records (Monroe County, NY + ArcGIS Online),
 // site features, 1 m USGS 3DEP bare-earth elevation (with Terrarium fallback), and USGS 3DEP LiDAR
 // point clouds from The National Map into "<address>.groundwork" with `context.md`, `metadata.json`,
-// labeled contact sheets, and a Groundwork design "<address>.gwnative".
+// labeled contact sheets, and a Landscape Logics design "<address>.gwnative".
 
 import { queryOverpass } from './overpass';
 import {
@@ -60,7 +60,7 @@ import {
   nativeFetchDataUrl,
   nativeFetchText,
   writeCaptureFileNative,
-} from '@groundwork/platform';
+} from '@landscapelogics/platform';
 import { isKeyOrbit3D, ORBIT3D_FOV, orbit3DDescription, orbit3DFileName, orbit3DFraming, orbit3DPlan, type Orbit3DShot } from './orbit3d';
 import { metersPerPixel, toLocal } from './gis';
 import { buildCaptureDesign, CAPTURE_FOLDER_SUFFIX } from './captureDesign';
@@ -396,7 +396,7 @@ function annotateAerial(
   const cy = h / 2;
   const s = w / 1000;
 
-  // Neighbors thin white, lot lines dashed yellow, main house red on top (matching Groundwork Native).
+  // Neighbors thin white, lot lines dashed yellow, main house red on top (matching Landscape Logics for Mac).
   if (neighbors && neighbors.length > 0) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     ctx.lineWidth = Math.max(1, 1.5 * s);
@@ -1718,7 +1718,7 @@ export async function runPropertyCapture(params: {
           else cuRun.ok(what);
           if (panos.length) {
             report.notes.push(
-              'Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Groundwork design has a saved view matching each one (named "Photo: " and the file name without .jpg, like "Photo: pano1_front").',
+              'Street View close-ups (street-level/closeups/) record their panorama position, heading, pitch, field of view and focal length in metadata.json; the Landscape Logics design has a saved view matching each one (named "Photo: " and the file name without .jpg, like "Photo: pano1_front").',
             );
           }
         }
@@ -1767,7 +1767,7 @@ export async function runPropertyCapture(params: {
     }
     await runHostSources('views3d');
 
-    // Wait for background LiDAR analysis before building the Groundwork design
+    // Wait for background LiDAR analysis before building the Landscape Logics design
     checkAbort();
     if (lidarRunning) {
       emit('Waiting for the lidar analysis to finish…');
@@ -1788,7 +1788,7 @@ export async function runPropertyCapture(params: {
         await saveJpeg('aerial/plants_numbered.jpg', url);
         report.images.push({
           file: 'aerial/plants_numbered.jpg',
-          source: `Groundwork over ${plantBase.source}`,
+          source: `Landscape Logics over ${plantBase.source}`,
           kind: 'aerial',
           description:
             'Top-down aerial with every lidar tree circled at its crown and labeled T1…, shrub patches labeled S1…, the house outline (red) and lot lines (dashed yellow); the labels match the plant table',
@@ -1885,7 +1885,7 @@ export async function runPropertyCapture(params: {
         await saveJpeg(zone.file, url);
         report.images.push({
           file: zone.file,
-          source: 'Groundwork',
+          source: 'Landscape Logics',
           kind: 'board',
           description: `${zone.title}: the aerial with a 1 m grid in this file's coordinates (labels every 5 m), plant IDs, house outline and lot lines${photos.length ? `, beside ${photos.map((p) => `\`${p.im.file}\``).join(' and ')}` : ''}`,
           lookDownDeg: 90,
@@ -1905,7 +1905,7 @@ export async function runPropertyCapture(params: {
     if (host?.readNumbers) {
       emit('Reading house numbers in the street photos…');
       for (const im of report.images) {
-        if (im.kind !== 'street' || im.numbers || im.file.includes('/numbers/') || im.source === 'Groundwork Field') continue;
+        if (im.kind !== 'street' || im.numbers || im.file.includes('/numbers/') || im.source === 'Landscape Logics Field') continue;
         const nums = await host.readNumbers(im.file, report.addressCheck?.typedNumber).catch(() => []);
         if (!nums.length) continue;
         im.numbers = nums;
@@ -1922,7 +1922,7 @@ export async function runPropertyCapture(params: {
     // Image checks: sharpness, empty areas and tree cover of every photo and aerial the sources saved.
     checkAbort();
     emit('Checking image quality…');
-    for (const im of report.images.filter((x) => ['aerial', 'street', 'orbit', 'map'].includes(x.kind) && !x.source.startsWith('Groundwork') && !x.file.endsWith('_ruler.jpg')).slice(0, 80)) {
+    for (const im of report.images.filter((x) => ['aerial', 'street', 'orbit', 'map'].includes(x.kind) && !x.source.startsWith('Landscape Logics') && !x.file.endsWith('_ruler.jpg')).slice(0, 80)) {
       const url = await imageDataUrl(im.file);
       const c = url ? await checkImage(im.file, url).catch(() => undefined) : undefined;
       if (c) logger.addImageCheck(c);
@@ -1950,7 +1950,7 @@ export async function runPropertyCapture(params: {
         await saveJpeg(fileName, sheetUrl);
         report.images.push({
           file: fileName,
-          source: 'Groundwork',
+          source: 'Landscape Logics',
           kind: 'contact-sheet',
           description: contactSheetDescription(title, onSheet),
           key: true,
@@ -1960,14 +1960,14 @@ export async function runPropertyCapture(params: {
     }
     step('Contact sheets done');
 
-    // 9. Groundwork design: house, lot lines, neighbors, LiDAR trees/shrubs, aerial, 1 m 3DEP terrain, and Street View cameras
+    // 9. Landscape Logics design: house, lot lines, neighbors, LiDAR trees/shrubs, aerial, 1 m 3DEP terrain, and Street View cameras
     checkAbort();
     let design: Project | undefined;
-    emit('Writing the Groundwork design…');
-    const designRun = logger.begin('design', 'Groundwork design');
+    emit('Writing the Landscape Logics design…');
+    const designRun = logger.begin('design', 'Landscape Logics design');
     if (report.footprint) {
       report.notes.push(
-        'The Groundwork model uses the recorded footprint and available height measurements. Doors, windows and façade details are editable estimates.',
+        'The Landscape Logics model uses the recorded footprint and available height measurements. Doors, windows and façade details are editable estimates.',
       );
     }
     try {
@@ -1977,22 +1977,22 @@ export async function runPropertyCapture(params: {
       report.designFile = built.fileName;
       designRun.ok(built.fileName);
     } catch (e) {
-      report.notes.push(`The Groundwork design could not be written: ${errorText(e)}`);
-      designRun.fail('The Groundwork design could not be written', errorText(e, 4000));
+      report.notes.push(`The Landscape Logics design could not be written: ${errorText(e)}`);
+      designRun.fail('The Landscape Logics design could not be written', errorText(e, 4000));
     }
-    step(report.designFile ? `Groundwork design saved (${report.designFile})` : 'Groundwork design skipped');
+    step(report.designFile ? `Landscape Logics design saved (${report.designFile})` : 'Landscape Logics design skipped');
 
     // 10. Final context.md + metadata.json
     report.notes.push(
       host?.sources?.length
-        ? 'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, Apple Maps (MapKit) and optional Google APIs.'
-        : 'Captured in Groundwork using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only; Google 3D views stand in for Flyover here).',
+        ? 'Captured in Landscape Logics using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, Apple Maps (MapKit) and optional Google APIs.'
+        : 'Captured in Landscape Logics using USA Structures, OpenStreetMap, county tax parcels, USGS 3DEP, Esri, Terrarium, and optional Google APIs (Apple MapKit Flyover / Look Around are macOS-only; Google 3D views stand in for Flyover here).',
     );
     await writeReportFiles();
     step('Capture complete — context.md written');
     return { folder, report, design, log: logger.log };
   } catch (err) {
-    // Preserve partial results on cancel/error just like Groundwork Native
+    // Preserve partial results on cancel/error just like Landscape Logics for Mac
     try {
       await writeReportFiles();
     } catch {

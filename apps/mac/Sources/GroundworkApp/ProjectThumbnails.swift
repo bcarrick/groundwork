@@ -21,7 +21,7 @@ final class ProjectThumbnails {
 
     private static var folder: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("Groundwork Native/Thumbnails", isDirectory: true)
+        return base.appendingPathComponent("Landscape Logics for Mac/Thumbnails", isDirectory: true)
     }
 
     private static func version(_ s: ProjectSummary) -> String { "\(s.projectID)-\(Int64(s.modified))" }

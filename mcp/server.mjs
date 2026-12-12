@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Groundwork MCP server: lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design landscapes in the
-// Groundwork app.
+// Landscape Logics MCP server: lets Claude, ChatGPT (Codex) or Gemini (Antigravity) design landscapes in the
+// Landscape Logics app.
 //
-// The assistant launches this over stdio. It also listens on ws://127.0.0.1:<port> for the Groundwork
+// The assistant launches this over stdio. It also listens on ws://127.0.0.1:<port> for the Landscape Logics
 // app, which connects when you turn that assistant on in the app's Assistants menu. Every tool call is
 // forwarded to the app and runs in the live editor.
 //
@@ -10,7 +10,7 @@
 //   node server.mjs --client chatgpt   ChatGPT (port 7531)
 //   node server.mjs --client gemini    Gemini  (port 7541)
 //
-// The ports match the channels the app (and Groundwork Windows) looks for. GROUNDWORK_PORT overrides.
+// The ports match the channels the app (and Landscape Logics for Windows) looks for. GROUNDWORK_PORT overrides.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebSocketServer } from 'ws';
@@ -31,11 +31,11 @@ const clientArg = (() => {
   return i >= 0 ? String(process.argv[i + 1] || '').toLowerCase() : 'claude';
 })();
 if (!CLIENTS[clientArg]) {
-  console.error(`[groundwork-mcp] Unknown --client "${clientArg}". Use claude, chatgpt or gemini.`);
+  console.error(`[landscapelogics-mcp] Unknown --client "${clientArg}". Use claude, chatgpt or gemini.`);
   process.exit(2);
 }
 const CLIENT = CLIENTS[clientArg];
-// The app scans five ports per assistant, so if the first is taken (say by Groundwork Native's helper)
+// The app scans five ports per assistant, so if the first is taken (say by Landscape Logics for Mac's helper)
 // the connector moves to the next free one. An explicit GROUNDWORK_PORT is used as-is.
 const FIXED_PORT = process.env.GROUNDWORK_PORT ? Number(process.env.GROUNDWORK_PORT) : null;
 let PORT = FIXED_PORT ?? CLIENT.port;
@@ -46,6 +46,10 @@ const ALLOWED_ORIGINS = new Set([
   ...[...APP_PORTS].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   'http://localhost:5178',
   'http://127.0.0.1:5178',
+  'https://landscapelogics.com',
+  'https://www.landscapelogics.com',
+  'https://landscape-logics.web.app',
+  'https://landscape-logics.firebaseapp.com',
   'https://groundwork-apc.web.app',
   'https://groundwork-apc.firebaseapp.com',
   'https://groundwork-3d.web.app',
@@ -53,7 +57,7 @@ const ALLOWED_ORIGINS = new Set([
   ...(process.env.GROUNDWORK_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 ]);
 
-const log = (...a) => console.error('[groundwork-mcp]', ...a); // stdout is reserved for MCP
+const log = (...a) => console.error('[landscapelogics-mcp]', ...a); // stdout is reserved for MCP
 
 // ------------------------------------------------------------------ app connection
 let app = null; // the connected browser tab
@@ -66,7 +70,7 @@ const HEARTBEAT_MS = 15000;
 let everConnected = false;
 let lastDisconnect = null; // { at, reason }
 
-// The connector also serves the built Groundwork app at http://localhost:<port>, so the page and
+// The connector also serves the built Landscape Logics app at http://localhost:<port>, so the page and
 // the WebSocket share one local origin (no browser local-network permission needed).
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
 const http = createServer(async (req, res) => {
@@ -84,7 +88,7 @@ const http = createServer(async (req, res) => {
     }
     if (!st) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<p style="font-family:sans-serif">The Groundwork app is not built yet. In the groundwork folder run <code>npm install</code> then <code>npm run build</code>, and reload this page.</p>');
+      res.end('<p style="font-family:sans-serif">The Landscape Logics app is not built yet. In the landscapelogics folder run <code>npm install</code> then <code>npm run build</code>, and reload this page.</p>');
       return;
     }
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=86400' });
@@ -102,7 +106,7 @@ http.on('error', (e) => {
   }
   log(`HTTP server error: ${e.message}${e.code === 'EADDRINUSE' ? ` (ports ${CLIENT.port}-${CLIENT.port + 4} are in use; set GROUNDWORK_PORT)` : ''}`);
 });
-http.on('listening', () => log(`Groundwork app: http://localhost:${PORT} (${CLIENT.label} channel)`));
+http.on('listening', () => log(`Landscape Logics app: http://localhost:${PORT} (${CLIENT.label} channel)`));
 http.listen(PORT, '127.0.0.1');
 
 const wss = new WebSocketServer({
@@ -111,7 +115,7 @@ const wss = new WebSocketServer({
     const origin = info.origin || info.req.headers.origin;
     if (ALLOWED_ORIGINS.has(origin)) cb(true);
     else {
-      log(`rejected connection from origin ${origin}. Open Groundwork at http://localhost:${PORT} instead, or add the origin to GROUNDWORK_ALLOWED_ORIGINS.`);
+      log(`rejected connection from origin ${origin}. Open Landscape Logics at http://localhost:${PORT} instead, or add the origin to GROUNDWORK_ALLOWED_ORIGINS.`);
       cb(false, 403, 'Origin not allowed');
     }
   },
@@ -129,7 +133,7 @@ function mcpClientName() {
 
 function sendWelcome(sock) {
   try {
-    sock.send(JSON.stringify({ type: 'welcome', connector: 'groundwork-mcp', version: VERSION, client: clientArg, clientLabel: CLIENT.label, mcpClient: mcpClientName(), port: PORT }));
+    sock.send(JSON.stringify({ type: 'welcome', connector: 'landscapelogics-mcp', version: VERSION, client: clientArg, clientLabel: CLIENT.label, mcpClient: mcpClientName(), port: PORT }));
   } catch {
     /* the socket closed already */
   }
@@ -144,11 +148,11 @@ function rejectPending(message) {
 }
 
 wss.on('connection', (sock) => {
-  if (app) app.close(4000, 'Another Groundwork window connected to this assistant');
+  if (app) app.close(4000, 'Another Landscape Logics window connected to this assistant');
   app = sock;
   everConnected = true;
   sock.isAlive = true;
-  log('Groundwork app connected');
+  log('Landscape Logics app connected');
   sendWelcome(sock);
   sock.on('pong', () => (sock.isAlive = true));
   sock.on('message', (raw) => {
@@ -164,17 +168,17 @@ wss.on('connection', (sock) => {
       const p = pending.get(msg.id);
       pending.delete(msg.id);
       clearTimeout(p.timer);
-      msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || `${p.tool} failed in the Groundwork app (no reason given).`));
+      msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || `${p.tool} failed in the Landscape Logics app (no reason given).`));
     }
   });
   sock.on('close', (code, reason) => {
     if (app !== sock) return;
     app = null;
-    const why = code === 4000 ? 'another Groundwork window took over' : code === 1001 ? 'the Groundwork tab was closed or reloaded' : 'the Groundwork app went away';
+    const why = code === 4000 ? 'another Landscape Logics window took over' : code === 1001 ? 'the Landscape Logics tab was closed or reloaded' : 'the Landscape Logics app went away';
     lastDisconnect = { at: Date.now(), reason: why };
-    log(`Groundwork app disconnected (${why}${reason?.length ? `: ${reason}` : ''})`);
+    log(`Landscape Logics app disconnected (${why}${reason?.length ? `: ${reason}` : ''})`);
     // Fail calls now instead of letting them sit until their timeout.
-    rejectPending(`Groundwork disconnected while working (${why}). Nothing after the last finished step was applied. Ask the user to check that Groundwork is open with ${CLIENT.label} turned on, then try again.`);
+    rejectPending(`Landscape Logics disconnected while working (${why}). Nothing after the last finished step was applied. Ask the user to check that Landscape Logics is open with ${CLIENT.label} turned on, then try again.`);
   });
 });
 
@@ -182,7 +186,7 @@ wss.on('connection', (sock) => {
 const heartbeat = setInterval(() => {
   for (const sock of wss.clients) {
     if (sock.isAlive === false) {
-      log('Groundwork app stopped responding; closing the connection');
+      log('Landscape Logics app stopped responding; closing the connection');
       sock.terminate();
       continue;
     }
@@ -198,12 +202,12 @@ heartbeat.unref?.();
 
 function notConnectedMessage() {
   const where = `http://localhost:${PORT}`;
-  const steps = `1) Open Groundwork (${where} works best). 2) In the top bar, open Assistants and choose "${CLIENT.menu}" (no Assistants button? turn on Settings > Features > AI assistants). The dot turns green when it is connected. Then try again.`;
+  const steps = `1) Open Landscape Logics (${where} works best). 2) In the top bar, open Assistants and choose "${CLIENT.menu}" (no Assistants button? turn on Settings > Features > AI assistants). The dot turns green when it is connected. Then try again.`;
   if (lastDisconnect && Date.now() - lastDisconnect.at < 10 * 60000) {
-    return `The Groundwork app disconnected ${Math.round((Date.now() - lastDisconnect.at) / 1000)} s ago (${lastDisconnect.reason}) and has not come back. Ask the user to: ${steps}`;
+    return `The Landscape Logics app disconnected ${Math.round((Date.now() - lastDisconnect.at) / 1000)} s ago (${lastDisconnect.reason}) and has not come back. Ask the user to: ${steps}`;
   }
-  if (everConnected) return `The Groundwork app is not connected right now. Ask the user to: ${steps}`;
-  return `The Groundwork app has not connected to this ${CLIENT.label} connector yet (it is listening on port ${PORT}). Ask the user to: ${steps} If Groundwork shows "Not found", the app and this connector may be using different ports; see Assistants > Set Up Assistants.`;
+  if (everConnected) return `The Landscape Logics app is not connected right now. Ask the user to: ${steps}`;
+  return `The Landscape Logics app has not connected to this ${CLIENT.label} connector yet (it is listening on port ${PORT}). Ask the user to: ${steps} If Landscape Logics shows "Not found", the app and this connector may be using different ports; see Assistants > Set Up Assistants.`;
 }
 
 async function waitForApp(ms) {
@@ -223,7 +227,7 @@ async function callApp(tool, args, timeoutMs = 60000) {
       pending.delete(id);
       reject(
         new Error(
-          `Groundwork did not finish ${tool} within ${Math.round(timeoutMs / 1000)} s. The app may still be busy (large renders and address lookups are slow) or its tab may be in the background. Call get_design to see what was applied before retrying, and ask the user to keep the Groundwork tab visible.`,
+          `Landscape Logics did not finish ${tool} within ${Math.round(timeoutMs / 1000)} s. The app may still be busy (large renders and address lookups are slow) or its tab may be in the background. Call get_design to see what was applied before retrying, and ask the user to keep the Landscape Logics tab visible.`,
         ),
       );
     }, timeoutMs);
@@ -233,13 +237,13 @@ async function callApp(tool, args, timeoutMs = 60000) {
     } catch (e) {
       clearTimeout(timer);
       pending.delete(id);
-      reject(new Error(`Could not send ${tool} to Groundwork (${e.message}). ${notConnectedMessage()}`));
+      reject(new Error(`Could not send ${tool} to Landscape Logics (${e.message}). ${notConnectedMessage()}`));
     }
   });
 }
 
 // ------------------------------------------------------------------ MCP server
-const INSTRUCTIONS = `Groundwork is a 3D landscape design app open in the user's browser. These tools edit the live design.
+const INSTRUCTIONS = `Landscape Logics is a 3D landscape design app open in the user's browser. These tools edit the live design.
 
 Coordinates and units
 - Plan coordinates use the project's units (feet for imperial, meters for metric). Origin = site center. x = east (right), y = north (up). get_design reports the site's x_range and y_range.
@@ -472,7 +476,7 @@ const shutdown = () => {
   clearInterval(heartbeat);
   // Tell the app why it is losing the connection, so it can say "Claude closed" instead of a bare disconnect.
   try {
-    app?.close(4001, `${CLIENT.label} closed the Groundwork connector`);
+    app?.close(4001, `${CLIENT.label} closed the Landscape Logics connector`);
   } catch {
     /* ignore */
   }

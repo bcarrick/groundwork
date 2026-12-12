@@ -1,7 +1,7 @@
-Groundwork design for Blender
+Landscape Logics design for Blender
 =============================
 
-This folder turns your Groundwork design into a ready-to-render Blender file ({{NAME}}.blend).
+This folder turns your Landscape Logics design into a ready-to-render Blender file ({{NAME}}.blend).
 
 Quickest way (Blender 4.2 or newer installed in the usual place):
   Mac:      double-click Build-Blend-File.command
@@ -18,11 +18,11 @@ Other ways
 What you get
   * Meters, with Blender's axes matching the plan: +X east, +Y north, +Z up, origin at the site center
   * Collections: House, Hardscape, Structures, Plants, Furniture, Lighting, Terrain (and Other)
-  * Every object named as in Groundwork; custom properties hold the Groundwork type, id and plant species
-  * A sun and sky for the design's date and time of day, matching the Groundwork sun
+  * Every object named as in Landscape Logics; custom properties hold the Landscape Logics type, id and plant species
+  * A sun and sky for the design's date and time of day, matching the Landscape Logics sun
   * A camera for each saved view (the first is the active camera) in the Cameras collection
   * Landscape and string lights as Blender lights (switched on for render if the design is set at night)
-  * The aerial photo draped on the terrain (when it was shown in 3D in Groundwork)
+  * The aerial photo draped on the terrain (when it was shown in 3D in Landscape Logics)
   * EEVEE, 1920x1080, AgX color, all textures packed into the .blend
 
 Files

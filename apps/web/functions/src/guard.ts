@@ -20,7 +20,7 @@ export interface Member {
   email: string;
 }
 
-/** Signed in with a verified Google email that is on the Groundwork access list, and (when enforced) App Check. */
+/** Signed in with a verified Google email that is on the Landscape Logics access list, and (when enforced) App Check. */
 export async function requireMember(req: CallableRequest<unknown>, fn: string): Promise<Member> {
   const appCheck = !req.app ? 'missing' : req.app.alreadyConsumed ? 'replayed' : 'valid';
   if (appCheck !== 'valid') {
@@ -41,7 +41,7 @@ export async function requireMember(req: CallableRequest<unknown>, fn: string): 
   if (email !== OWNER_EMAIL) {
     const entry = await getFirestore().doc(`access/${email}`).get();
     if (!entry.exists) {
-      throw new HttpsError('permission-denied', 'This Google account is not on the Groundwork access list.');
+      throw new HttpsError('permission-denied', 'This Google account is not on the Landscape Logics access list.');
     }
   }
   return { uid: req.auth.uid, email };

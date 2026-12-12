@@ -1,6 +1,6 @@
-# Groundwork
+# Landscape Logics
 
-Groundwork is a platform for selling landscape services. A contractor types in a client's address, and Groundwork captures the home and its existing landscaping as a 3D design from free public data (aerials, building outlines, parcels, terrain and lidar). From there the contractor designs the new landscape in 2D and 3D, prices it, presents Good / Better / Best options, sends the homeowner a link to compare them, and produces construction plans, all from the same project file. Its design tools follow VizTerra (Structure Studios), but it is an original implementation: all materials, plants and 3D objects are generated in code, so there are no third-party assets.
+Landscape Logics is a platform for selling landscape services. A contractor types in a client's address, and Landscape Logics captures the home and its existing landscaping as a 3D design from free public data (aerials, building outlines, parcels, terrain and lidar). From there the contractor designs the new landscape in 2D and 3D, prices it, presents Good / Better / Best options, sends the homeowner a link to compare them, and produces construction plans, all from the same project file. Its design tools follow VizTerra (Structure Studios), but it is an original implementation: all materials, plants and 3D objects are generated in code, so there are no third-party assets.
 
 ## One repo, four apps
 
@@ -8,23 +8,23 @@ This repository is an npm workspaces monorepo. The design app, called Studio, is
 
 | App | Folder | Built with | Runs on | Builds |
 |---|---|---|---|---|
-| Groundwork (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, Cloud Functions) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
-| Groundwork for Windows | `apps/winui` | Native WinUI 3 app (C#, Windows App SDK) with Studio in WebView2 for the design surface | Windows 10 and 11 | `winui-v*` tags; every `main` push leaves the installer as an Actions artifact |
-| Groundwork Windows (Tauri, being replaced) | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
-| Groundwork Field | `apps/field` | Native SwiftUI (iOS) and Android Views apps in Capacitor projects, a browser version, and Field's copy of Studio | iPhone, Android, and the browser as an installable web app | `field-v*` tags |
-| Groundwork Native | `apps/mac` | Swift, SwiftUI and RealityKit (its own Swift package) | macOS 15 or later | `mac-v*` tags, plus a `mac-build-*` release for every `main` push that changes `apps/mac` |
+| Landscape Logics (web) | `apps/web` | Studio + Vite, Firebase (Auth, Firestore, Storage, Hosting, Cloud Functions) | Any desktop browser with WebGL2 | Deployed by hand to Firebase Hosting |
+| Landscape Logics for Windows | `apps/winui` | Native WinUI 3 app (C#, Windows App SDK) with Studio in WebView2 for the design surface | Windows 10 and 11 | `winui-v*` tags; every `main` push leaves the installer as an Actions artifact |
+| Landscape Logics for Windows (Tauri, being replaced) | `apps/windows` | Studio + Tauri v2 (Rust) | Windows 10 and 11 | `windows-v*` tags; every `main` push leaves installers as Actions artifacts |
+| Landscape Logics Field | `apps/field` | Native SwiftUI (iOS) and Android Views apps in Capacitor projects, a browser version, and Field's copy of Studio | iPhone, Android, and the browser as an installable web app | `field-v*` tags |
+| Landscape Logics for Mac | `apps/mac` | Swift, SwiftUI and RealityKit (its own Swift package) | macOS 15 or later | `mac-v*` tags, plus a `mac-build-*` release for every `main` push that changes `apps/mac` |
 
 Every app opens and saves the same project files (`.gwnative`, and the older `.groundwork.json`), and Property Capture writes the same `<address>.groundwork` folder on every desktop app, so a design can move between them.
 
 ## Repository layout
 
-- `packages/studio`: the shared Studio app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@groundwork/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@groundwork/platform` (file dialogs, disk access, native HTTP, LiDAR). Each app maps both names in its `vite.config.ts` and `tsconfig.json`.
+- `packages/studio`: the shared Studio app (`src/`), its unit tests and the native interop entry. It imports two modules by name that each shell provides: `@landscapelogics/edition` (implements `src/app/editionTypes.ts`: sign-in, cloud sync, Field inbox, AI designer) and `@landscapelogics/platform` (file dialogs, disk access, native HTTP, LiDAR). Each app maps both names in its `vite.config.ts` and `tsconfig.json`.
 - `apps/web`: the web app. `edition.tsx` and `platform.ts` (browser implementations), `main.ts` (which also routes homeowner links), and the Firebase config, rules and rules tests. Run Firebase commands from this folder.
-- `apps/winui`: Groundwork for Windows, a native WinUI 3 app (`Groundwork.WinUI/`, C#) whose design surface is Studio in WebView2 (`platform.ts`, `host.ts`, `hostMenu.ts`). See [apps/winui/README.md](apps/winui/README.md).
+- `apps/winui`: Landscape Logics for Windows, a native WinUI 3 app (`Groundwork.WinUI/`, C#) whose design surface is Studio in WebView2 (`platform.ts`, `host.ts`, `hostMenu.ts`). See [apps/winui/README.md](apps/winui/README.md).
 - `apps/windows`: the Tauri build, which `apps/winui` replaces. `edition.tsx` (also used by `apps/winui`), `platform.ts` (Tauri), `src-tauri/` and the Windows-only scripts. See [apps/windows/README.md](apps/windows/README.md).
-- `apps/field`: the Groundwork Field site-visit app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects and its Node `server/`) and Field's copy of Studio (the `field` edition, with the web platform layer). See [apps/field/README.md](apps/field/README.md).
-- `apps/mac`: Groundwork Native. It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. See [apps/mac/README.md](apps/mac/README.md).
-- `mcp/`: the Groundwork MCP server, which lets Claude, ChatGPT or Gemini design in the live app. See [mcp/README.md](mcp/README.md).
+- `apps/field`: the Landscape Logics Field site-visit app (`src/field`, `field.html`, the Capacitor `ios/` and `android/` projects and its Node `server/`) and Field's copy of Studio (the `field` edition, with the web platform layer). See [apps/field/README.md](apps/field/README.md).
+- `apps/mac`: Landscape Logics for Mac. It loads catalogs, the interop bundle and the LiDAR script generated from the shared code. See [apps/mac/README.md](apps/mac/README.md).
+- `mcp/`: the Landscape Logics MCP server, which lets Claude, ChatGPT or Gemini design in the live app. See [mcp/README.md](mcp/README.md).
 - `scripts/`: exports from the shared code into `apps/mac` (`npm run catalogs:native`, `npm run interop:native`).
 - `.github/workflows/`: `checks.yml`, `checks-mac.yml`, `release-winui.yml`, `release-windows.yml`, `release-field.yml` and `release-mac.yml`.
 
@@ -40,7 +40,7 @@ npm install
 
 **Web.** `npm run dev` serves it at http://localhost:5178 (Chrome is recommended for MP4 export). It opens only after Google sign-in (below). `npm run build` writes `apps/web/dist/`, and `npm run build:single` writes a single self-contained `index.html` for client presentation exports. To publish, from `apps/web`: `firebase deploy --only hosting` (the `groundwork` target is `groundwork-apc.web.app`; `firebase use prime` switches to `groundwork-3d.web.app`). No workflow deploys Hosting, and rules changes go live with `firebase deploy --only firestore:rules,storage`.
 
-**Studio without sign-in.** `npx -w @groundwork/field vite` runs Field's copy of Studio at http://localhost:5178. Projects stay in the browser, which makes it the quickest way to try a change.
+**Studio without sign-in.** `npx -w @landscapelogics/field vite` runs Field's copy of Studio at http://localhost:5178. Projects stay in the browser, which makes it the quickest way to try a change.
 
 **Windows (WinUI).** On Windows 10 or 11 with Node.js 22 and the .NET 8 SDK: `cd apps\winui`, then `.\build.ps1 -Run`, or `.\build.ps1 -Installer` for the installer. Details in [apps/winui/README.md](apps/winui/README.md).
 
@@ -48,7 +48,7 @@ npm install
 
 **Field.** `cd apps/field`, then `npm run field:assets` once, `npm run build` and `npm start` for the Field app at http://127.0.0.1:5180/field/. The iOS and Android projects open in Xcode and Android Studio. Details in [apps/field/README.md](apps/field/README.md).
 
-**Mac.** On a Mac with Xcode 26 (the app uses the macOS 26 SDK): `cd apps/mac`, `scripts/build-app.sh`, then `open "build/Groundwork Native.app"`. Run its tests with `xcrun --sdk macosx swift test`. Details in [apps/mac/README.md](apps/mac/README.md).
+**Mac.** On a Mac with Xcode 26 (the app uses the macOS 26 SDK): `cd apps/mac`, `scripts/build-app.sh`, then `open "build/Landscape Logics.app"`. Run its tests with `xcrun --sdk macosx swift test`. Details in [apps/mac/README.md](apps/mac/README.md).
 
 **MCP connector.** `npm run build` once, then `cd mcp && npm install`. Assistant setup is in [mcp/README.md](mcp/README.md), and in the app under **Assistants → Set Up Assistants…**.
 
@@ -57,19 +57,19 @@ npm install
 - `npm run typecheck`: type-checks the shared code against every app's own edition and platform layer.
 - `npm test`: Studio's unit tests (`packages/studio/tests/unit`).
 - `npm run test:rules`: Firestore and Storage rules in the Firebase emulators (needs Java).
-- The **Checks** workflow runs these on pull requests and `main`, builds the web app and the Windows frontend, and fails when the Mac catalogs, interop bundle, `lidar_analyze.py` or the connector tool lists drift from the shared code. Regenerate them with `npm run catalogs:native`, `npm run interop:native`, `npm run lidar:sync -w @groundwork/windows` and `npm run mcp:schemas -w @groundwork/windows`; the Mac connector's tool list is updated by hand, and `node apps/mac/scripts/check-tool-schemas.mjs` shows what differs.
+- The **Checks** workflow runs these on pull requests and `main`, builds the web app and the Windows frontend, and fails when the Mac catalogs, interop bundle, `lidar_analyze.py` or the connector tool lists drift from the shared code. Regenerate them with `npm run catalogs:native`, `npm run interop:native`, `npm run lidar:sync -w @landscapelogics/windows` and `npm run mcp:schemas -w @landscapelogics/windows`; the Mac connector's tool list is updated by hand, and `node apps/mac/scripts/check-tool-schemas.mjs` shows what differs.
 - **Checks · Mac** runs the Swift tests on a `macos-26` runner for pull requests that change `apps/mac`.
 
 ## Releases and builds
 
 | App | How to release | What you get |
 |---|---|---|
-| Windows (WinUI) | Push a `winui-v*` tag. Every `main` push that changes `apps/winui` or `packages/studio` also builds. | `Groundwork-Setup-<version>-x64.exe` (per-user, no admin) and a portable zip: on the GitHub Release for a tag, or under the run's artifacts. Unsigned, so SmartScreen asks once (**More info → Run anyway**). |
+| Windows (WinUI) | Push a `winui-v*` tag. Every `main` push that changes `apps/winui` or `packages/studio` also builds. | `LandscapeLogics-Setup-<version>-x64.exe` (per-user, no admin) and a portable zip: on the GitHub Release for a tag, or under the run's artifacts. Unsigned, so SmartScreen asks once (**More info → Run anyway**). |
 | Windows (Tauri) | Push a `windows-v*` tag. Every `main` push that changes `apps/windows` or `packages/studio` also builds. | NSIS `.exe` and `.msi` installers: on the GitHub Release for a tag, or under the run's artifacts. They are unsigned, so SmartScreen asks once (**More info → Run anyway**). |
 | Field | Push a `field-vMAJOR.MINOR.PATCH` tag matching Android's `versionName` and iOS's `MARKETING_VERSION`. Running the workflow by hand builds from a branch without a release. | A signed Android `.apk` and `.aab` (the Android signing secrets are set), and an unsigned iOS `.ipa`. |
-| Mac | Push a `mac-v*` tag matching `CFBundleShortVersionString`. Every `main` push that changes `apps/mac` publishes an Apple silicon `mac-build-<run>-<commit>` release. For a `mac-test-*` prerelease of a branch, run **Actions → Release · Mac → Run workflow** on it. | `Groundwork-Native-<version>.dmg`, signed ad hoc and not notarized. |
+| Mac | Push a `mac-v*` tag matching `CFBundleShortVersionString`. Every `main` push that changes `apps/mac` publishes an Apple silicon `mac-build-<run>-<commit>` release. For a `mac-test-*` prerelease of a branch, run **Actions → Release · Mac → Run workflow** on it. | `LandscapeLogics-Mac-<version>.dmg`, signed ad hoc and not notarized. |
 
-Groundwork isn't in the paid Apple Developer Program, so Apple builds are unsigned on purpose:
+Landscape Logics isn't in the paid Apple Developer Program, so Apple builds are unsigned on purpose:
 
 - **Mac:** the first time, right-click the app and choose **Open**, or use **Open Anyway** in System Settings → Privacy & Security.
 - **iPhone:** install Field from Xcode with a free Apple ID, or re-sign the unsigned IPA with a free Apple ID. Either way it runs for 7 days before it needs reinstalling.
@@ -78,7 +78,7 @@ The workflows still sign and notarize if the Apple secrets are ever added; the s
 
 ## Property Capture
 
-Property Capture turns an address into a ready-to-edit Groundwork design of the property as it is today. It's on every app: **Capture Property** on Home or Site → Capture Property from Address in Studio (web, Windows, Field's Studio), and **File → Capture Property from Address…** in Groundwork Native. You search an address, click the right building on the aerial, and Groundwork collects:
+Property Capture turns an address into a ready-to-edit Landscape Logics design of the property as it is today. It's on every app: **Capture Property** on Home or Site → Capture Property from Address in Studio (web, Windows, Field's Studio), and **File → Capture Property from Address…** in Landscape Logics for Mac. You search an address, click the right building on the aerial, and Landscape Logics collects:
 
 - Esri aerials (plain, annotated with outlines, lot, scale bar and north arrow, and a close-up), USGS public-domain aerials and a 300 m OpenStreetMap street map; Apple Flyover, Look Around and satellite views on the Mac
 - the building outline and tags (USA Structures, with OpenStreetMap as a fallback), nearby buildings and site features, and county parcel and assessor details where the county publishes them
@@ -86,11 +86,11 @@ Property Capture turns an address into a ready-to-edit Groundwork design of the 
 - optional Google Street View photos, Google Static satellite imagery and Google 3D views (`3d-orbit/`, Photorealistic 3D Tiles, taken landscape first: the lot and its trees, the yard from above and low, then the house), using your own Google Maps API key (stored only on your device; see [Turning on the Google sources](#turning-on-the-google-sources-street-view-satellite-3d-views))
 - on Windows and Mac, the USGS 3DEP lidar analysis (it needs Python on the computer): roof heights and pitch, and every tree and shrub patch with its height and crown
 - contact sheets, `metadata.json` and `context.md`
-- the Groundwork design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo and key 3D view
+- the Landscape Logics design itself: the aerial, terrain, lot lines, the house from its outline (with windows and a street-side door), neighbors, the measured trees and shrubs as placeholders (`T1 (species to confirm)`…), and a saved view for each Street View photo and key 3D view
 
-**Open in Groundwork** opens the design right away. Studio's **Download ZIP** saves everything as `<address>.groundwork.zip`; Windows and Mac write the `<address>.groundwork` folder directly. The code is in `packages/studio/src/gis` (`propertyCapture.ts`, `captureDesign.ts`) and `apps/mac/Sources/GroundworkCore/PropertyCapture`. Every app writes context.md, the two messages and the images-to-attach list from one shared file, `packages/studio/src/gis/captureReport.ts`; the Mac runs it through JavaScriptCore from `Resources/web-interop.js` (`npm run interop:native`), so change capture text there, never in Swift. Studio (web, Windows) now takes the Mac's landscape-first extras too: Street View close-ups with wall rulers, tree photos, the numbered plant aerial and zone boards (`captureExtras.ts` for the geometry, `captureDrawing.ts` for the drawing).
+**Open in Landscape Logics** opens the design right away. Studio's **Download ZIP** saves everything as `<address>.groundwork.zip`; Windows and Mac write the `<address>.groundwork` folder directly. The code is in `packages/studio/src/gis` (`propertyCapture.ts`, `captureDesign.ts`) and `apps/mac/Sources/GroundworkCore/PropertyCapture`. Every app writes context.md, the two messages and the images-to-attach list from one shared file, `packages/studio/src/gis/captureReport.ts`; the Mac runs it through JavaScriptCore from `Resources/web-interop.js` (`npm run interop:native`), so change capture text there, never in Swift. Studio (web, Windows) now takes the Mac's landscape-first extras too: Street View close-ups with wall rulers, tree photos, the numbered plant aerial and zone boards (`captureExtras.ts` for the geometry, `captureDrawing.ts` for the drawing).
 
-**Finishing the design with an assistant.** `context.md` holds two messages for Claude or ChatGPT connected to Groundwork through the Groundwork MCP server (**Assistants → Connect Claude**; AI assistants is on by default in Settings → Features), also saved as `prompt-1-survey.txt` and `prompt-2-build.txt` (Studio's **Copy Survey Prompt** and **Copy Build Prompt** copy them). The survey message has the assistant read the photos and write down each plant's species, the beds and hardscape, and the house's windows and doors without touching the design; you check and correct it, then the build message turns it into the design. The assistant works on the open capture design with Groundwork's own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Groundwork file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
+**Finishing the design with an assistant.** `context.md` holds two messages for Claude or ChatGPT connected to Landscape Logics through the Landscape Logics MCP server (**Assistants → Connect Claude**; AI assistants is on by default in Settings → Features), also saved as `prompt-1-survey.txt` and `prompt-2-build.txt` (Studio's **Copy Survey Prompt** and **Copy Build Prompt** copy them). The survey message has the assistant read the photos and write down each plant's species, the beds and hardscape, and the house's windows and doors without touching the design; you check and correct it, then the build message turns it into the design. The assistant works on the open capture design with Landscape Logics' own tools (`get_design`, `place_plants`, `add_object`, `add_opening`, `render_3d`, `save_project`), so the result is always a Landscape Logics file, never a Blender script or another app's model. The order is the landscape first (each tree and shrub with its species and a confidence), then the yard (beds, lawn, driveway, walks, patios, fences), then the house (windows, doors and materials from the street photos), and it checks its work by rendering each `Photo:` saved view against the matching photo.
 
 ### Turning on the Google sources (Street View, satellite, 3D views)
 
@@ -98,7 +98,7 @@ One Google Maps Platform API key covers all three, in every app. On the Mac, the
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project and turn on billing. Google asks for a card, but the free monthly usage covers normal use.
 2. Under **APIs & Services → Library**, enable **Street View Static API**, **Maps Static API** and **Map Tiles API** (Map Tiles API is the one for the 3D views).
-3. Under **APIs & Services → Credentials**, create an API key, or use the one you already have for Street View. If the key is limited to certain APIs, add **Map Tiles API** to its list. On the web app, if you limit the key by website, allow the site's address. Groundwork Windows sends requests from the app itself, so a website limit doesn't apply there.
+3. Under **APIs & Services → Credentials**, create an API key, or use the one you already have for Street View. If the key is limited to certain APIs, add **Map Tiles API** to its list. On the web app, if you limit the key by website, allow the site's address. Landscape Logics for Windows sends requests from the app itself, so a website limit doesn't apply there.
 4. In **Capture Property**, turn on **Street View**, **Google Satellite** or **Google 3D views** (on the Mac: **Google Street View** or **3D views (Google Photorealistic 3D)**), and paste the key into the API key field. It's stored only on this computer (in the keychain on the Mac).
 
 Cost: each capture makes one billed 3D Tiles request, plus one per Street View photo and one for the satellite image. Google's free monthly usage is 1,000 3D Tiles captures and 10,000 Street View and Static Maps requests ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). With no key, or if Google refuses a request, those steps are skipped and `context.md` says what to enable. Google's imagery stays under its terms: keep it for your own reference and modeling, and don't republish it.
@@ -119,7 +119,7 @@ The page is part of the web app (`apps/web/main.ts` routes `/p/…` to `packages
 
 AI assistants came on by default in Dec 2026. Anyone who never touched it, or who last pressed the old **Defaults** button, now has it on; anyone who switched it (or anything else) themselves keeps their choice (`upgradeSavedFeatures` in `features.ts`).
 
-The list is in `packages/studio/src/app/features.ts` and the store wiring in `featureState.ts`. Gate new optional UI with `useFeature('<id>')` (or `isFeatureOn` outside React). Field's Studio starts with Field visits on. Groundwork Native doesn't have toggles: its AI features are always shown, which now matches Studio's defaults.
+The list is in `packages/studio/src/app/features.ts` and the store wiring in `featureState.ts`. Gate new optional UI with `useFeature('<id>')` (or `isFeatureOn` outside React). Field's Studio starts with Field visits on. Landscape Logics for Mac doesn't have toggles: its AI features are always shown, which now matches Studio's defaults.
 
 ## Workflow stages
 
@@ -145,15 +145,15 @@ The list is in `packages/studio/src/app/features.ts` and the store wiring in `fe
 
 ## Sign-in and cloud storage
 
-Groundwork is private: it opens only after signing in with Google, for the owner (`OWNER_EMAIL` in `src/cloud/firebase.ts`) and the people on the access list. Admins edit that list on the fly from **Manage access** (the people icon by the account on Home): add a Google address as a Member or Admin, change a role, or remove someone; it's stored in Firestore at `access/{email}` and enforced on the server by `firestore.rules`, so no redeploy is needed. Each account's projects and clients are stored in Firestore under `users/{uid}`, with the browser's IndexedDB as a fast offline copy (one set of databases per account), so they follow you to any computer. Projects saved in a browser before sign-in existed move into the first account that signs in there. Rendered photos and videos stay on the device.
+Landscape Logics is private: it opens only after signing in with Google, for the owner (`OWNER_EMAIL` in `src/cloud/firebase.ts`) and the people on the access list. Admins edit that list on the fly from **Manage access** (the people icon by the account on Home): add a Google address as a Member or Admin, change a role, or remove someone; it's stored in Firestore at `access/{email}` and enforced on the server by `firestore.rules`, so no redeploy is needed. Each account's projects and clients are stored in Firestore under `users/{uid}`, with the browser's IndexedDB as a fast offline copy (one set of databases per account), so they follow you to any computer. Projects saved in a browser before sign-in existed move into the first account that signs in there. Rendered photos and videos stay on the device.
 
 Firebase setup: Google sign-in enabled, `groundwork-apc.web.app` (and any other host) under Authentication → Authorized domains, and a Firestore database.
 
-Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Groundwork on the web, on Windows (Groundwork Windows) and on Mac (Groundwork Native); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
+Projects save automatically in the browser (IndexedDB) a moment after each change, and a rolling set of backup snapshots is kept. The Home screen lists them with search, sorting, and Rename, Duplicate, Download and (undoable) Delete on each card; drop a project file anywhere on Home to open it. **Export** saves a `.gwnative` file, which opens in Landscape Logics on the web, on Windows (Landscape Logics for Windows) and on Mac (Landscape Logics for Mac); **Open** reads `.gwnative` and `.groundwork.json` from any of them. Fields the apps store differently are converted on save and open (`src/app/interop.ts`), and fields only one app knows are carried through untouched.
 
 ## Field visits
 
-**Field visits** on Home lists the visits saved in Groundwork Field on a phone for the signed-in account, newest first, from Firestore `users/{uid}/fieldVisits/{visitId}` (version 1: `schemaVersion`, `title`, `revision`, `projectId`, `updatedAt`, `bytes`, `packageId`). Each row shows the CRM project the visit is linked to (or that it's unlinked, or linked to a project that isn't in your projects). **Import design** downloads the visit's ZIP from Storage at `users/{uid}/fieldVisits/{visitId}/{packageId}` and opens the `.gwnative` design inside it with the normal project-file parser. Imports are kept per visit revision: importing the same revision again opens the earlier import, and a newer revision becomes a new project, so edits are never overwritten. A visit linked to a CRM project becomes a new design for the same client; the linked project only gains one activity entry. Code: `src/cloud/fieldVisitModel.ts`, `src/cloud/fieldVisits.ts`, `src/app/fieldVisitImport.ts`, `src/ui/FieldVisits.tsx`.
+**Field visits** on Home lists the visits saved in Landscape Logics Field on a phone for the signed-in account, newest first, from Firestore `users/{uid}/fieldVisits/{visitId}` (version 1: `schemaVersion`, `title`, `revision`, `projectId`, `updatedAt`, `bytes`, `packageId`). Each row shows the CRM project the visit is linked to (or that it's unlinked, or linked to a project that isn't in your projects). **Import design** downloads the visit's ZIP from Storage at `users/{uid}/fieldVisits/{visitId}/{packageId}` and opens the `.gwnative` design inside it with the normal project-file parser. Imports are kept per visit revision: importing the same revision again opens the earlier import, and a newer revision becomes a new project, so edits are never overwritten. A visit linked to a CRM project becomes a new design for the same client; the linked project only gains one activity entry. Code: `src/cloud/fieldVisitModel.ts`, `src/cloud/fieldVisits.ts`, `src/app/fieldVisitImport.ts`, `src/ui/FieldVisits.tsx`.
 
 Firebase setup (from `apps/web`): Storage enabled, `storage.rules` deployed (`firebase deploy --only storage,firestore:rules`), and CORS on the bucket allowing GET from the app's hosts (the browser downloads packages directly), for example with `gsutil cors set cors.json gs://<bucket>`.
 
@@ -163,11 +163,11 @@ Tests: `npm test` (unit tests, including importing a fictional ZIP and the inbox
 
 With nothing selected, the right-hand inspector shows Project Settings in four tabs: **Site** (lot size, site data imports, terrain), **Scene** (time of day, lighting, sky and season), **Analysis** (setbacks, sun hours, drainage) and **Details** (client, pipeline, object list). Only the most-used section of each tab starts open; the others collapse to a one-line summary and remember whether you opened them.
 
-The first time you use each tool, shape or mode, a short tip explains it and lists its keys (⌘ on a Mac, Ctrl elsewhere). Each tip shows once; turn tips off, or show them all again, under Settings → Tool tips. The tips live in `src/ui/tips.tsx`, and Groundwork Windows and Groundwork Native use the same ids and text.
+The first time you use each tool, shape or mode, a short tip explains it and lists its keys (⌘ on a Mac, Ctrl elsewhere). Each tip shows once; turn tips off, or show them all again, under Settings → Tool tips. The tips live in `src/ui/tips.tsx`, and Landscape Logics for Windows and Landscape Logics for Mac use the same ids and text.
 
 ## Phones and tablets
 
-On phones and touch tablets (up to iPad Pro size), Groundwork opens a touch-friendly viewer instead of the editor: orbit and pinch the 3D view or pan the plan, tap anything to see what it is, jump between saved views and times of day, and see the estimate. The design itself is view-only there; client details, notes, the pipeline stage and the project name can be edited, and they save and sync as usual. Home becomes a single column. Add `?layout=desktop` (or tap "open the full editor") to use the full editor on a tablet with a keyboard and mouse, and `?layout=auto` to go back.
+On phones and touch tablets (up to iPad Pro size), Landscape Logics opens a touch-friendly viewer instead of the editor: orbit and pinch the 3D view or pan the plan, tap anything to see what it is, jump between saved views and times of day, and see the estimate. The design itself is view-only there; client details, notes, the pipeline stage and the project name can be edited, and they save and sync as usual. Home becomes a single column. Add `?layout=desktop` (or tap "open the full editor") to use the full editor on a tablet with a keyboard and mouse, and `?layout=auto` to go back.
 
 ## AI proposal options (Gemini, in the app)
 
@@ -180,11 +180,11 @@ Gemini calls the same design tools as the MCP connector (`runAgentTool` in `src/
 
 ## Design with AI assistants
 
-The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Groundwork. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu (shown while AI assistants is on under Settings → Features, the default) turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
+The `mcp/` folder contains a connector that lets Claude (Desktop or Code), ChatGPT (Codex) or Gemini (Antigravity) design in Landscape Logics. The assistant adds houses, patios, pools, plants and more in the live app, and renders views to check its work. In the app, the top-bar **Assistants** menu (shown while AI assistants is on under Settings → Features, the default) turns each assistant on, and **Set Up Assistants…** shows copy-ready setup for each one. See [mcp/README.md](mcp/README.md).
 
 ## Differences from VizTerra
 
-- It runs in the browser, as Windows and Mac desktop apps, and in Groundwork Field on phones, instead of as a Windows-only desktop app.
+- It runs in the browser, as Windows and Mac desktop apps, and in Landscape Logics Field on phones, instead of as a Windows-only desktop app.
 - GIS uses free public sources. County parcel lines are loaded where the county publishes them; elsewhere you trace them over the aerial image.
 - DWG files must be converted to DXF before import.
 - Lighting uses real-time rasterization rather than ray tracing.
@@ -200,10 +200,20 @@ Paths are in `packages/studio`.
 - `src/three`: 3D viewport, scene sync, builders per object type, environment, effects
 - `src/plan`: 2D plan renderer and interactive canvas
 - `src/app`: store (undo/redo), tools, snapping, commands, persistence, templates
-- `src/materials`, `src/plants`, `src/items`: procedural libraries. Groundwork Native (Mac) loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (writes into `apps/mac`; `-- --check` only compares)
+- `src/materials`, `src/plants`, `src/items`: procedural libraries. Landscape Logics for Mac loads the same catalogs and wall presets as JSON; after changing them, run `npm run catalogs:native` (writes into `apps/mac`; `-- --check` only compares)
 - `src/data`, `src/construction`, `src/presentation`, `src/gis`: finalize-stage features (`src/gis` also holds Property Capture)
 - `src/crm`, `src/analysis`: clients, pipeline and proposals; site, sun and drainage analysis
 - `src/share`: homeowner proposal links (the share dialog and the public `/p/…` page)
 - `src/agent`: assistant tools, the connector bridge and the Assistants menu
-- `apps/web/platform.ts`: the web platform layer (browser implementations of what Groundwork Windows does natively), imported as `@groundwork/platform`
+- `apps/web/platform.ts`: the web platform layer (browser implementations of what Landscape Logics for Windows does natively), imported as `@landscapelogics/platform`
 - `src/ui`: React UI
+
+## Name history
+
+The product was called Groundwork until December 2026 and is now **Landscape Logics** (landscapelogics.com). Some identifiers still say groundwork on purpose, because changing them would break installed apps, saved files or settings:
+
+- App and bundle IDs: `app.groundwork.native` (Mac), `app.groundwork.field` (Field iOS/Android, and its Java package), `com.groundwork.windows` (Tauri), and the WinUI installer's AppId. Changing these would make each a different app that can't update the installed one.
+- File formats: the `"format": "groundwork"` project field, `.groundwork` capture folders, `.groundwork.json`, `.gwnative`, the `app.groundwork.native.design` file type and `application/x-groundwork`.
+- Saved settings and local data: localStorage keys, IndexedDB and cache names, UserDefaults and keychain entries, and the `Groundwork Property Captures` folder.
+- Developer-only names: `GROUNDWORK_*` environment variables, Swift targets (`GroundworkCore`, `GroundworkApp`), the `Groundwork.WinUI` C# namespace and Rust crate names.
+- Connector entries were renamed to `landscapelogics-mac` and `landscapelogics-windows`; adding the connector again from the app removes the old `groundwork-native` / `groundwork-windows` entry.

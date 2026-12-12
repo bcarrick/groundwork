@@ -118,7 +118,7 @@ export function buildHardscape(o: HardscapeObj, site: SiteModel): THREE.Group {
     }
   }
 
-  // Roads, as Groundwork Native builds them (SceneRoad.swift): a curb and sidewalk band around the paved area
+  // Roads, as Landscape Logics for Mac builds them (SceneRoad.swift): a curb and sidewalk band around the paved area
   // (raised 14 cm with a curb, 3 cm without) and the lane stripes just above the asphalt.
   if (o.road) {
     const r = o.road;

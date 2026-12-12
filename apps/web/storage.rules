@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Groundwork Storage rules. The only files are Groundwork Field visit packages:
+// Landscape Logics Storage rules. The only files are Landscape Logics Field visit packages:
 //   users/{uid}/fieldVisits/{visitId}/{packageId}   a ZIP with the visit's .gwnative design inside
 // listed by the Firestore document users/{uid}/fieldVisits/{visitId} (see firestore.rules). Same access model as
 // Firestore: a verified Google account that is the owner or on the access list, and only its own folder.

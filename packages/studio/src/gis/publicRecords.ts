@@ -1,9 +1,9 @@
-// Public records for Property Capture, ported from Groundwork Native's PublicRecords.swift:
+// Public records for Property Capture, ported from Landscape Logics for Mac's PublicRecords.swift:
 // - Building outlines with addresses from FEMA / ORNL / USGS USA Structures (ArcGIS FeatureServer)
 // - County tax parcels & assessor details (Monroe County, NY known layer + ArcGIS Online discovery)
 // Property owner fields are intentionally never read or stored.
 
-import { nativeFetchText } from '@groundwork/platform';
+import { nativeFetchText } from '@landscapelogics/platform';
 
 export interface ArcGISFeature {
   attributes: Record<string, string>;

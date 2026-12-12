@@ -69,7 +69,7 @@ final class TearSheetPDFRenderer {
         var mediaBox = CGRect(x: 0, y: 0, width: pageW, height: pageH)
         let info: [CFString: Any] = [
             kCGPDFContextTitle: "\(project.name) — Crew & Nursery Tear-Sheet",
-            kCGPDFContextCreator: "Groundwork Native",
+            kCGPDFContextCreator: "Landscape Logics for Mac",
         ]
         guard let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, info as CFDictionary) else { return Data() }
 
@@ -208,7 +208,7 @@ final class TearSheetPDFRenderer {
         let fy = pageH - 30
         ctx.setFillColor(borderCol.cgColor)
         ctx.fill(r(margin, fy - 6, contentW, 0.75))
-        let co = brand.companyName.isEmpty ? "Groundwork Native — Field Copy (No Pricing)" : "\(brand.companyName) — Internal Crew / Nursery Copy (No Pricing)"
+        let co = brand.companyName.isEmpty ? "Landscape Logics for Mac — Field Copy (No Pricing)" : "\(brand.companyName) — Internal Crew / Nursery Copy (No Pricing)"
         text(co, x: margin, y: fy, size: 7.8, color: inkMuted, maxW: contentW * 0.7)
         text("Page \(pageNum) of \(totalPages)", x: pageW - margin, y: fy, size: 7.8, weight: .semibold, color: inkMuted, align: .right)
     }

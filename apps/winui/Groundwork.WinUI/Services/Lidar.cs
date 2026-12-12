@@ -18,8 +18,8 @@ public sealed record LidarRequest(
     string Folder);
 
 /// <summary>
-/// USGS 3DEP LiDAR for Property Capture: runs lidar_analyze.py (the same script Groundwork Native runs) in a Python
-/// environment Groundwork sets up once under %LOCALAPPDATA%\Groundwork. Progress lines go to the page as they come.
+/// USGS 3DEP LiDAR for Property Capture: runs lidar_analyze.py (the same script Landscape Logics for Mac runs) in a Python
+/// environment Landscape Logics sets up once under %LOCALAPPDATA%\Landscape Logics. Progress lines go to the page as they come.
 /// </summary>
 public static class Lidar
 {
@@ -119,7 +119,7 @@ public static class Lidar
     private static string ReadScript()
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("lidar_analyze.py")
-            ?? throw new UserFacingException("The lidar script is missing from this build of Groundwork.");
+            ?? throw new UserFacingException("The lidar script is missing from this build of Landscape Logics.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }

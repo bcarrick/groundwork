@@ -1,4 +1,4 @@
-// "Reviewed field summaries" in a project's Details: the AI summaries reviewed and saved in Groundwork Field on a
+// "Reviewed field summaries" in a project's Details: the AI summaries reviewed and saved in Landscape Logics Field on a
 // phone, read-only, as the web app shows them (src/ui/FieldSummaries.tsx there). Loaded from the account each time
 // the section appears, and again with Refresh.
 
@@ -38,13 +38,13 @@ struct FieldSummariesSection: View {
         case .loading:
             note("Loading summaries…", "arrow.triangle.2.circlepath")
         case .signedOut:
-            note("Sign in to see summaries saved from Groundwork Field.", "lock")
+            note("Sign in to see summaries saved from Landscape Logics Field.", "lock")
         case .denied:
             note("Your account can’t view summaries for this project. It may have been deleted, or it belongs to another account.", "lock")
         case .failed(let message):
             note("Couldn’t load summaries: \(message)", "icloud.slash")
         case .ready(let items) where items.isEmpty:
-            note("No reviewed summaries yet. Summaries reviewed and saved in Groundwork Field on a phone show up here.", "iphone")
+            note("No reviewed summaries yet. Summaries reviewed and saved in Landscape Logics Field on a phone show up here.", "iphone")
         case .ready(let items):
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 4) {
